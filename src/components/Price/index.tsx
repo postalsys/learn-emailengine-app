@@ -12,10 +12,11 @@ import {createStorageSlot} from '@docusaurus/theme-common';
  * absent, which is the only signal this component needs. Never reintroduce a
  * price range here.
  *
- * When the payload also carries a `monthly` block (postalsys.com sends one only
- * once the catalog has exactly one public monthly price per currency), the
- * parenthetical names both: " ($1,450 per year or $170 per month)". Without it,
- * or with a malformed one, it stays yearly only.
+ * `<Price monthly />` also names the monthly price when the payload carries a
+ * `monthly` block (postalsys.com sends one only once the catalog has exactly one
+ * public monthly price per currency): " ($1,450 per year or $170 per month)".
+ * It is opt-in per call site because most sentences around a price say
+ * "annual"; without the block, or with a malformed one, it stays yearly only.
  *
  * Nothing renders until a figure is in hand, which keeps the static build and
  * the search index free of a number that can go stale, and leaves the authored
@@ -42,19 +43,23 @@ const cache = createStorageSlot('psysRegion');
 // A shape check, not a value check. It has to survive a payload that predates
 // the key (a cached copy, a server rollback) and one where the key is present
 // but not a string, which would otherwise render " (1450 per year)".
-const asText = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+const asText = (value: unknown): string | null =>
+  typeof value === 'string' && value ? value : null;
 
-function toAmount(region: Region | undefined): string | null {
+type Amount = {yearly: string; monthly: string | null};
+
+function toAmount(region: Region | undefined): Amount | null {
   const currency: Currency = region?.currency === 'eur' ? 'eur' : 'usd';
   const yearly = asText(region?.formatted?.[currency]);
-  if (!yearly) {
-    return null;
-  }
-  const monthly = asText(region?.monthly?.formatted?.[currency]);
-  return monthly ? `${yearly} per year or ${monthly} per month` : `${yearly} per year`;
+  return yearly
+    ? {yearly, monthly: asText(region?.monthly?.formatted?.[currency])}
+    : null;
 }
 
-let amount: string | null = null;
+const sameAmount = (a: Amount | null, b: Amount | null): boolean =>
+  a === b || (!!a && !!b && a.yearly === b.yearly && a.monthly === b.monthly);
+
+let amount: Amount | null = null;
 let requested = false;
 const listeners = new Set<() => void>();
 
@@ -62,7 +67,7 @@ function publish(region: Region | undefined): void {
   const next = toAmount(region);
   // Collapses the cache hit and the script load into a single notification
   // when they agree, which is the common case.
-  if (next === amount) {
+  if (sameAmount(next, amount)) {
     return;
   }
   amount = next;
@@ -110,11 +115,22 @@ function subscribe(listener: () => void): () => void {
 const getSnapshot = () => amount;
 const getServerSnapshot = () => null;
 
-export default function Price(): ReactNode {
+export default function Price({
+  monthly = false,
+}: {
+  monthly?: boolean;
+}): ReactNode {
   // getServerSnapshot returns null, so the server render and the hydration
   // render both emit nothing and React never warns about a mismatch. The price
   // appears on the commit after it arrives.
   const price = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  return price ? <>{` (${price})`}</> : null;
+  if (!price) {
+    return null;
+  }
+  return monthly && price.monthly ? (
+    <>{` (${price.yearly} per year or ${price.monthly} per month)`}</>
+  ) : (
+    <>{` (${price.yearly} per year)`}</>
+  );
 }

@@ -333,7 +333,7 @@ These windows apply to renewals and cancellations from 10 December 2026, when th
 
 Releases before 2.88.0 remove the license key when the window passes, and need a key to be registered again after payment.
 
-### Grace Period Expiration
+### After the payment window
 
 If the invoice stays unpaid, the subscription is canceled automatically about 28 days after the failed renewal. EmailEngine stays paused. To continue:
 

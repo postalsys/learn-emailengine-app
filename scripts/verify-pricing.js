@@ -188,10 +188,11 @@ function scanDocPages() {
                 continue;
             }
             const source = fs.readFileSync(full, 'utf8');
-            const count = (source.match(/<Price\s*\/>/g) || []).length;
+            const monthlyCount = (source.match(/<Price\s+monthly\s*\/>/g) || []).length;
+            const count = (source.match(/<Price\s*\/>/g) || []).length + monthlyCount;
             if (count) {
                 const url = urlForDoc(root, full, source);
-                pages.push(Object.assign({ path: url, count }, PAGE_META[url]));
+                pages.push(Object.assign({ path: url, count, monthlyCount }, PAGE_META[url]));
             }
         }
     };
@@ -203,28 +204,21 @@ function scanDocPages() {
 // What a consumer should be displaying for a currency: exactly the string the
 // server sent, since neither consumer formats anything of its own any more.
 function figureFor(payload, currency) {
-    const formatted = payload.formatted && payload.formatted[currency];
-    return typeof formatted === 'string' ? formatted : null;
+    const formatted = payload && payload.formatted && payload.formatted[currency];
+    return typeof formatted === 'string' && formatted ? formatted : null;
 }
+
+// The monthly counterpart, from the payload's monthly block.
+const monthlyFigureFor = (payload, currency) => figureFor(payload.monthly, currency);
+
+// The exact parentheticals <Price /> and <Price monthly /> render.
+const yearlyNeedle = (payload, currency) => ` (${figureFor(payload, currency)} per year)`;
+const monthlyNeedle = (payload, currency) => ` (${figureFor(payload, currency)} per year or ${monthlyFigureFor(payload, currency)} per month)`;
 
 // What a span must read once the payload has been applied. data-price="usd" and
 // "eur" name a currency and sit in the price card, where CSS hides the other
 // one; data-price="local" is the prose form and resolves to whichever currency
 // the visitor got, so a sentence never runs two figures together.
-// The monthly counterpart, present only when the payload carries a well-formed
-// monthly block for that currency.
-function monthlyFigureFor(payload, currency) {
-    const formatted = payload.monthly && payload.monthly.formatted && payload.monthly.formatted[currency];
-    return typeof formatted === 'string' && formatted ? formatted : null;
-}
-
-// The exact parenthetical <Price /> renders for a payload and currency.
-function needleFor(payload, currency) {
-    const monthly = monthlyFigureFor(payload, currency);
-    const yearly = figureFor(payload, currency);
-    return monthly ? ` (${yearly} per year or ${monthly} per month)` : ` (${yearly} per year)`;
-}
-
 const expectedFor = (payload, key) => figureFor(payload, key === 'local' ? payload.currency : key);
 
 function parseRegionBody(body) {
@@ -240,6 +234,50 @@ function parseRegionBody(body) {
 }
 
 const regionScript = payload => `window.PSYS_REGION = ${JSON.stringify(payload)};`;
+
+// The price-block contract, shared by the yearly prices and the monthly block.
+function checkPriceBlock(prefix, prices, formatted) {
+    for (const currency of Object.keys(prices || {})) {
+        const amount = prices[currency];
+        check(`${prefix}prices.${currency} is a number inside the band`, typeof amount === 'number' && amount > 0 && amount <= PRICE_MAX, String(amount));
+    }
+
+    if (formatted) {
+        const priceKeys = Object.keys(prices || {})
+            .sort()
+            .join(',');
+        const formattedKeys = Object.keys(formatted).sort().join(',');
+        check(`${prefix}formatted covers exactly the same currencies as ${prefix}prices`, priceKeys === formattedKeys, `${priceKeys} vs ${formattedKeys}`);
+
+        for (const currency of Object.keys(formatted)) {
+            const text = formatted[currency];
+            if (
+                !check(
+                    `${prefix}formatted.${currency} is a short non-empty string`,
+                    typeof text === 'string' && text.length > 0 && text.length < 24,
+                    JSON.stringify(text)
+                )
+            ) {
+                continue;
+            }
+
+            if (SYMBOLS[currency]) {
+                check(`${prefix}formatted.${currency} leads with its currency symbol`, text.startsWith(SYMBOLS[currency]), JSON.stringify(text));
+            }
+
+            // Catches cents leaking in (a stray 99500), a swapped symbol, or a
+            // stray decimal, while tolerating thousands separators.
+            if (prices) {
+                const digits = Number(text.replace(/[^0-9.]/g, ''));
+                check(`${prefix}formatted.${currency} matches ${prefix}prices.${currency}`, digits === prices[currency], `${text} vs ${prices[currency]}`);
+            }
+
+            // Locales other than en-US insert U+00A0 or U+202F, which are
+            // invisible in review and break copy-paste and exact comparisons.
+            check(`${prefix}formatted.${currency} carries no exotic whitespace`, !/[  ]/.test(text), JSON.stringify(text));
+        }
+    }
+}
 
 async function fetchLivePayload() {
     section('Section 1: region.js payload');
@@ -276,39 +314,7 @@ async function fetchLivePayload() {
     check('formatted never appears without prices', !payload.formatted || !!payload.prices, `prices=${!!payload.prices} formatted=${!!payload.formatted}`);
     check('prices and formatted ship together', !!payload.prices === !!payload.formatted, `prices=${!!payload.prices} formatted=${!!payload.formatted}`);
 
-    for (const currency of Object.keys(payload.prices || {})) {
-        const amount = payload.prices[currency];
-        check(`prices.${currency} is a number inside the band`, typeof amount === 'number' && amount > 0 && amount <= PRICE_MAX, String(amount));
-    }
-
-    if (payload.formatted) {
-        const priceKeys = Object.keys(payload.prices || {}).sort().join(',');
-        const formattedKeys = Object.keys(payload.formatted).sort().join(',');
-        check('formatted covers exactly the same currencies as prices', priceKeys === formattedKeys, `${priceKeys} vs ${formattedKeys}`);
-
-        for (const currency of Object.keys(payload.formatted)) {
-            const text = payload.formatted[currency];
-            if (!check(`formatted.${currency} is a short non-empty string`, typeof text === 'string' && text.length > 0 && text.length < 24, JSON.stringify(text))) {
-                continue;
-            }
-
-            if (SYMBOLS[currency]) {
-                check(`formatted.${currency} leads with its currency symbol`, text.startsWith(SYMBOLS[currency]), JSON.stringify(text));
-            }
-
-            // Catches cents leaking in (a stray 99500), a swapped symbol, or a
-            // stray decimal, while tolerating thousands separators.
-            if (payload.prices) {
-                const digits = Number(text.replace(/[^0-9.]/g, ''));
-                check(`formatted.${currency} matches prices.${currency}`, digits === payload.prices[currency], `${text} vs ${payload.prices[currency]}`);
-            }
-
-            // Locales other than en-US insert U+00A0 or U+202F, which are
-            // invisible in review and break copy-paste and exact comparisons.
-            check(`formatted.${currency} carries no exotic whitespace`, !/[  ]/.test(text), JSON.stringify(text));
-        }
-    }
-
+    checkPriceBlock('', payload.prices, payload.formatted);
 
     // The optional monthly block: the same contract one level down, and only
     // ever beside a yearly price.
@@ -316,18 +322,7 @@ async function fetchLivePayload() {
         const monthly = payload.monthly || {};
         check('monthly appears only beside yearly prices', !!payload.formatted, JSON.stringify(payload.monthly));
         check('monthly prices and formatted ship together', !!monthly.prices && !!monthly.formatted, JSON.stringify(payload.monthly));
-        for (const currency of Object.keys(monthly.formatted || {})) {
-            const text = monthly.formatted[currency];
-            const amount = monthly.prices && monthly.prices[currency];
-            check(`monthly.formatted.${currency} is a short non-empty string`, typeof text === 'string' && text.length > 0 && text.length < 24, JSON.stringify(text));
-            check(`monthly.prices.${currency} is a positive number`, typeof amount === 'number' && amount > 0, String(amount));
-            if (typeof text === 'string' && typeof amount === 'number') {
-                check(`monthly.formatted.${currency} matches monthly.prices.${currency}`, Number(text.replace(/[^0-9.]/g, '')) === amount, `${text} vs ${amount}`);
-                if (SYMBOLS[currency]) {
-                    check(`monthly.formatted.${currency} leads with its currency symbol`, text.startsWith(SYMBOLS[currency]), JSON.stringify(text));
-                }
-            }
-        }
+        checkPriceBlock('monthly.', monthly.prices, monthly.formatted);
     }
     return payload;
 }
@@ -436,6 +431,25 @@ async function checkParentheticalCount(page, { label, needle, count }) {
     }
 }
 
+// Every <Price /> on a page renders the yearly parenthetical; a <Price monthly />
+// renders the monthly one when the payload has a monthly figure, else the yearly.
+async function checkDocParentheticals(page, label, payload, currency, { count, monthlyCount = 0 }) {
+    const monthly = monthlyCount > 0 && !!monthlyFigureFor(payload, currency);
+    const yearlyCount = monthly ? count - monthlyCount : count;
+    await checkParentheticalCount(page, {
+        label: `${label}: ${yearlyCount} yearly parentheticals`,
+        needle: yearlyNeedle(payload, currency),
+        count: yearlyCount
+    });
+    if (monthly) {
+        await checkParentheticalCount(page, {
+            label: `${label}: ${monthlyCount} monthly parentheticals`,
+            needle: monthlyNeedle(payload, currency),
+            count: monthlyCount
+        });
+    }
+}
+
 async function checkMarketingPage(browser, payload, marketingPage) {
     const url = marketingUrl(marketingPage);
     const label = `/${marketingPage}`;
@@ -481,13 +495,25 @@ async function checkMarketingPage(browser, payload, marketingPage) {
             const visibleFigures = cardSpans.filter(span => span.visible);
             check(`${label} shows exactly one price-card figure`, visibleFigures.length === 1, `found ${visibleFigures.length}`);
             if (visibleFigures.length === 1) {
-                check(`${label} the visible figure is the visitor currency`, visibleFigures[0].key === payload.currency, `${visibleFigures[0].key} vs ${payload.currency}`);
+                check(
+                    `${label} the visible figure is the visitor currency`,
+                    visibleFigures[0].key === payload.currency,
+                    `${visibleFigures[0].key} vs ${payload.currency}`
+                );
             }
         }
 
         const prose = spans.filter(span => !span.inCard);
-        check(`${label} every prose price stays visible`, prose.every(span => span.visible), `${prose.filter(span => !span.visible).length} hidden`);
-        check(`${label} every prose price is a "local" span`, prose.every(span => span.key === 'local'), JSON.stringify(prose.map(span => span.key)));
+        check(
+            `${label} every prose price stays visible`,
+            prose.every(span => span.visible),
+            `${prose.filter(span => !span.visible).length} hidden`
+        );
+        check(
+            `${label} every prose price is a "local" span`,
+            prose.every(span => span.key === 'local'),
+            JSON.stringify(prose.map(span => span.key))
+        );
 
         if (isLanding) {
             const cached = await page.evaluate(() => {
@@ -535,9 +561,11 @@ async function checkDocs(browser, payload, docPages) {
     section('Section 3: learn.emailengine.app with the live payload');
 
     const figure = figureFor(payload, payload.currency);
-    const needle = needleFor(payload, payload.currency);
+    // A prefix both parenthetical forms start with, for the table-cell count.
+    const needle = ` (${figure} per year`;
 
-    for (const { path: docPath, count, authored, inTable } of docPages) {
+    for (const entry of docPages) {
+        const { path: docPath, authored, inTable } = entry;
         const { context, page, errors } = await newPage(browser);
         try {
             const response = await page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
@@ -545,12 +573,15 @@ async function checkDocs(browser, payload, docPages) {
             // The SSR and Algolia guard, read from the same navigation: the
             // static bytes must carry the authored sentence and no figure.
             const html = await response.text();
-            check(`${docPath} static HTML carries no figure`, countOf(html, figure) === 0 && countOf(html, 'per year)') === 0 && countOf(html, 'per month)') === 0);
+            check(
+                `${docPath} static HTML carries no figure`,
+                countOf(html, figure) === 0 && countOf(html, 'per year)') === 0 && countOf(html, 'per month)') === 0
+            );
             if (authored) {
                 check(`${docPath} static HTML carries the authored text`, html.includes(authored), authored);
             }
 
-            await checkParentheticalCount(page, { label: `${docPath} renders ${count} price parentheticals`, needle, count });
+            await checkDocParentheticals(page, docPath, payload, payload.currency, entry);
 
             if (inTable) {
                 const found = await page.evaluate(
@@ -573,8 +604,7 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
 
     const expectAuthoredMarketing = async page => {
         const spans = await marketingSpans(page);
-        const same =
-            spans.length === authored.length && spans.every((span, i) => span.key === authored[i].key && span.text === authored[i].text);
+        const same = spans.length === authored.length && spans.every((span, i) => span.key === authored[i].key && span.text === authored[i].text);
         check(
             'every marketing price span keeps its authored value',
             same,
@@ -707,12 +737,13 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
         await usd.context.close();
     }
 
-    for (const { path: docPath, count } of sample) {
+    for (const entry of sample) {
+        const docPath = entry.path;
         section(`Scenario: US visitor on ${docPath}`);
         const docs = await newPage(browser, { stub: regionScript(usdPayload) });
         try {
             await docs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
-            await checkParentheticalCount(docs.page, { label: `${docPath} renders ${count} usd parentheticals`, needle: needleFor(usdPayload, 'usd'), count });
+            await checkDocParentheticals(docs.page, `${docPath} in usd`, usdPayload, 'usd', entry);
         } finally {
             await docs.context.close();
         }
@@ -765,7 +796,8 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
     // needs both currencies before it rewrites anything, the docs page needs
     // only its own. Pinned so nobody harmonises it later.
     section('Scenario: formatted carries only one currency');
-    const oneCurrency = regionScript({ country: 'US', currency: 'usd', prices: payload.prices, formatted: { usd: figureFor(payload, 'usd') } });
+    const oneCurrencyPayload = { country: 'US', currency: 'usd', prices: payload.prices, formatted: { usd: figureFor(payload, 'usd') } };
+    const oneCurrency = regionScript(oneCurrencyPayload);
 
     const partialMarketing = await newPage(browser, { stub: oneCurrency });
     try {
@@ -779,24 +811,20 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
 
     const partialDocs = await newPage(browser, { stub: oneCurrency });
     try {
-        const { path: docPath, count } = sample[0];
-        await partialDocs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
-        await checkParentheticalCount(partialDocs.page, {
-            label: `${docPath} still renders its own currency`,
-            needle: needleFor({ formatted: { usd: figureFor(payload, 'usd') } }, 'usd'),
-            count
-        });
+        const entry = sample[0];
+        await partialDocs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
+        await checkDocParentheticals(partialDocs.page, `${entry.path} still renders its own currency`, oneCurrencyPayload, 'usd', entry);
     } finally {
         await partialDocs.context.close();
     }
 
-    await checkMonthly(browser, payload, sample);
+    await checkMonthly(browser, payload, docPages, sample);
 }
 
 // Monthly prices, stubbed so the path is covered before the catalog has them
-// and whatever the live payload says. Both consumers show the monthly figure
-// beside the yearly one, and the price card drops "Renews annually".
-async function checkMonthly(browser, payload, sample) {
+// and whatever the live payload says. The marketing card shows the monthly
+// figure and drops "Renews annually"; the docs show it only where opted in.
+async function checkMonthly(browser, payload, docPages, sample) {
     section('Scenario: payload with a monthly block');
     const monthlyPayload = Object.assign({}, payload, {
         country: 'US',
@@ -815,7 +843,11 @@ async function checkMonthly(browser, payload, sample) {
             figures: Array.from(document.querySelectorAll('[data-price-monthly]')).map(el => [el.getAttribute('data-price-monthly'), el.textContent])
         }));
         check('marketing shows every monthly block', state.monthly.length > 0 && state.monthly.every(hidden => !hidden), JSON.stringify(state.monthly));
-        check('marketing hides the yearly-only text', state.yearlyOnly.every(hidden => hidden), JSON.stringify(state.yearlyOnly));
+        check(
+            'marketing hides the yearly-only text',
+            state.yearlyOnly.every(hidden => hidden),
+            JSON.stringify(state.yearlyOnly)
+        );
         check(
             'marketing monthly spans carry the monthly figures',
             state.figures.length > 0 && state.figures.every(([key, text]) => text === monthlyFigureFor(monthlyPayload, key === 'local' ? 'usd' : key)),
@@ -826,13 +858,16 @@ async function checkMonthly(browser, payload, sample) {
         await marketing.context.close();
     }
 
-    const docs = await newPage(browser, { stub: script });
-    try {
-        const { path: docPath, count } = sample[0];
-        await docs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
-        await checkParentheticalCount(docs.page, { label: `${docPath} names the monthly price too`, needle: needleFor(monthlyPayload, 'usd'), count });
-    } finally {
-        await docs.context.close();
+    // <Price /> stays yearly whatever the payload says; <Price monthly /> names both.
+    const optedIn = docPages.filter(entry => entry.monthlyCount > 0);
+    for (const entry of optedIn.length ? optedIn.concat(sample[0]) : [sample[0]]) {
+        const docs = await newPage(browser, { stub: script });
+        try {
+            await docs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
+            await checkDocParentheticals(docs.page, `${entry.path} with a monthly block`, monthlyPayload, 'usd', entry);
+        } finally {
+            await docs.context.close();
+        }
     }
 
     if (payload.monthly === undefined) {
