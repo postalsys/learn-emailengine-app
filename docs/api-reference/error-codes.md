@@ -21,19 +21,19 @@ Every API error is a JSON body in this shape:
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `statusCode` | number | HTTP status code, repeated in the body |
-| `error` | string | HTTP status phrase, such as `Not Found` |
-| `message` | string | Human-readable reason for the failure |
-| `code` | string | Machine-readable error code. Present only for the failures listed under [EmailEngine Error Codes](#emailengine-error-codes) and [Provider-Mapped Codes](#provider-mapped-codes) |
-| `fields` | array | Validation failures only: one `{message, key, path}` entry per rejected input. `path` is the dotted path of a nested field, such as `to.0.address`, and the same as `key` for a top-level one (since v2.79.8) |
-| `state` | string | Account-state failures (`503`) only: the account's current state |
-| `ttl` | number | Rate limit responses (`429`) only: seconds until the window resets |
-| `requestedScope` | string | Scope refusals (`403`) only: the scope the route required |
-| `info` | object | Extra context a few failures attach, most often `info.response` with the mail server's own answer when it refused a mailbox operation |
-| `details` | object or array | Extra context a few routes attach, such as delivery test results |
-| `existingAccount` | string | `AccountAlreadyExists` only: the account the OAuth2 user is already bound to |
+| Field             | Type            | Description                                                                                                                                                                                                   |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statusCode`      | number          | HTTP status code, repeated in the body                                                                                                                                                                        |
+| `error`           | string          | HTTP status phrase, such as `Not Found`                                                                                                                                                                       |
+| `message`         | string          | Human-readable reason for the failure                                                                                                                                                                         |
+| `code`            | string          | Machine-readable error code. Present only for the failures listed under [EmailEngine Error Codes](#emailengine-error-codes) and [Provider-Mapped Codes](#provider-mapped-codes)                               |
+| `fields`          | array           | Validation failures only: one `{message, key, path}` entry per rejected input. `path` is the dotted path of a nested field, such as `to.0.address`, and the same as `key` for a top-level one (since v2.79.8) |
+| `state`           | string          | Account-state failures (`503`) only: the account's current state                                                                                                                                              |
+| `ttl`             | number          | Rate limit responses (`429`) only: seconds until the window resets                                                                                                                                            |
+| `requestedScope`  | string          | Scope refusals (`403`) only: the scope the route required                                                                                                                                                     |
+| `info`            | object          | Extra context a few failures attach, most often `info.response` with the mail server's own answer when it refused a mailbox operation                                                                         |
+| `details`         | object or array | Extra context a few routes attach, such as delivery test results                                                                                                                                              |
+| `existingAccount` | string          | `AccountAlreadyExists` only: the account the OAuth2 user is already bound to                                                                                                                                  |
 
 :::warning[`error` is the status text, not the reason]
 Show and log `message`. The `error` field only repeats the HTTP status phrase, so a handler that reports `error` tells the operator "Bad Request" instead of what was actually wrong.
@@ -43,9 +43,9 @@ Show and log `message`. The `error` field only repeats the HTTP status phrase, s
 
 ### 2xx Success
 
-| Code | Name | Meaning |
-|------|------|---------|
-| 200 | OK | Request succeeded |
+| Code | Name | Meaning           |
+| ---- | ---- | ----------------- |
+| 200  | OK   | Request succeeded |
 
 200 is the only success code the API returns. A creation reports what it created in the body of a 200 rather than answering 201, and no endpoint answers 204.
 
@@ -65,7 +65,11 @@ The request itself is wrong: a missing or malformed field, invalid JSON, or an o
   "error": "Bad Request",
   "message": "Invalid input",
   "fields": [
-    { "message": "\"account\" is required", "key": "account", "path": "account" }
+    {
+      "message": "\"account\" is required",
+      "key": "account",
+      "path": "account"
+    }
   ]
 }
 ```
@@ -90,17 +94,17 @@ When an IMAP server answers `NO` to a mailbox operation (creating, renaming or d
 
 **Other 400 codes:**
 
-| Code | When |
-|------|------|
-| `InvalidId` | A message, attachment or text identifier that cannot be decoded. Since v2.79.8; before that such an identifier answered `500` |
-| `InvalidCursorType`, `InvalidCursorValue` | A paging cursor issued for a different account type, or one that cannot be parsed |
-| `UnsupportedSearchTerm` | Gmail API and MS Graph accounts: a search field the provider cannot filter on |
-| `UnsupportedOperation` | An operation this account type has no equivalent for, such as replacing the whole label set on a Gmail API account, or submitting a stored draft on an account type that cannot |
-| `MessageNotDraft` | `POST /v1/account/{account}/message/{message}/submit` on a message that is not a draft |
-| `ReferenceNotSupported` | A reply or forward `reference` on a send-only account |
-| `InvalidInput` | Gmail API accounts: a `page` number instead of a cursor |
-| `ForceRequired` | `DELETE /v1/templates/account/{account}` without `force=true` |
-| `EOTP` | `POST /v1/account/{account}/submit`: an `otp` value the `OTP-Token` header cannot carry (since v2.87.0). An `otp` combined with `useStructuredFormat` is also a `400`, without a code |
+| Code                                      | When                                                                                                                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidId`                               | A message, attachment or text identifier that cannot be decoded. Since v2.79.8; before that such an identifier answered `500`                                                         |
+| `InvalidCursorType`, `InvalidCursorValue` | A paging cursor issued for a different account type, or one that cannot be parsed                                                                                                     |
+| `UnsupportedSearchTerm`                   | Gmail API and MS Graph accounts: a search field the provider cannot filter on                                                                                                         |
+| `UnsupportedOperation`                    | An operation this account type has no equivalent for, such as replacing the whole label set on a Gmail API account, or submitting a stored draft on an account type that cannot       |
+| `MessageNotDraft`                         | `POST /v1/account/{account}/message/{message}/submit` on a message that is not a draft                                                                                                |
+| `ReferenceNotSupported`                   | A reply or forward `reference` on a send-only account                                                                                                                                 |
+| `InvalidInput`                            | Gmail API accounts: a `page` number instead of a cursor                                                                                                                               |
+| `ForceRequired`                           | `DELETE /v1/templates/account/{account}` without `force=true`                                                                                                                         |
+| `EOTP`                                    | `POST /v1/account/{account}/submit`: an `otp` value the `OTP-Token` header cannot carry (since v2.87.0). An `otp` combined with `useStructuredFormat` is also a `400`, without a code |
 
 **OAuth2 user already bound:**
 
@@ -146,6 +150,7 @@ No usable access token was presented. Neither variant carries a `code`; the reas
 ```
 
 **Solutions:**
+
 - Send the token as `Authorization: Bearer TOKEN` (or the `access_token` query parameter)
 - Check that the token has not been deleted or expired; issue a new one if needed
 
@@ -157,16 +162,16 @@ When `EENGINE_REQUIRE_API_AUTH=false`, a request with no token is accepted inste
 
 The token is valid but is not allowed to do this. A 403 carries a descriptive `message` and no `code`:
 
-| Message | Cause |
-|---------|-------|
-| `Unauthorized scope` | The token lacks the scope the route requires. The body also carries `requestedScope` |
-| `Unauthorized permission` | The token's `permissions` record does not admit this action or group |
-| `Unauthorized account` | The token is bound to a different account |
-| `Unauthorized address` | The caller's IP is not in the token's address restrictions |
-| `Unauthorized referrer` | The `Referer` header is not in the token's referrer restrictions |
-| `A token with restricted permissions can not change ...` (or `read ...`) | `GET` or `POST /v1/settings` named a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch) with a token that has a `permissions` record. The message lists the keys. Since v2.80.1 |
-| `The new token would be less restricted than the token creating it: ...` | `POST /v1/tokens` asked for an address or referrer allowlist, a rate limit or an expiry wider than the calling token's own. Carries the code `MintWidensRestrictions`. Since v2.82.0 |
-| `OAuth2 request failed` | Gmail API and MS Graph accounts: the provider answered `401` to a request made with a freshly renewed access token. Carries the code `OAuthTokenRejected` |
+| Message                                                                                  | Cause                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unauthorized scope`                                                                     | The token lacks the scope the route requires. The body also carries `requestedScope`                                                                                                                                                                                                               |
+| `Unauthorized permission`                                                                | The token's `permissions` record does not admit this action or group                                                                                                                                                                                                                               |
+| `Unauthorized account`                                                                   | The token is bound to a different account                                                                                                                                                                                                                                                          |
+| `Unauthorized address`                                                                   | The caller's IP is not in the token's address restrictions                                                                                                                                                                                                                                         |
+| `Unauthorized referrer`                                                                  | The `Referer` header is not in the token's referrer restrictions                                                                                                                                                                                                                                   |
+| `A token with restricted permissions can not change ...` (or `read ...`)                 | `GET` or `POST /v1/settings` named a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch) with a token that has a `permissions` record. The message lists the keys. Since v2.80.1                                                                             |
+| `The new token would be less restricted than the token creating it: ...`                 | `POST /v1/tokens` asked for an address or referrer allowlist, a rate limit or an expiry wider than the calling token's own. Carries the code `MintWidensRestrictions`. Since v2.82.0                                                                                                               |
+| `OAuth2 request failed`                                                                  | Gmail API and MS Graph accounts: the provider answered `401` to a request made with a freshly renewed access token. Carries the code `OAuthTokenRejected`                                                                                                                                          |
 | `EmailEngine is paused: the subscription behind its license key is not in good standing` | Any API route other than the license endpoints, while the instance is paused after the [payment window](/docs/licensing#payment-window) of its subscription license passed. Carries the code `ESubscriptionSuspended`. Pay the open invoice; the instance resumes at its next check. Since v2.88.0 |
 
 ```json
@@ -213,11 +218,11 @@ Two more 404 codes come from a submission rather than from the path: `ReferenceN
 
 The request is valid but the entity is not in a state that allows it. The `code` names why:
 
-| Code | When |
-|------|------|
-| `NotFailed` | Retrying a queued message or a webhook delivery that is not in the failed state |
-| `NotDelayed` | Sending a queued message now that is not delayed |
-| `ContentGone` | Retrying a failed queued message whose content is no longer kept. Submit the message again |
+| Code                     | When                                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotFailed`              | Retrying a queued message or a webhook delivery that is not in the failed state                                                                                                                                                       |
+| `NotDelayed`             | Sending a queued message now that is not delayed                                                                                                                                                                                      |
+| `ContentGone`            | Retrying a failed queued message whose content is no longer kept. Submit the message again                                                                                                                                            |
 | `RevocationNotConfirmed` | `DELETE /v1/account/{account}?revoke=required` when nothing could be asked to revoke the grant, such as a Microsoft account or one without a stored token. The account is kept; `info.revocation` carries the outcome (since v2.87.0) |
 
 ---
@@ -277,14 +282,14 @@ async function makeRequestWithRetry(url, options, maxRetries = 3) {
     if (response.status === 429) {
       const data = await response.json();
       const waitTime = data.ttl || Math.pow(2, i);
-      await new Promise(resolve => setTimeout(resolve, waitTime * 1000));
+      await new Promise((resolve) => setTimeout(resolve, waitTime * 1000));
       continue;
     }
 
     return response;
   }
 
-  throw new Error('Max retries exceeded');
+  throw new Error("Max retries exceeded");
 }
 ```
 
@@ -330,15 +335,15 @@ The account is not in a state that can serve the request. The body carries the a
 }
 ```
 
-| Code | State | Meaning |
-|------|-------|---------|
-| `NotYetConnected` | `init` | The account has not connected yet. Wait |
-| `AuthenticationFails` | `authenticationError` | The credentials are rejected. Update them or re-authorize |
-| `ConnectionError` | `connectError` | The mail server cannot be reached. Check the host, port and network |
-| `NotSyncing` | `unset` | Syncing is switched off, by the operator or by the [authentication-failure safety net](/docs/configuration/environment-variables#max-imap-auth-failure-time). Check `authFailureDisabledAt` on the account |
-| `NoAvailable` | other | The account is disconnected or paused |
-| `IMAPUnavailable` | any | The account's IMAP connection is not up right now. Retry shortly |
-| `WorkerNotAvailable` | any | No worker thread holds the account (`No active handler for requested account`), or the one that did terminated mid-request. No `state` field. Retry |
+| Code                  | State                 | Meaning                                                                                                                                                                                                    |
+| --------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotYetConnected`     | `init`                | The account has not connected yet. Wait                                                                                                                                                                    |
+| `AuthenticationFails` | `authenticationError` | The credentials are rejected. Update them or re-authorize                                                                                                                                                  |
+| `ConnectionError`     | `connectError`        | The mail server cannot be reached. Check the host, port and network                                                                                                                                        |
+| `NotSyncing`          | `unset`               | Syncing is switched off, by the operator or by the [authentication-failure safety net](/docs/configuration/environment-variables#max-imap-auth-failure-time). Check `authFailureDisabledAt` on the account |
+| `NoAvailable`         | other                 | The account is disconnected or paused                                                                                                                                                                      |
+| `IMAPUnavailable`     | any                   | The account's IMAP connection is not up right now. Retry shortly                                                                                                                                           |
+| `WorkerNotAvailable`  | any                   | No worker thread holds the account (`No active handler for requested account`), or the one that did terminated mid-request. No `state` field. Retry                                                        |
 
 ---
 
@@ -363,43 +368,43 @@ A slow IMAP server on a large mailbox is the usual cause. Raise `EENGINE_TIMEOUT
 
 Every `code` the API itself puts in an error body, by status:
 
-| Code | Status | When |
-|------|--------|------|
-| `AccountAlreadyExists` | 400 | The OAuth2 user is already bound to another account under the same OAuth2 application; the body names it in `existingAccount` |
-| `InvalidId` | 400 | A message, attachment or text identifier that cannot be decoded (since v2.79.8) |
-| `InvalidCursorType`, `InvalidCursorValue` | 400 | A paging cursor from another account type, or one that cannot be parsed |
-| `UnsupportedSearchTerm` | 400 | Gmail API or MS Graph cannot filter on a field the search named |
-| `UnsupportedOperation` | 400 | The account type has no such operation |
-| `MessageNotDraft` | 400 | The message submitted from the mailbox is not a draft |
-| `ReferenceNotSupported` | 400 | A reply or forward reference on a send-only account |
-| `InvalidInput` | 400 | Gmail API accounts: a `page` number instead of a cursor |
-| `ForceRequired` | 400 | Flushing an account's templates without `force=true` |
-| `EOTP` | 400 | A submission's `otp` cannot be written as an `OTP-Token` header (since v2.87.0) |
-| `ALREADYEXISTS`, `NONEXISTENT`, `CANNOT`, `LIMIT` and other IMAP response codes, `DeleteFailed`, `RenameFailed` | 400 | The IMAP server refused a mailbox operation; `info.response` carries its text |
-| `MintWidensRestrictions` | 403 | `POST /v1/tokens` asked for restrictions wider than the calling token's (since v2.82.0) |
-| `OAuthTokenRejected` | 403 | The provider rejected a freshly renewed access token |
-| `ESubscriptionSuspended` | 403 | The instance is paused because the payment window of its subscription license passed (since v2.88.0) |
-| `AccountNotFound` | 404 | Export endpoints only: the account does not exist |
-| `MessageNotFound` | 404 | The message ID does not exist in the mailbox |
-| `FolderNotFound` | 404 | The mailbox path does not exist |
-| `ReferenceNotFound` | 404 | The message a reply or forward refers to does not exist |
-| `TemplateNotFound` | 404 | A submission names a template that does not exist or belongs to another account |
-| `TrashNotFound` | 404 | MS Graph accounts: the Deleted Items folder cannot be resolved |
-| `NotFound` | 404 | The template, webhook route or OAuth2 application does not exist |
-| `SMTPUnavailable` | 404 | The account has no SMTP or OAuth2 configuration to send with |
-| `NotFailed`, `NotDelayed`, `ContentGone` | 409 | A queued message or webhook delivery is not in the state the action needs, or a failed message's content is gone |
-| `RevocationNotConfirmed` | 409, 502 | `revoke=required` on an account delete, and the grant was not revoked; the account is kept (since v2.87.0) |
-| `MissingServerExtension` | 422 | The IMAP server lacks an extension the operation needs |
-| `AppNotFound`, `InvalidBaseScopes`, `MissingServiceURLSetup` | 500 | A configuration fault: a missing or disabled OAuth2 application, one registered for the wrong connection type, or no `serviceUrl` for a hosted form |
-| `UploadFail` | 502 | The IMAP server rejected the `APPEND` of an uploaded message |
-| `NotYetConnected` | 503 | The account has not connected yet |
-| `AuthenticationFails` | 503 | The account's credentials are rejected |
-| `ConnectionError` | 503 | The mail server cannot be reached |
-| `NotSyncing` | 503 | Syncing is switched off for the account |
-| `NoAvailable` | 503 | The account is disconnected or paused |
-| `IMAPUnavailable` | 503 | The IMAP connection is not available at the moment |
-| `WorkerNotAvailable` | 503 | No worker thread holds the account, or it terminated mid-request |
-| `Timeout` | 504 | A worker thread did not answer within `EENGINE_TIMEOUT` |
+| Code                                                                                                            | Status   | When                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AccountAlreadyExists`                                                                                          | 400      | The OAuth2 user is already bound to another account under the same OAuth2 application; the body names it in `existingAccount`                       |
+| `InvalidId`                                                                                                     | 400      | A message, attachment or text identifier that cannot be decoded (since v2.79.8)                                                                     |
+| `InvalidCursorType`, `InvalidCursorValue`                                                                       | 400      | A paging cursor from another account type, or one that cannot be parsed                                                                             |
+| `UnsupportedSearchTerm`                                                                                         | 400      | Gmail API or MS Graph cannot filter on a field the search named                                                                                     |
+| `UnsupportedOperation`                                                                                          | 400      | The account type has no such operation                                                                                                              |
+| `MessageNotDraft`                                                                                               | 400      | The message submitted from the mailbox is not a draft                                                                                               |
+| `ReferenceNotSupported`                                                                                         | 400      | A reply or forward reference on a send-only account                                                                                                 |
+| `InvalidInput`                                                                                                  | 400      | Gmail API accounts: a `page` number instead of a cursor                                                                                             |
+| `ForceRequired`                                                                                                 | 400      | Flushing an account's templates without `force=true`                                                                                                |
+| `EOTP`                                                                                                          | 400      | A submission's `otp` cannot be written as an `OTP-Token` header (since v2.87.0)                                                                     |
+| `ALREADYEXISTS`, `NONEXISTENT`, `CANNOT`, `LIMIT` and other IMAP response codes, `DeleteFailed`, `RenameFailed` | 400      | The IMAP server refused a mailbox operation; `info.response` carries its text                                                                       |
+| `MintWidensRestrictions`                                                                                        | 403      | `POST /v1/tokens` asked for restrictions wider than the calling token's (since v2.82.0)                                                             |
+| `OAuthTokenRejected`                                                                                            | 403      | The provider rejected a freshly renewed access token                                                                                                |
+| `ESubscriptionSuspended`                                                                                        | 403      | The instance is paused because the payment window of its subscription license passed (since v2.88.0)                                                |
+| `AccountNotFound`                                                                                               | 404      | Export endpoints only: the account does not exist                                                                                                   |
+| `MessageNotFound`                                                                                               | 404      | The message ID does not exist in the mailbox                                                                                                        |
+| `FolderNotFound`                                                                                                | 404      | The mailbox path does not exist                                                                                                                     |
+| `ReferenceNotFound`                                                                                             | 404      | The message a reply or forward refers to does not exist                                                                                             |
+| `TemplateNotFound`                                                                                              | 404      | A submission names a template that does not exist or belongs to another account                                                                     |
+| `TrashNotFound`                                                                                                 | 404      | MS Graph accounts: the Deleted Items folder cannot be resolved                                                                                      |
+| `NotFound`                                                                                                      | 404      | The template, webhook route or OAuth2 application does not exist                                                                                    |
+| `SMTPUnavailable`                                                                                               | 404      | The account has no SMTP or OAuth2 configuration to send with                                                                                        |
+| `NotFailed`, `NotDelayed`, `ContentGone`                                                                        | 409      | A queued message or webhook delivery is not in the state the action needs, or a failed message's content is gone                                    |
+| `RevocationNotConfirmed`                                                                                        | 409, 502 | `revoke=required` on an account delete, and the grant was not revoked; the account is kept (since v2.87.0)                                          |
+| `MissingServerExtension`                                                                                        | 422      | The IMAP server lacks an extension the operation needs                                                                                              |
+| `AppNotFound`, `InvalidBaseScopes`, `MissingServiceURLSetup`                                                    | 500      | A configuration fault: a missing or disabled OAuth2 application, one registered for the wrong connection type, or no `serviceUrl` for a hosted form |
+| `UploadFail`                                                                                                    | 502      | The IMAP server rejected the `APPEND` of an uploaded message                                                                                        |
+| `NotYetConnected`                                                                                               | 503      | The account has not connected yet                                                                                                                   |
+| `AuthenticationFails`                                                                                           | 503      | The account's credentials are rejected                                                                                                              |
+| `ConnectionError`                                                                                               | 503      | The mail server cannot be reached                                                                                                                   |
+| `NotSyncing`                                                                                                    | 503      | Syncing is switched off for the account                                                                                                             |
+| `NoAvailable`                                                                                                   | 503      | The account is disconnected or paused                                                                                                               |
+| `IMAPUnavailable`                                                                                               | 503      | The IMAP connection is not available at the moment                                                                                                  |
+| `WorkerNotAvailable`                                                                                            | 503      | No worker thread holds the account, or it terminated mid-request                                                                                    |
+| `Timeout`                                                                                                       | 504      | A worker thread did not answer within `EENGINE_TIMEOUT`                                                                                             |
 
 A missing account or SMTP gateway is a plain 404 without a code, and a 401 never carries one.
 
@@ -413,17 +418,17 @@ Gmail API errors are not translated to EmailEngine codes. The HTTP status Google
 
 **Microsoft Graph:**
 
-| Graph error code | Code | HTTP status |
-|------------------|------|-------------|
-| `ErrorItemNotFound` | `MessageNotFound` | 404 |
-| `ErrorInvalidIdMalformed` | `InvalidMessageId` | 400 |
-| `ErrorAccessDenied` | `AccessDenied` | 403 |
-| `ErrorQuotaExceeded` | `QuotaExceeded` | 429 |
-| `ErrorExecuteSearchStaleData` | `SearchCursorExpired` | 400 |
-| `ErrorMailboxNotEnabledForRESTAPI` | `MailboxNotEnabled` | 403 |
-| `ErrorInvalidRecipients` | `InvalidRecipients` | 400 |
-| `ErrorMessageSizeExceeded` | `MessageTooLarge` | 413 |
-| `ErrorSendAsDenied` | `SendAsDenied` | 403 |
+| Graph error code                   | Code                  | HTTP status |
+| ---------------------------------- | --------------------- | ----------- |
+| `ErrorItemNotFound`                | `MessageNotFound`     | 404         |
+| `ErrorInvalidIdMalformed`          | `InvalidMessageId`    | 400         |
+| `ErrorAccessDenied`                | `AccessDenied`        | 403         |
+| `ErrorQuotaExceeded`               | `QuotaExceeded`       | 429         |
+| `ErrorExecuteSearchStaleData`      | `SearchCursorExpired` | 400         |
+| `ErrorMailboxNotEnabledForRESTAPI` | `MailboxNotEnabled`   | 403         |
+| `ErrorInvalidRecipients`           | `InvalidRecipients`   | 400         |
+| `ErrorMessageSizeExceeded`         | `MessageTooLarge`     | 413         |
+| `ErrorSendAsDenied`                | `SendAsDenied`        | 403         |
 
 Rate-limited Graph requests are retried by EmailEngine before the error is reported, like the Gmail ones, so a `429` from either provider means the retries were exhausted.
 
@@ -435,14 +440,14 @@ Errors from mail servers and OAuth2 providers. These do not come back from API c
 
 Common IMAP server responses:
 
-| Response | Meaning | Solution |
-|----------|---------|----------|
-| `NO` | Command failed | Check credentials, permissions |
-| `BAD` | Invalid command | Report to support (possible bug) |
-| `BYE` | Server closing connection | Reconnect, check server status |
-| `NO [AUTHENTICATIONFAILED]` | Invalid credentials | Update password |
-| `NO [LIMIT]` | Rate limit exceeded | Wait and retry |
-| `NO [OVERQUOTA]` | Mailbox quota exceeded | Free up space |
+| Response                    | Meaning                   | Solution                         |
+| --------------------------- | ------------------------- | -------------------------------- |
+| `NO`                        | Command failed            | Check credentials, permissions   |
+| `BAD`                       | Invalid command           | Report to support (possible bug) |
+| `BYE`                       | Server closing connection | Reconnect, check server status   |
+| `NO [AUTHENTICATIONFAILED]` | Invalid credentials       | Update password                  |
+| `NO [LIMIT]`                | Rate limit exceeded       | Wait and retry                   |
+| `NO [OVERQUOTA]`            | Mailbox quota exceeded    | Free up space                    |
 
 The IMAP server's own response is recorded as the account's `lastError`, sent in the [`authenticationError`](/docs/webhooks/authenticationerror) and [`connectError`](/docs/webhooks/connecterror) webhooks as `data.response` and `data.serverResponseCode`, and written to the [per-account log](/docs/advanced/logging#per-account-logs). An API call made while the account is in that state answers `503` with `AuthenticationFails` or `ConnectionError`.
 
@@ -454,43 +459,47 @@ An SMTP rejection is not returned from the submit call, because submission is qu
 
 #### 4xx Temporary Errors
 
-| Code | Meaning | Action |
-|------|---------|--------|
-| 421 | Service not available | Retry later |
-| 450 | Mailbox busy | Retry later |
-| 451 | Server error | Retry later |
-| 452 | Insufficient storage | Retry later or reduce size |
+| Code | Meaning               | Action                     |
+| ---- | --------------------- | -------------------------- |
+| 421  | Service not available | Retry later                |
+| 450  | Mailbox busy          | Retry later                |
+| 451  | Server error          | Retry later                |
+| 452  | Insufficient storage  | Retry later or reduce size |
 
 #### 5xx Permanent Errors
 
-| Code | Meaning | Action |
-|------|---------|--------|
-| 550 | Mailbox not found | Verify recipient address |
-| 551 | User not local | Check recipient domain |
-| 552 | Storage exceeded | Reduce message size |
-| 553 | Mailbox name invalid | Fix recipient address |
-| 554 | Transaction failed | Check message content/format |
+| Code | Meaning              | Action                       |
+| ---- | -------------------- | ---------------------------- |
+| 550  | Mailbox not found    | Verify recipient address     |
+| 551  | User not local       | Check recipient domain       |
+| 552  | Storage exceeded     | Reduce message size          |
+| 553  | Mailbox name invalid | Fix recipient address        |
+| 554  | Transaction failed   | Check message content/format |
 
 **Common SMTP responses:**
 
 ```text
 550 5.1.1 <user@example.com>: Recipient address rejected: User unknown
 ```
+
 Verify the address exists.
 
 ```text
 550 5.7.1 Relaying denied
 ```
+
 Check SMTP authentication and the account's sending permissions.
 
 ```text
 552 5.2.2 Mailbox full
 ```
+
 The recipient needs to free up space; retry later.
 
 ```text
 554 5.7.1 Message rejected as spam
 ```
+
 Review the message content and the sender's reputation.
 
 ---
@@ -499,12 +508,12 @@ Review the message content and the sender's reputation.
 
 Errors from Google and Microsoft token endpoints. They are reported in the [`authenticationError`](/docs/webhooks/authenticationerror) webhook (`data.tokenRequest` carries the request details) and in the account's `lastError`.
 
-| Error | Meaning | Solution |
-|-------|---------|----------|
-| `invalid_grant` | The refresh token is expired or revoked | Re-authorize the account |
-| `invalid_client` | The OAuth2 client ID or secret is wrong | Fix the credentials in the OAuth2 application |
+| Error                   | Meaning                                                                    | Solution                                                                            |
+| ----------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `invalid_grant`         | The refresh token is expired or revoked                                    | Re-authorize the account                                                            |
+| `invalid_client`        | The OAuth2 client ID or secret is wrong                                    | Fix the credentials in the OAuth2 application                                       |
 | `redirect_uri_mismatch` | The redirect URI registered with the provider does not match EmailEngine's | Register `serviceUrl` + `/oauth` with the provider, with the same protocol and host |
-| `insufficient_scope` | The grant lacks a scope the operation needs | Re-authorize with the required scopes |
+| `insufficient_scope`    | The grant lacks a scope the operation needs                                | Re-authorize with the required scopes                                               |
 
 ```json
 {
@@ -538,19 +547,21 @@ async function makeRequestWithRetry(url, options, maxRetries = 3) {
       const data = await response.json();
 
       // Do not retry client errors, except the rate limit
-      if (response.status >= 400 && response.status < 500 &&
-          response.status !== 429) {
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 429
+      ) {
         throw new Error(data.message);
       }
 
       if (retriableStatusCodes.includes(response.status)) {
         const delay = Math.pow(2, attempt) * 1000;
-        await new Promise(resolve => setTimeout(resolve, delay));
+        await new Promise((resolve) => setTimeout(resolve, delay));
         continue;
       }
 
       throw new Error(data.message);
-
     } catch (error) {
       if (attempt === maxRetries - 1) {
         throw error;
@@ -566,54 +577,54 @@ Check the `code` before the status range: an account that is failing authenticat
 
 ```javascript
 function categorizeError(statusCode, errorCode) {
-  if (errorCode === 'AuthenticationFails' || errorCode === 'NotSyncing') {
-    return 'AUTH_ERROR';
+  if (errorCode === "AuthenticationFails" || errorCode === "NotSyncing") {
+    return "AUTH_ERROR";
   }
 
   if (statusCode === 429) {
-    return 'RATE_LIMIT';
+    return "RATE_LIMIT";
   }
 
   if (statusCode === 503 || statusCode === 504) {
-    return 'TEMPORARY';
+    return "TEMPORARY";
   }
 
   if (statusCode >= 400 && statusCode < 500) {
-    return 'CLIENT_ERROR';
+    return "CLIENT_ERROR";
   }
 
   if (statusCode >= 500) {
-    return 'SERVER_ERROR';
+    return "SERVER_ERROR";
   }
 
-  return 'UNKNOWN';
+  return "UNKNOWN";
 }
 
 async function handleError(error, context) {
   const category = categorizeError(error.statusCode, error.code);
 
   switch (category) {
-    case 'CLIENT_ERROR':
+    case "CLIENT_ERROR":
       // The request is wrong; retrying will not help
-      console.error('Client error:', error);
+      console.error("Client error:", error);
       await alertDevelopers(error);
       break;
 
-    case 'RATE_LIMIT':
+    case "RATE_LIMIT":
       await sleep(error.ttl * 1000);
       return retryRequest(context);
 
-    case 'TEMPORARY':
-    case 'SERVER_ERROR':
+    case "TEMPORARY":
+    case "SERVER_ERROR":
       return retryWithBackoff(context);
 
-    case 'AUTH_ERROR':
+    case "AUTH_ERROR":
       // Ask the user for new credentials or a fresh OAuth2 grant
       await requestReauthorization(context.account);
       break;
 
     default:
-      console.error('Unknown error:', error);
+      console.error("Unknown error:", error);
   }
 }
 ```
@@ -624,16 +635,21 @@ Map codes to messages for end users:
 
 ```javascript
 const ERROR_MESSAGES = {
-  'AuthenticationFails': 'Email login failed. Please check your password or sign in again.',
-  'NotSyncing': 'Syncing is switched off for this mailbox. Sign in again to resume it.',
-  'MessageNotFound': 'Email message not found. It may have been deleted.',
-  'ConnectionError': 'Unable to connect to the email server. Please try again later.',
-  'SMTPUnavailable': 'This mailbox is not set up for sending.'
+  AuthenticationFails:
+    "Email login failed. Please check your password or sign in again.",
+  NotSyncing:
+    "Syncing is switched off for this mailbox. Sign in again to resume it.",
+  MessageNotFound: "Email message not found. It may have been deleted.",
+  ConnectionError:
+    "Unable to connect to the email server. Please try again later.",
+  SMTPUnavailable: "This mailbox is not set up for sending.",
 };
 
 function getUserMessage(errorCode) {
-  return ERROR_MESSAGES[errorCode] ||
-         'An unexpected error occurred. Please try again.';
+  return (
+    ERROR_MESSAGES[errorCode] ||
+    "An unexpected error occurred. Please try again."
+  );
 }
 ```
 
@@ -651,11 +667,13 @@ EENGINE_LOG_RAW=true
 ### Check Logs
 
 **Docker:**
+
 ```bash
 docker logs -f emailengine
 ```
 
 **SystemD:**
+
 ```bash
 journalctl -u emailengine -f
 ```
@@ -663,6 +681,7 @@ journalctl -u emailengine -f
 ### Common Debug Steps
 
 1. **Read the full error response:**
+
    ```bash
    curl -X GET https://emailengine.example.com/v1/account/test \
      -H "Authorization: Bearer TOKEN" \
@@ -670,13 +689,16 @@ journalctl -u emailengine -f
    ```
 
 2. **Check the account's state and last error:**
+
    ```bash
    curl https://emailengine.example.com/v1/account/test \
      -H "Authorization: Bearer TOKEN"
    ```
+
    `state`, `lastError` and `authFailureDisabledAt` say why an account answers `503`.
 
 3. **Verify the mail server is reachable:**
+
    ```bash
    openssl s_client -connect imap.example.com:993
    ```
