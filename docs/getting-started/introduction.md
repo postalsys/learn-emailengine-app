@@ -46,12 +46,12 @@ This gives you complete control over your data and privacy, but also means you'r
 
 ### Summary
 
-| EmailEngine IS | EmailEngine is NOT |
-|----------------|-------------------|
-| An email API gateway | A mail server |
+| EmailEngine IS                | EmailEngine is NOT                    |
+| ----------------------------- | ------------------------------------- |
+| An email API gateway          | A mail server                         |
 | A bridge to existing accounts | A service that creates email accounts |
-| Self-hosted software | A managed cloud service |
-| A unified REST API | A replacement for your email provider |
+| Self-hosted software          | A managed cloud service               |
+| A unified REST API            | A replacement for your email provider |
 
 ## Key Features
 
