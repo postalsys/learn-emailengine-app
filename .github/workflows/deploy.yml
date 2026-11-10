@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - master
+  # Deploy by hand, with a fresh build: a rerun reuses the run's artifact
+  workflow_dispatch:
   workflow_dispatch:
 
 permissions:
