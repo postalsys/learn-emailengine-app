@@ -167,6 +167,7 @@ The token is valid but is not allowed to do this. A 403 carries a descriptive `m
 | `A token with restricted permissions can not change ...` (or `read ...`) | `GET` or `POST /v1/settings` named a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch) with a token that has a `permissions` record. The message lists the keys. Since v2.80.1 |
 | `The new token would be less restricted than the token creating it: ...` | `POST /v1/tokens` asked for an address or referrer allowlist, a rate limit or an expiry wider than the calling token's own. Carries the code `MintWidensRestrictions`. Since v2.82.0 |
 | `OAuth2 request failed` | Gmail API and MS Graph accounts: the provider answered `401` to a request made with a freshly renewed access token. Carries the code `OAuthTokenRejected` |
+| `EmailEngine is paused: the subscription behind its license key is not in good standing` | Any API route other than the license endpoints, while the instance is paused after the [payment window](/docs/licensing#payment-window) of its subscription license passed. Carries the code `ESubscriptionSuspended`. Pay the open invoice; the instance resumes at its next check. Since v2.88.0 |
 
 ```json
 {
@@ -177,7 +178,7 @@ The token is valid but is not allowed to do this. A 403 carries a descriptive `m
 }
 ```
 
-The license endpoints also answer 403 when the operation fails: `GET /v1/license` when license information cannot be loaded, `POST /v1/license` when the key is invalid or expired, and `DELETE /v1/license` when the key cannot be removed. The exact message of a 403 is the only thing to match on apart from the two codes above; the table shows the messages as the source produces them.
+The license endpoints also answer 403 when the operation fails: `GET /v1/license` when license information cannot be loaded, `POST /v1/license` when the key is invalid or expired, and `DELETE /v1/license` when the key cannot be removed. The exact message of a 403 is the only thing to match on apart from the codes above; the table shows the messages as the source produces them.
 
 ---
 
@@ -377,6 +378,7 @@ Every `code` the API itself puts in an error body, by status:
 | `ALREADYEXISTS`, `NONEXISTENT`, `CANNOT`, `LIMIT` and other IMAP response codes, `DeleteFailed`, `RenameFailed` | 400 | The IMAP server refused a mailbox operation; `info.response` carries its text |
 | `MintWidensRestrictions` | 403 | `POST /v1/tokens` asked for restrictions wider than the calling token's (since v2.82.0) |
 | `OAuthTokenRejected` | 403 | The provider rejected a freshly renewed access token |
+| `ESubscriptionSuspended` | 403 | The instance is paused because the payment window of its subscription license passed (since v2.88.0) |
 | `AccountNotFound` | 404 | Export endpoints only: the account does not exist |
 | `MessageNotFound` | 404 | The message ID does not exist in the mailbox |
 | `FolderNotFound` | 404 | The mailbox path does not exist |

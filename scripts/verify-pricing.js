@@ -124,8 +124,7 @@ function section(title) {
 }
 
 const countOf = (haystack, needle) => haystack.split(needle).length - 1;
-const needleFor = figure => ` (${figure} per year)`;
-const PARENTHETICAL_RE = / \(.+? per year\)/;
+const PARENTHETICAL_RE = / \(.+? per (?:year|month)\)/;
 
 const hasEurClass = page => page.evaluate(() => document.documentElement.classList.contains('currency-eur'));
 
@@ -212,6 +211,20 @@ function figureFor(payload, currency) {
 // "eur" name a currency and sit in the price card, where CSS hides the other
 // one; data-price="local" is the prose form and resolves to whichever currency
 // the visitor got, so a sentence never runs two figures together.
+// The monthly counterpart, present only when the payload carries a well-formed
+// monthly block for that currency.
+function monthlyFigureFor(payload, currency) {
+    const formatted = payload.monthly && payload.monthly.formatted && payload.monthly.formatted[currency];
+    return typeof formatted === 'string' && formatted ? formatted : null;
+}
+
+// The exact parenthetical <Price /> renders for a payload and currency.
+function needleFor(payload, currency) {
+    const monthly = monthlyFigureFor(payload, currency);
+    const yearly = figureFor(payload, currency);
+    return monthly ? ` (${yearly} per year or ${monthly} per month)` : ` (${yearly} per year)`;
+}
+
 const expectedFor = (payload, key) => figureFor(payload, key === 'local' ? payload.currency : key);
 
 function parseRegionBody(body) {
@@ -296,6 +309,26 @@ async function fetchLivePayload() {
         }
     }
 
+
+    // The optional monthly block: the same contract one level down, and only
+    // ever beside a yearly price.
+    if (payload.monthly !== undefined) {
+        const monthly = payload.monthly || {};
+        check('monthly appears only beside yearly prices', !!payload.formatted, JSON.stringify(payload.monthly));
+        check('monthly prices and formatted ship together', !!monthly.prices && !!monthly.formatted, JSON.stringify(payload.monthly));
+        for (const currency of Object.keys(monthly.formatted || {})) {
+            const text = monthly.formatted[currency];
+            const amount = monthly.prices && monthly.prices[currency];
+            check(`monthly.formatted.${currency} is a short non-empty string`, typeof text === 'string' && text.length > 0 && text.length < 24, JSON.stringify(text));
+            check(`monthly.prices.${currency} is a positive number`, typeof amount === 'number' && amount > 0, String(amount));
+            if (typeof text === 'string' && typeof amount === 'number') {
+                check(`monthly.formatted.${currency} matches monthly.prices.${currency}`, Number(text.replace(/[^0-9.]/g, '')) === amount, `${text} vs ${amount}`);
+                if (SYMBOLS[currency]) {
+                    check(`monthly.formatted.${currency} leads with its currency symbol`, text.startsWith(SYMBOLS[currency]), JSON.stringify(text));
+                }
+            }
+        }
+    }
     return payload;
 }
 
@@ -502,7 +535,7 @@ async function checkDocs(browser, payload, docPages) {
     section('Section 3: learn.emailengine.app with the live payload');
 
     const figure = figureFor(payload, payload.currency);
-    const needle = needleFor(figure);
+    const needle = needleFor(payload, payload.currency);
 
     for (const { path: docPath, count, authored, inTable } of docPages) {
         const { context, page, errors } = await newPage(browser);
@@ -512,7 +545,7 @@ async function checkDocs(browser, payload, docPages) {
             // The SSR and Algolia guard, read from the same navigation: the
             // static bytes must carry the authored sentence and no figure.
             const html = await response.text();
-            check(`${docPath} static HTML carries no figure`, countOf(html, figure) === 0 && countOf(html, 'per year)') === 0);
+            check(`${docPath} static HTML carries no figure`, countOf(html, figure) === 0 && countOf(html, 'per year)') === 0 && countOf(html, 'per month)') === 0);
             if (authored) {
                 check(`${docPath} static HTML carries the authored text`, html.includes(authored), authored);
             }
@@ -679,7 +712,7 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
         const docs = await newPage(browser, { stub: regionScript(usdPayload) });
         try {
             await docs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
-            await checkParentheticalCount(docs.page, { label: `${docPath} renders ${count} usd parentheticals`, needle: needleFor(usdFigure), count });
+            await checkParentheticalCount(docs.page, { label: `${docPath} renders ${count} usd parentheticals`, needle: needleFor(usdPayload, 'usd'), count });
         } finally {
             await docs.context.close();
         }
@@ -750,11 +783,69 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
         await partialDocs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
         await checkParentheticalCount(partialDocs.page, {
             label: `${docPath} still renders its own currency`,
-            needle: needleFor(figureFor(payload, 'usd')),
+            needle: needleFor({ formatted: { usd: figureFor(payload, 'usd') } }, 'usd'),
             count
         });
     } finally {
         await partialDocs.context.close();
+    }
+
+    await checkMonthly(browser, payload, sample);
+}
+
+// Monthly prices, stubbed so the path is covered before the catalog has them
+// and whatever the live payload says. Both consumers show the monthly figure
+// beside the yearly one, and the price card drops "Renews annually".
+async function checkMonthly(browser, payload, sample) {
+    section('Scenario: payload with a monthly block');
+    const monthlyPayload = Object.assign({}, payload, {
+        country: 'US',
+        currency: 'usd',
+        monthly: payload.monthly || { prices: { usd: 170, eur: 140 }, formatted: { usd: '$170', eur: '\u20ac140' } }
+    });
+    const script = regionScript(monthlyPayload);
+
+    const marketing = await newPage(browser, { stub: script });
+    try {
+        await marketing.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
+        await settle(marketing.page, marketing.regionHandled);
+        const state = await marketing.page.evaluate(() => ({
+            monthly: Array.from(document.querySelectorAll('[data-monthly]')).map(el => el.hidden),
+            yearlyOnly: Array.from(document.querySelectorAll('[data-yearly-only]')).map(el => el.hidden),
+            figures: Array.from(document.querySelectorAll('[data-price-monthly]')).map(el => [el.getAttribute('data-price-monthly'), el.textContent])
+        }));
+        check('marketing shows every monthly block', state.monthly.length > 0 && state.monthly.every(hidden => !hidden), JSON.stringify(state.monthly));
+        check('marketing hides the yearly-only text', state.yearlyOnly.every(hidden => hidden), JSON.stringify(state.yearlyOnly));
+        check(
+            'marketing monthly spans carry the monthly figures',
+            state.figures.length > 0 && state.figures.every(([key, text]) => text === monthlyFigureFor(monthlyPayload, key === 'local' ? 'usd' : key)),
+            JSON.stringify(state.figures)
+        );
+        check('no page errors', marketing.errors.length === 0, marketing.errors.join(' | '));
+    } finally {
+        await marketing.context.close();
+    }
+
+    const docs = await newPage(browser, { stub: script });
+    try {
+        const { path: docPath, count } = sample[0];
+        await docs.page.goto(`${DOCS_URL}${docPath}`, { waitUntil: 'domcontentloaded' });
+        await checkParentheticalCount(docs.page, { label: `${docPath} names the monthly price too`, needle: needleFor(monthlyPayload, 'usd'), count });
+    } finally {
+        await docs.context.close();
+    }
+
+    if (payload.monthly === undefined) {
+        section('Scenario: live payload without a monthly block');
+        const plain = await newPage(browser);
+        try {
+            await plain.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
+            await settle(plain.page, plain.regionHandled);
+            const hidden = await plain.page.evaluate(() => Array.from(document.querySelectorAll('[data-monthly]')).every(el => el.hidden));
+            check('marketing keeps the monthly blocks hidden', hidden);
+        } finally {
+            await plain.context.close();
+        }
     }
 }
 

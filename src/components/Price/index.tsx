@@ -12,6 +12,11 @@ import {createStorageSlot} from '@docusaurus/theme-common';
  * absent, which is the only signal this component needs. Never reintroduce a
  * price range here.
  *
+ * When the payload also carries a `monthly` block (postalsys.com sends one only
+ * once the catalog has exactly one public monthly price per currency), the
+ * parenthetical names both: " ($1,450 per year or $170 per month)". Without it,
+ * or with a malformed one, it stays yearly only.
+ *
  * Nothing renders until a figure is in hand, which keeps the static build and
  * the search index free of a number that can go stale, and leaves the authored
  * sentence untouched when the script is blocked, postalsys.com is down, the
@@ -20,9 +25,12 @@ import {createStorageSlot} from '@docusaurus/theme-common';
 
 type Currency = 'usd' | 'eur';
 
+type Formatted = {usd?: string; eur?: string};
+
 type Region = {
   currency?: Currency;
-  formatted?: {usd?: string; eur?: string};
+  formatted?: Formatted;
+  monthly?: {formatted?: Formatted};
 };
 
 // Bounds how stale a cached price can get if every refresh keeps failing. A
@@ -31,13 +39,19 @@ const CACHE_TTL = 7 * 24 * 3600 * 1000;
 const SCRIPT_SRC = 'https://postalsys.com/region.js';
 const cache = createStorageSlot('psysRegion');
 
+// A shape check, not a value check. It has to survive a payload that predates
+// the key (a cached copy, a server rollback) and one where the key is present
+// but not a string, which would otherwise render " (1450 per year)".
+const asText = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+
 function toAmount(region: Region | undefined): string | null {
   const currency: Currency = region?.currency === 'eur' ? 'eur' : 'usd';
-  const formatted = region?.formatted?.[currency];
-  // A shape check, not a value check. It has to survive a payload that predates
-  // the key (a cached copy, a server rollback) and one where the key is present
-  // but not a string, which would otherwise render " (1450 per year)".
-  return typeof formatted === 'string' && formatted ? formatted : null;
+  const yearly = asText(region?.formatted?.[currency]);
+  if (!yearly) {
+    return null;
+  }
+  const monthly = asText(region?.monthly?.formatted?.[currency]);
+  return monthly ? `${yearly} per year or ${monthly} per month` : `${yearly} per year`;
 }
 
 let amount: string | null = null;
@@ -102,5 +116,5 @@ export default function Price(): ReactNode {
   // appears on the commit after it arrives.
   const price = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  return price ? <>{` (${price} per year)`}</> : null;
+  return price ? <>{` (${price})`}</> : null;
 }

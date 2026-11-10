@@ -383,6 +383,7 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
      ```
    - It renders a parenthetical carrying the current price, or nothing at all. The authored sentence is never modified, so it must read correctly on its own
    - The figure and currency come from `https://postalsys.com/region.js` (`window.PSYS_REGION`), the same source emailengine.app reads: EUR for EU visitors, USD elsewhere
+   - When region.js also carries a `monthly` block (only once the catalog has exactly one public monthly price per currency), the parenthetical names both, " ($1,450 per year or $170 per month)"; without it, or with a malformed one, it stays yearly only. Authored sentences that say "annual" should be reworded when monthly prices launch
    - Nothing is rendered during SSR, so the static build and the Algolia index stay free of a number that can go stale. That guarantee depends on the Algolia crawler not executing JavaScript, and its config lives in the Algolia dashboard rather than in this repo, so enabling `renderJavaScript` there would index a live price with no local signal
    - Find every page using it with `grep -rl '<Price' docs/`
    - The figure arrives from region.js already formatted; the plausibility band and the currency symbols live in `postalsys-web`, and a price failing the band means the key is simply absent. Never reintroduce a price range or a symbol map here

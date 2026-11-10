@@ -162,7 +162,7 @@ A subscription license is validated against `postalsys.com` at startup after an 
 
 Set `EENGINE_BEACON_DISABLED=true` to drop the beacon from the request while keeping validation. A perpetual license, a trial key and any other time-limited key are verified offline and make no request at all.
 
-If the validation service reports the subscription as invalid, the instance keeps running on the stored key for 28 days and rechecks hourly. Only when that window passes without a successful validation is the key removed and the workers suspended, exactly as after a trial expires. A network failure during validation is logged and retried; it never suspends anything.
+Since EmailEngine 2.88.0, licenses of monthly plans are also checked at every start (at most once an hour). If the validation service reports that the subscription is not in good standing, it names a deadline, and the instance keeps working until then while rechecking hourly. See [Payment window](#payment-window) for how long that is and what happens after it. A network failure during validation is logged and retried; it never pauses anything.
 
 See [Compliance and data handling](/docs/deployment/compliance) for the full outbound picture, including the optional features that reach other services.
 
@@ -300,112 +300,82 @@ You can invite teammates to help manage license keys and billing:
 
 The invitation is valid for 28 days. Your plan sets the number of seats, and pending invitations count towards them. There are no roles: every member has full access to the subscription, license keys and invoices.
 
-### Annual Renewal
+### Renewal
 
 **Automatic Renewal (Default):**
 
-- **7 days before expiration:** Renewal reminder email sent
-- **On renewal date:** Subscription automatically renews
+- **Before the renewal date:** Renewal reminder email sent
+- **On the renewal date:** Subscription renews automatically for another billing period (a year, or a month on a monthly plan)
 - **Payment:** Credit card or SEPA direct debit charged automatically
 - **License keys:** All existing keys remain valid
-- **No action needed** if auto-renewal succeeds
+- **No action needed** if the renewal succeeds
 
-**What happens on successful renewal:**
+### Payment window
 
-- Subscription extended for another year
-- All license keys remain active
-- No interruption to EmailEngine instances
-- Invoice generated and emailed
+If a renewal payment fails (expired card, insufficient funds, etc.), you get an email with a link to the invoice, and your account at [postalsys.com](https://postalsys.com/) shows a warning with the date EmailEngine pauses. Until that date your license keys keep working and EmailEngine runs normally.
 
-### Failed Renewal
+| Situation                                                  | EmailEngine keeps working until |
+| ---------------------------------------------------------- | ------------------------------- |
+| Failed renewal of a yearly plan                            | 28 days after the renewal date  |
+| Failed renewal of a monthly plan                           | 7 days after the renewal date   |
+| Subscription canceled (by you, or after an unpaid invoice) | The day it ends, no extra days  |
 
-**If automatic renewal fails (expired card, insufficient funds, etc.):**
+These windows apply to renewals and cancellations from 10 December 2026, when the current [Terms of Service](https://postalsys.com/tos) take effect. Anything before that date keeps the previous 28 days.
 
-1. **Immediate notification:**
+**When the window has passed** (EmailEngine 2.88.0 and newer):
 
-   - Email sent to billing email address
+- EmailEngine pauses: syncing, sending, webhooks and the API stop
+- The license key stays registered, and all accounts and data remain in Redis
+- The admin interface keeps working, and its **License** page shows why EmailEngine is paused
+- `GET /v1/license` reports the state in its `subscription` object
 
-2. **Invoice generated:**
+**To resume:** pay the open invoice on the invoice page (card or SEPA direct debit), then click **Check subscription now** on the License page. EmailEngine also rechecks on its own every hour while paused, so it resumes without any action within the hour. Your existing license key is reused; you do not need a new one.
 
-   - Payment due within 30 days
-   - Late payment grace period
-
-3. **View invoice:**
-
-   - Log in to [https://postalsys.com/](https://postalsys.com/)
-   - Warning banner displayed with link to invoice
-
-4. **During 30-day grace period:**
-
-   - All license keys remain valid
-   - EmailEngine continues working normally
-   - No interruption to service
-   - Warning shown in account dashboard
-
-5. **Pay the invoice:**
-
-   - Payment must be made on the invoice page via credit card or SEPA direct debit
-   - Update payment method if needed
-   - Complete payment online
-
-6. **After payment:**
-   - Subscription status restored to active
-   - New expiration date = original date + 1 year
-   - All license keys remain active
-   - No disruption
+Releases before 2.88.0 remove the license key when the window passes, and need a key to be registered again after payment.
 
 ### Grace Period Expiration
 
-**If invoice remains unpaid after 30 days:**
+If the invoice stays unpaid, the subscription is canceled automatically about 28 days after the failed renewal. EmailEngine stays paused. To continue:
 
-1. **Subscription canceled automatically**
-2. **All license keys revoked**
-3. **EmailEngine instances:**
-   - Stop syncing, sending and delivering webhooks once the key fails validation and the [28-day window](#what-a-licensed-instance-sends-home) has passed
-   - The API and the admin interface keep answering
-   - All accounts and data remain in Redis
+1. Subscribe to a plan at [https://postalsys.com/plans](https://postalsys.com/plans)
+2. Generate a new license key and register it in EmailEngine
+3. All accounts and data are preserved
 
-**To restore service:**
+### Monthly plans and license keys
 
-1. Subscribe to a new plan at [https://postalsys.com/plans](https://postalsys.com/plans)
-2. Generate new license keys
-3. Update EmailEngine instances with new keys
-4. Service restored immediately
-5. All accounts and data preserved
+License keys issued for a monthly plan are signed with their own key, which only EmailEngine 2.88.0 and newer trust. Earlier releases cannot load them, so upgrade before switching. After a move from a yearly to a monthly plan, keys issued for the yearly plan stop validating at once: generate new keys on the [License keys](https://postalsys.com/licenses) page and register them in each instance.
 
 ### Voluntary Subscription Cancellation
 
-**If you cancel your subscription voluntarily:**
+**If you cancel your subscription:**
 
-1. **Subscription remains active until renewal date**
+1. **The subscription stays active until the end of the paid period**
 
    - No immediate service interruption
    - All license keys remain valid
-   - EmailEngine continues working normally
+   - You can resume the subscription until that date
 
-2. **On original renewal date:**
+2. **At the end of the paid period:**
 
-   - Subscription expires
-   - All license keys revoked
-   - EmailEngine instances stop syncing and sending after the [28-day window](#what-a-licensed-instance-sends-home)
+   - The subscription ends
+   - License keys stop validating, with no extra window
+   - EmailEngine pauses (2.88.0 and newer keep the key; earlier releases remove it after their own 28-day window)
    - All data preserved in Redis
 
 3. **To continue service:**
-   - Resubscribe before expiration date
-   - Or subscribe after expiration to restore access
-   - Generate new license keys after resubscribing
-   - Update EmailEngine instances with new keys
+   - Resume the subscription before the end date
+   - Or subscribe again after it, then generate a new license key and register it
 
-**Example timeline:**
+**Example timeline (yearly plan):**
 
 ```
-Jan 1, 2025:  Subscribe (expires Jan 1, 2026)
-Nov 15, 2025: Cancel subscription voluntarily
-              → Service continues normally
-              → License keys still valid
-Jan 1, 2026:  Subscription expires (original renewal date)
-              → License keys revoked
-              → EmailEngine instances stop syncing and sending after the 28-day window
+Jan 1, 2027:  Subscribe (renews Jan 1, 2028)
+Nov 15, 2027: Cancel the subscription
+              -> Service continues normally
+              -> License keys still valid
+Jan 1, 2028:  Subscription ends
+              -> License keys stop validating
+              -> EmailEngine pauses at the next check (within an hour)
 ```
 
 ## FAQ
@@ -434,7 +404,7 @@ A: If you're part of the same organization, yes. Invite them as team members. Ea
 
 **Q: What happens if I cancel my subscription?**
 
-A: Your subscription remains active until the original renewal date. All license keys continue working normally until that date. On the renewal date, the subscription expires and all license keys are revoked. You can resubscribe anytime to restore service.
+A: Your subscription remains active until the end of the paid period, and all license keys keep working until then. At that date the subscription ends and EmailEngine pauses, with your accounts and data kept. You can resume the subscription before that date, or subscribe again later.
 
 **Q: Do you offer refunds?**
 
@@ -467,7 +437,7 @@ However, **custom plans** are available with invoice payment options. Custom pla
 
 Contact support@postalsys.com for custom plan details and pricing.
 
-Note: If automatic renewal fails on a regular plan, an invoice is generated for the grace period, but payment must still be completed online using credit card or SEPA direct debit.
+Note: If automatic renewal fails on a regular plan, the open invoice must still be paid online using credit card or SEPA direct debit.
 
 **Q: What currency is pricing in?**
 
