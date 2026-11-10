@@ -84,8 +84,8 @@ const SETTLE_MS = 250;
 // the authored sentence), how many usages sit inside table cells, and whether
 // to reuse the page in the failure scenarios.
 const PAGE_META = {
-    '/docs': { authored: 'uses flat annual pricing' },
-    '/docs/licensing': { authored: 'Flat annual subscription', sample: true },
+    '/docs': { authored: 'uses flat pricing' },
+    '/docs/licensing': { authored: 'Flat subscription', sample: true },
     '/docs/email-api': { authored: 'Flat annual fee', inTable: 1 },
     '/docs/getting-started/introduction': { authored: 'get a license key' },
     '/docs/comparison/emailengine-vs-nylas': { authored: 'Flat yearly license', sample: true, inTable: 2 },
@@ -821,65 +821,69 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
     await checkMonthly(browser, payload, docPages, sample);
 }
 
-// Monthly prices, stubbed so the path is covered before the catalog has them
-// and whatever the live payload says. The marketing card shows the monthly
-// figure and drops "Renews annually"; the docs show it only where opted in.
+// Monthly prices. The live payload carries them since monthly plans launched,
+// so two stubs cover what the live run cannot: a monthly block with figures
+// different from the authored ones (the refresh is observable), and a payload
+// without one (the authored figures must stand). The docs name the monthly
+// price only where a call site opts in with <Price monthly />.
 async function checkMonthly(browser, payload, docPages, sample) {
-    section('Scenario: payload with a monthly block');
-    const monthlyPayload = Object.assign({}, payload, {
+    const withMonthly = Object.assign({}, payload, {
         country: 'US',
         currency: 'usd',
-        monthly: payload.monthly || { prices: { usd: 170, eur: 140 }, formatted: { usd: '$170', eur: '\u20ac140' } }
+        monthly: { prices: { usd: 171, eur: 141 }, formatted: { usd: '$171', eur: '\u20ac141' } }
     });
-    const script = regionScript(monthlyPayload);
+    const withoutMonthly = Object.assign({}, payload, { country: 'US', currency: 'usd' });
+    delete withoutMonthly.monthly;
 
-    const marketing = await newPage(browser, { stub: script });
+    const monthlySpans = page =>
+        page.evaluate(() => Array.from(document.querySelectorAll('[data-price-monthly]')).map(el => [el.getAttribute('data-price-monthly'), el.textContent]));
+
+    section('Scenario: payload with a monthly block');
+    const marketing = await newPage(browser, { stub: regionScript(withMonthly) });
     try {
-        await marketing.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
+        const response = await marketing.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
+        const authored = Array.from((await response.text()).matchAll(/data-price-monthly="(\w+)">([^<]*)</g)).map(m => [m[1], m[2]]);
+        check('marketing serves authored monthly spans', authored.length > 0 && authored.every(([, text]) => text.length > 0), JSON.stringify(authored));
         await settle(marketing.page, marketing.regionHandled);
-        const state = await marketing.page.evaluate(() => ({
-            monthly: Array.from(document.querySelectorAll('[data-monthly]')).map(el => el.hidden),
-            yearlyOnly: Array.from(document.querySelectorAll('[data-yearly-only]')).map(el => el.hidden),
-            figures: Array.from(document.querySelectorAll('[data-price-monthly]')).map(el => [el.getAttribute('data-price-monthly'), el.textContent])
-        }));
-        check('marketing shows every monthly block', state.monthly.length > 0 && state.monthly.every(hidden => !hidden), JSON.stringify(state.monthly));
-        check(
-            'marketing hides the yearly-only text',
-            state.yearlyOnly.every(hidden => hidden),
-            JSON.stringify(state.yearlyOnly)
-        );
+        const figures = await monthlySpans(marketing.page);
         check(
             'marketing monthly spans carry the monthly figures',
-            state.figures.length > 0 && state.figures.every(([key, text]) => text === monthlyFigureFor(monthlyPayload, key === 'local' ? 'usd' : key)),
-            JSON.stringify(state.figures)
+            figures.length === authored.length && figures.every(([key, text]) => text === monthlyFigureFor(withMonthly, key === 'local' ? 'usd' : key)),
+            JSON.stringify(figures)
         );
         check('no page errors', marketing.errors.length === 0, marketing.errors.join(' | '));
+
+        section('Scenario: payload without a monthly block');
+        const plain = await newPage(browser, { stub: regionScript(withoutMonthly) });
+        try {
+            await plain.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
+            await settle(plain.page, plain.regionHandled);
+            const kept = await monthlySpans(plain.page);
+            check('marketing keeps the authored monthly figures', JSON.stringify(kept) === JSON.stringify(authored), JSON.stringify(kept));
+        } finally {
+            await plain.context.close();
+        }
     } finally {
         await marketing.context.close();
     }
 
-    // <Price /> stays yearly whatever the payload says; <Price monthly /> names both.
+    // <Price /> stays yearly whatever the payload says; <Price monthly /> names
+    // both, and falls back to the yearly form without a monthly block.
     const optedIn = docPages.filter(entry => entry.monthlyCount > 0);
-    for (const entry of optedIn.length ? optedIn.concat(sample[0]) : [sample[0]]) {
-        const docs = await newPage(browser, { stub: script });
-        try {
-            await docs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
-            await checkDocParentheticals(docs.page, `${entry.path} with a monthly block`, monthlyPayload, 'usd', entry);
-        } finally {
-            await docs.context.close();
-        }
-    }
-
-    if (payload.monthly === undefined) {
-        section('Scenario: live payload without a monthly block');
-        const plain = await newPage(browser);
-        try {
-            await plain.page.goto(MARKETING_URL, { waitUntil: 'domcontentloaded' });
-            await settle(plain.page, plain.regionHandled);
-            const hidden = await plain.page.evaluate(() => Array.from(document.querySelectorAll('[data-monthly]')).every(el => el.hidden));
-            check('marketing keeps the monthly blocks hidden', hidden);
-        } finally {
-            await plain.context.close();
+    const pages = optedIn.length ? optedIn.concat(sample.filter(entry => !entry.monthlyCount).slice(0, 1)) : [sample[0]];
+    for (const [label, stub] of [
+        ['with a monthly block', withMonthly],
+        ['without a monthly block', withoutMonthly]
+    ]) {
+        section(`Scenario: docs ${label}`);
+        for (const entry of pages) {
+            const docs = await newPage(browser, { stub: regionScript(stub) });
+            try {
+                await docs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
+                await checkDocParentheticals(docs.page, `${entry.path} ${label}`, stub, 'usd', entry);
+            } finally {
+                await docs.context.close();
+            }
         }
     }
 }

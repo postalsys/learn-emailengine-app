@@ -122,7 +122,7 @@ See [Installation](/docs/installation) for the per-platform figures and what dri
 
 EmailEngine includes a **14-day free trial** with full functionality and no limitations. No credit card is required: the trial is activated from the **License** page in the admin interface, as described under [Free Trial](/docs/licensing#free-trial).
 
-For production use, [get a license key](https://postalsys.com/plans) from postalsys.com<Price />.
+For production use, [get a license key](https://postalsys.com/plans) from postalsys.com<Price monthly />.
 
 ## See Also
 

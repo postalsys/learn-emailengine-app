@@ -13,8 +13,8 @@ Complete information about EmailEngine subscription-based licensing, free trial,
 :::info[Quick Summary]
 
 - **Free Trial:** 14 days, full functionality, no limitations
-- **Production:** Annual subscription with unlimited license keys
-- **Pricing:** Flat annual subscription<Price />, excluding VAT - [view current plans](https://postalsys.com/plans)
+- **Production:** Yearly or monthly subscription with unlimited license keys
+- **Pricing:** Flat subscription<Price monthly />, excluding VAT - [view current plans](https://postalsys.com/plans)
 - **License Keys:** Generate unlimited keys per subscription
 
 :::
@@ -96,7 +96,7 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 **Pricing:**
 
 - [View current pricing and plans](https://postalsys.com/plans)
-- Annual subscription model<Price />
+- Yearly or monthly subscription<Price monthly />
 - Flat rate (not per-mailbox or per-instance)
 - Payment via credit card or SEPA direct debit
 
@@ -120,7 +120,7 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 
 **Important distinction:**
 
-- **Subscription:** Your annual plan that you pay for at https://postalsys.com/
+- **Subscription:** Your yearly or monthly plan that you pay for at https://postalsys.com/
 - **License Keys:** Individual keys generated from your subscription for each EmailEngine instance
 
 **You buy one subscription, generate many keys.**
@@ -129,7 +129,7 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 
 ```mermaid
 graph TB
-    Sub[Annual Subscription<br/>Pay once per year<br/>Flat rate]
+    Sub[Subscription<br/>Billed yearly or monthly<br/>Flat rate]
 
     Sub --> Key1[License Key #1<br/>Production Server]
     Sub --> Key2[License Key #2<br/>Staging Server]

@@ -20,7 +20,7 @@ import Price from '@site/src/components/Price';
 
 # Self-Hosted Email API for Developers
 
-**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine uses flat annual pricing<Price /> - connect unlimited accounts for one predictable cost.
+**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine uses flat pricing<Price monthly /> - connect unlimited accounts for one predictable cost.
 
 ## What Can You Do With EmailEngine?
 
@@ -211,7 +211,7 @@ Redis, and Node.js 20 or newer when running from source; the packaged builds car
 EmailEngine requires a license key for production use. Get a license:
 
 - **[14-Day Free Trial](/docs/licensing#free-trial)** - Full features, no credit card required, started from your own EmailEngine dashboard
-- **[Production License](https://postalsys.com/plans)** - For commercial use<Price />
+- **[Production License](https://postalsys.com/plans)** - For commercial use<Price monthly />
 
 ---
 
@@ -246,7 +246,7 @@ EmailEngine is a self-hosted email gateway that provides a unified REST API for 
 
 ### How is EmailEngine different from Nylas?
 
-EmailEngine is self-hosted with flat annual pricing, while Nylas is a managed service charging per connected mailbox. EmailEngine gives you full data control, and the flat fee comes out ahead once the mailbox count passes a crossover that depends on both vendors' current prices. [See detailed comparison →](/docs/comparison/emailengine-vs-nylas)
+EmailEngine is self-hosted with flat pricing, while Nylas is a managed service charging per connected mailbox. EmailEngine gives you full data control, and the flat fee comes out ahead once the mailbox count passes a crossover that depends on both vendors' current prices. [See detailed comparison →](/docs/comparison/emailengine-vs-nylas)
 
 ### What email providers does EmailEngine support?
 
@@ -254,7 +254,7 @@ EmailEngine works with any email provider: Gmail, Google Workspace, Microsoft 36
 
 ### Is EmailEngine free?
 
-EmailEngine offers a 14-day free trial with full functionality. Production use requires an annual license from [postalsys.com/plans](https://postalsys.com/plans)<Price />.
+EmailEngine offers a 14-day free trial with full functionality. Production use requires a subscription, billed yearly or monthly, from [postalsys.com/plans](https://postalsys.com/plans)<Price monthly />.
 
 ### Can I use EmailEngine to send emails?
 
