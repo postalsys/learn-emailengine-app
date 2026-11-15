@@ -13,7 +13,7 @@ Two ways to run EmailEngine on macOS: the signed and notarized PKG installer, or
 EmailEngine can be installed on macOS using two methods:
 
 1. **PKG Installer** - One package for Apple Silicon and one for Intel Macs
-2. **Source Installation** - Run from source (requires Node.js 20+, recommended 24+)
+2. **Source Installation** - Run from source (requires Node.js 22.19+, recommended 24+)
 
 ### System Requirements
 
@@ -22,7 +22,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 ### Required Software
 
 - **Redis** (install via Homebrew), stand-alone, with `maxmemory-policy noeviction`
-- **Node.js 20+** (only for source installation)
+- **Node.js 22.19+** (only for source installation)
 - **Homebrew** (recommended for Redis installation)
 
 ### Privileges

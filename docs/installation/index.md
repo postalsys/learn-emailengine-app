@@ -17,7 +17,7 @@ Choose your installation method based on your operating system and deployment re
 ## Quick Start
 
 ```bash
-# npm: Install globally (requires Node.js 20+)
+# npm: Install globally (requires Node.js 22.19+)
 npm install -g emailengine-app
 emailengine --dbs.redis="redis://127.0.0.1:6379/8"
 
@@ -129,7 +129,7 @@ Run in containers with Docker or Docker Compose.
 
 #### [Source Installation](/docs/installation/source)
 
-Run from source code (Node.js 20+ required, 24+ recommended). This is also the installation that runs in [FIPS mode](/docs/deployment/fips-mode) on a FIPS-enabled host.
+Run from source code (Node.js 22.19+ required, 24+ recommended). This is also the installation that runs in [FIPS mode](/docs/deployment/fips-mode) on a FIPS-enabled host.
 
 [View source guide →](/docs/installation/source)
 

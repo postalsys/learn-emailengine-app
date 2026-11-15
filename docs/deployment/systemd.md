@@ -11,7 +11,7 @@ Run EmailEngine as a background service on Linux under systemd, so it starts at 
 :::info[Prerequisites]
 - A Linux distribution that uses systemd
 - Redis running on the host or reachable from it
-- EmailEngine installed: the binary from [Linux installation](/docs/installation/linux), or a source checkout with Node.js 20+ (24+ recommended) from [Source installation](/docs/installation/source)
+- EmailEngine installed: the binary from [Linux installation](/docs/installation/linux), or a source checkout with Node.js 22.19+ (24+ recommended) from [Source installation](/docs/installation/source)
 :::
 
 ## Overview

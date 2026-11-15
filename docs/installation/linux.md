@@ -14,7 +14,7 @@ EmailEngine can be installed on Linux using three methods:
 
 1. **Automated Installer** (Ubuntu/Debian) - A script for fresh, public-facing servers
 2. **Binary Installation** - Standalone x86_64 executable (any distribution)
-3. **Source Installation** - Run from source for production (requires Node.js 20+, recommended 24+)
+3. **Source Installation** - Run from source for production (requires Node.js 22.19+, recommended 24+)
 
 ### System Requirements
 
@@ -23,7 +23,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 ### Required Software
 
 - **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled; Redis Cluster and ElastiCache are not supported. See [Redis Version](/docs/configuration/redis#redis-version) for the versions the queue library accepts
-- **Node.js 20+** (only for source installation, recommended 24+)
+- **Node.js 22.19+** (only for source installation, recommended 24+)
 - **OpenSSL** (for generating secrets)
 
 ### Privileges

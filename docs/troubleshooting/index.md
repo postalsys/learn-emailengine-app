@@ -106,7 +106,7 @@ emailengine version
 
 3. **Node.js version too old**
 
-   EmailEngine declares Node.js 20 or newer in its `engines` field and refuses to start below it, exiting immediately with `Node.js version vX.Y.Z is not supported. Please upgrade to Node.js 20 or later.`. Before v2.79.9 the guard only caught Node.js 16 and older, so a version between 17 and 19 started and then failed later in a way that did not name the cause.
+   From v2.88.1 EmailEngine refuses to start below Node.js 22.19, exiting immediately with `EmailEngine requires Node.js 22.19.0 or newer, this is Node.js vX.Y.Z.` followed by the commands to upgrade a NodeSource installation. This is what a DigitalOcean one-click droplet built before June 2026 shows after upgrading EmailEngine, because those droplets run Node.js 20 and the upgrade script does not move Node.js. A release between 22.19 and the range the `engines` field declares (`^22.22.2 || ^24.15.0 || >=26.0.0`) starts, logs a warning and shows one on the dashboard. v2.88.0 and older refuse to start below Node.js 20.
 
    **Solution:**
 
@@ -114,12 +114,14 @@ emailengine version
    # Check version
    node --version
 
-   # Update Node.js (using nvm)
-   nvm install 20
-   nvm use 20
+   # Node.js from NodeSource (Debian, Ubuntu, the DigitalOcean one-click droplet)
+   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
+   sudo apt-get install -y nodejs
+   sudo systemctl restart emailengine
 
-   # Or install latest LTS
-   nvm install --lts
+   # Or with nvm
+   nvm install 24
+   nvm use 24
    ```
 
    The packaged builds (Docker image, macOS installer, Linux and Windows binaries) bundle their own Node.js runtime.

@@ -29,7 +29,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 
 ### Required Software
 
-- **Node.js 20+** (the `engines` field in EmailEngine's package.json is `>=20.0.0`; the release builds and CI use 24)
+- **Node.js 22.19+** from v2.88.1 (EmailEngine refuses to start on anything older; the `engines` field declares `^22.22.2 || ^24.15.0 || >=26.0.0`, and a release between 22.19 and that range starts with a warning on the dashboard). v2.88.0 and older run on Node.js 20. The release builds and CI use 24
 - **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled
 - **wget/curl** (for downloading release tarballs)
 
@@ -63,9 +63,9 @@ Choose between stable releases or development versions:
 
 #### Prerequisites
 
-Before installing EmailEngine from source, you need Node.js 20+ (24+ recommended) and Redis:
+Before installing EmailEngine from source, you need Node.js 22.19+ (24+ recommended) and Redis:
 
-- **Node.js & Redis setup:** Follow the [Linux Installation Guide](/docs/installation/linux) for Redis setup, and install Node.js 20+ (24+ recommended)
+- **Node.js & Redis setup:** Follow the [Linux Installation Guide](/docs/installation/linux) for Redis setup, and install Node.js 22.19+ (24+ recommended)
 - Return to this guide after completing the prerequisites
 
 #### Step 1: Setup Directory Structure
@@ -219,9 +219,9 @@ sudo journalctl -u emailengine -f
 
 #### Prerequisites
 
-Before installing EmailEngine from source, you need Node.js 20+ (24+ recommended) and Redis:
+Before installing EmailEngine from source, you need Node.js 22.19+ (24+ recommended) and Redis:
 
-- **Node.js & Redis setup:** Follow the [macOS Installation Guide](/docs/installation/macos) for Redis setup, and install Node.js 20+ (24+ recommended)
+- **Node.js & Redis setup:** Follow the [macOS Installation Guide](/docs/installation/macos) for Redis setup, and install Node.js 22.19+ (24+ recommended)
 - Return to this guide after completing the prerequisites
 
 #### Step 1: Download and Install EmailEngine

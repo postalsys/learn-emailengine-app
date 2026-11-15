@@ -742,7 +742,7 @@ EmailEngine decompresses HTTP responses from servers it does not control, among 
 | Docker image | v2.86.0 and earlier (v2.86.0 runs Node.js 24.22.0) | v2.87.0, Node.js 24.22.2 |
 | npm or source | Any version, on an unpatched Node.js | Node.js 24.22.1, 22.23.4 or 26.12.1 or later on the host |
 
-EmailEngine still starts on Node.js 20, but no Node.js 20 release carries this fix, so an npm or source installation should move to Node.js 24.
+No Node.js 20 release carries this fix, so an npm or source installation still on Node.js 20 (possible up to v2.88.0; from v2.88.1 EmailEngine requires 22.19 or newer) should move to Node.js 24.
 
 ## Security Checklist
 

@@ -204,7 +204,7 @@ The REST API is documented in four parts, plus the generated endpoint reference:
 
 ## System Requirements
 
-Redis, and Node.js 20 or newer when running from source; the packaged builds carry their own runtime. [Installation](/docs/installation#system-requirements) has the memory figures and what drives them.
+Redis, and Node.js 22.19 or newer when running from source (Node.js 20 up to v2.88.0); the packaged builds carry their own runtime. [Installation](/docs/installation#system-requirements) has the memory figures and what drives them.
 
 ## License
 
