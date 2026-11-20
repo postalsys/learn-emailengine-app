@@ -123,7 +123,7 @@ On Wed, May 14, 2025 10:30 AM, Original Sender <sender@example.com> wrote:
 > Original message content here
 ```
 
-The date is formatted for the `locale` and `tz` of the submission, falling back to the account's and then the instance's settings. Images the original embeds by Content-ID are carried over so the quote renders. A reply with `html` and no `text` gets its plain-text part generated from the HTML, quote included, and a reply with only `text` gets an HTML part generated from the text so that the quote can be rendered in both. When `inline` is `false`, only your new content is included.
+Since v2.90.0 the whole header line, not only the date, is written in the language of the submission's `locale`, falling back to the account's and then the instance's setting, and the date follows that locale and the `tz` the same way. The same applies to the header lines of a forward. 53 languages are covered; a locale outside them gets the English line shown here. Images the original embeds by Content-ID are carried over so the quote renders. A reply with `html` and no `text` gets its plain-text part generated from the HTML, quote included, and a reply with only `text` gets an HTML part generated from the text so that the quote can be rendered in both. When `inline` is `false`, only your new content is included.
 
 ### Complete reference object fields
 
@@ -189,7 +189,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
 - Adds `Fwd:` prefix to subject
 - Prepends original message with forwarding header (with `inline`)
 - Optionally copies attachments (with `forwardAttachments`)
-- Marks original message with the `\Answered` and `$Forwarded` flags once the forward is sent
+- Marks original message with the `$Forwarded` flag once the forward is sent (before v2.90.0 it also set `\Answered`)
 
 ### Forward with Attachments
 

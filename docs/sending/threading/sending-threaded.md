@@ -123,7 +123,7 @@ EmailEngine then:
 - Sets `In-Reply-To` to the referenced message's `Message-ID` for `reply` and `reply-all`
 - Derives the subject with a `Re:` or `Fwd:` prefix unless you supply one
 - Fills in the recipients of a reply
-- Flags the referenced message `\Answered` once the new message is sent, adding `$Forwarded` as well when the action was `forward`
+- Flags the referenced message `\Answered` once a reply is sent, or `$Forwarded` once a forward is sent
 
 On a **Gmail API** account, `reference.threadId` attaches the outgoing message to a Gmail thread directly. It is the thread ID from the message listing, and it can stand on its own without `reference.message`; a `reference` object has to carry one or the other. When both are given, `threadId` wins over the thread of the referenced message. IMAP and Microsoft Graph accounts ignore it, because those backends thread on the headers.
 
