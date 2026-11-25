@@ -457,8 +457,8 @@ The same number is exported as `redis_connected_clients` on the metrics endpoint
 | Service | Status | Notes |
 |---------|--------|-------|
 | **Upstash Redis** | Supported with constraints | Per-request size and daily command quotas depend on the plan; an initial sync or a large outbox message can hit them. Deploy in the same region as EmailEngine |
-| **Amazon ElastiCache** | Not supported | EmailEngine declares ElastiCache incompatible and shows a danger-level dashboard warning - using it as the database backend can result in data loss |
-| **Amazon MemoryDB** | Recognized | Detected from `INFO` and named on the dashboard; no compatibility warning is raised, and there is no long-term production data |
+| **Amazon ElastiCache** | Supported with a replica | Cluster mode disabled, at least one replica and Multi-AZ automatic failover. A single node starts empty when AWS replaces it, and the dashboard flags a primary with no replica. Cluster mode and the durability option are not supported |
+| **Amazon MemoryDB** | Not supported | Always runs in cluster mode: `SELECT` is refused and the job queues fail with `CROSSSLOT` errors. The dashboard shows the Redis Cluster warning |
 | **Azure Cache for Redis** | Supported | Pick a tier that offers data persistence and set the eviction policy to `noeviction` |
 | **Google Cloud Memorystore** | Supported | Use Standard tier with replication for high availability |
 | **Redis Cloud** | Supported | Native Redis service; ensure persistence and eviction policy are configured |
@@ -487,9 +487,21 @@ EENGINE_REDIS="rediss://:YOUR_PASSWORD@YOUR_ENDPOINT.upstash.io:6379"
 </TabItem>
 <TabItem value="elasticache" label="Amazon ElastiCache">
 
-:::danger[Not supported]
-EmailEngine is incompatible with Amazon ElastiCache as the database backend - using it can result in data loss, and EmailEngine displays a danger-level warning on the dashboard when ElastiCache is detected. Migrate to a standard Redis deployment (self-managed Redis or a compatible managed service) instead.
+Use a Valkey or Redis OSS replication group with **cluster mode disabled**, at least one replica and **Multi-AZ automatic failover** enabled, and connect EmailEngine to the primary endpoint:
+
+```bash
+EENGINE_REDIS="redis://your-group.xxxxxx.ng.0001.euc1.cache.amazonaws.com:6379/8"
+```
+
+- Set `maxmemory-policy` to `noeviction` in the parameter group
+- Keep automatic backups on for disaster recovery. They are off by default when a cluster is created through the API, the CLI or CloudFormation
+
+:::danger[A single node loses everything when it is replaced]
+An ElastiCache node with no replica does not reload its snapshot when AWS replaces it after a failure or during maintenance. The new node starts empty, and EmailEngine loses every account until a backup is restored by hand, after which everything written since that backup is gone. From EmailEngine 2.90.1 the dashboard shows a danger-level warning when the ElastiCache primary has no connected replica; earlier versions warn about every ElastiCache setup.
 :::
+
+Cluster mode is not supported, and the ElastiCache durability option is only available with cluster mode enabled, so it cannot be used either. Amazon MemoryDB always runs in cluster mode and is not supported for the same reason.
+
 
 </TabItem>
 <TabItem value="azure" label="Azure Cache for Redis">

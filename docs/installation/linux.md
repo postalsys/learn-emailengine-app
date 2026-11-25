@@ -22,7 +22,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 
 ### Required Software
 
-- **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled; Redis Cluster and ElastiCache are not supported. See [Redis Version](/docs/configuration/redis#redis-version) for the versions the queue library accepts
+- **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled; Redis Cluster and Amazon MemoryDB are not supported, and Amazon ElastiCache needs a replica with Multi-AZ failover. See [Redis Version](/docs/configuration/redis#redis-version) for the versions the queue library accepts
 - **Node.js 22.19+** (only for source installation, recommended 24+)
 - **OpenSSL** (for generating secrets)
 
