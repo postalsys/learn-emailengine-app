@@ -186,6 +186,8 @@ Opening a list shows what was recorded for each address: why it was suppressed, 
 
 ![Entries on a suppression list, with reason, source, account and date columns](/img/screenshots/suppression-list-entries.png)
 
+From v2.91.1 the **Reason**, **Source** and **Account** filters above the entries narrow a long list, for example to the addresses that unsubscribed through the subscription page, or to one sending account. The reason and source filters offer the values the list actually holds.
+
 From these pages you can add or remove addresses (**Add address**, and the actions menu of a row), open a recipient's subscription page, and delete a list outright (**Delete list**). The same operations, apart from deleting a whole list, are available over the API:
 
 | Operation | Endpoint |
