@@ -345,6 +345,8 @@ For complete export/import workflows and prepared token configuration, see [Prep
 3. Click **Delete**
 4. Confirm deletion
 
+From v2.91.1, to revoke several at once, tick them and choose **Delete** in the bar at the bottom of the window. The dialog lists the tokens, asks you to type "delete", and reports each one as it goes. The **Bound to** and **Scope** filters above the list narrow it to one account's tokens or to tokens with a given scope.
+
 ![Access token list](/img/screenshots/tokens-list.png)
 _The Access Tokens page lists active tokens with their descriptions and scopes_
 

@@ -330,6 +330,30 @@ curl "https://emailengine.example.com/v1/accounts?state=connected" \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
+From v2.91.1, repeat `state` to list accounts in any of several states. The response then echoes the states it applied as a comma-separated list:
+```bash
+curl "https://emailengine.example.com/v1/accounts?state=authenticationError&state=connectError" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+**By domain:**
+
+From v2.91.1, `domain` matches the part of the address after the "@", and its subdomains: `example.com` lists `user@example.com` and `user@eu.example.com`, never `user@example.com.au` or `user@notexample.com`. A leading "@" is ignored, so an address fragment can be pasted as it is.
+```bash
+curl "https://emailengine.example.com/v1/accounts?domain=example.com" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+**By kind:**
+
+From v2.91.1, `type` takes `imap`, `sending` (SMTP only), `gmail`, `outlook`, `mailRu` or `delegated`, and can be repeated. The OAuth2 kinds cover every app of that provider, service-account apps included, whether the app reads mail over IMAP or through the provider's API. An IMAP account whose syncing the operator switched off counts as `sending`, the same `type` the listing reports for it.
+```bash
+curl "https://emailengine.example.com/v1/accounts?type=gmail&type=outlook" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+All filters combine with each other, with `query` and with paging.
+
 **By email pattern:**
 ```bash
 curl "https://emailengine.example.com/v1/accounts?query=@gmail.com" \
@@ -976,6 +1000,8 @@ Each sub-connection is an additional IMAP connection per account, so read [Sub-C
 
 ### Delete Multiple Accounts
 
+From v2.91.1, for a one-off cleanup, the [bulk actions of the admin interface](#filters-and-bulk-actions-in-the-admin-interface) do this without a script. Either way, every deleted account sends its own [accountDeleted](/docs/webhooks/accountdeleted) webhook, so deleting hundreds of accounts at once puts hundreds of events in the webhook queue.
+
 ```bash
 #!/bin/bash
 
@@ -991,6 +1017,19 @@ for account in $accounts; do
   sleep 0.5
 done
 ```
+
+### Filters and bulk actions in the admin interface
+
+From v2.91.1, the **Accounts** page filters the list with a row of pills above it: **Status** (several states at once, "Needs attention" covering both error states), **Type** (the kinds above, listing only the OAuth2 kinds the instance has apps for) and **Domain** (the domain and its subdomains). A pill applies when its menu closes and Escape throws the change away; the x on a set pill removes just that filter. The filters live in the address bar, so a filtered view can be bookmarked or shared, and the search box keeps them.
+
+Ticking accounts opens a bar at the bottom of the window with four actions. Each runs one account at a time, shows its progress, can be stopped, and ends with a list of what happened to each account:
+
+- **Reconnect** asks each account to connect again, the same as the button on the account page.
+- **Pause** switches syncing off with the same `imap.disabled` flag as the "Disable IMAP" checkbox. An IMAP account can still send while paused.
+- **Resume** switches syncing back on. It also resumes an account that EmailEngine [switched off after authentication failures](#accounts-switched-off-after-authentication-failures).
+- **Delete** asks you to type "delete" and lists the accounts first. An option also revokes each account's OAuth2 grant at Google or Microsoft, as `DELETE /v1/account/{account}?revoke=true` does; an account whose grant could not be revoked is still deleted and named in the outcome.
+
+An action that does not apply to an account skips it and says why, for example Pause on an SMTP-only account or Resume on an account that is not paused. The selection covers the current page only. To act on more accounts at once, narrow the filters, or add `pageSize` (up to 250) to the address of the list.
 
 ## Common Account Management Patterns
 

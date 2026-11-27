@@ -225,7 +225,7 @@ The consent prompt, the generator and the token form show the same count while y
 
 ## Review and revoke
 
-Every connected agent is a row on **Integrations** > **Access Tokens**. Filter to the two scopes at `/admin/tokens?scope=mcp-manage&scope=mcp`:
+Every connected agent is a row on **Integrations** > **Access Tokens**. Choose the two MCP scopes in the **Scope** filter (v2.91.1 and later), or open `/admin/tokens?scope=mcp-manage&scope=mcp`:
 
 ![MCP tokens on the Access Tokens page](/img/screenshots/mcp-tokens-list.png)
 _Each row shows what the token is bound to and a one-line summary of what it may do_
