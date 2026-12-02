@@ -218,6 +218,7 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
      - Turns `mcpEnabled` and `mcpOAuthEnabled` ON, mints mcp-scoped tokens and registers a dynamic OAuth client, so point it at a throwaway instance
      - Deletes existing mcp-scoped tokens first, so re-runs do not stack duplicate rows in the tokens listing
      - The generated token is redacted in the DOM before the shot, so `mcp-connect-generated.png` never carries a live-looking credential
+     - `EE_DISPLAY_URL` (e.g. `https://emailengine.example.com`) replaces the instance's own public URL in the connection snippets, for a throwaway instance whose `serviceUrl` would confuse a reader
      - Writes `mcp-settings`, `mcp-connect-token`, `mcp-connect-generated`, `mcp-connect-oauth`, `mcp-tools-catalog`, `mcp-oauth-consent`, `mcp-token-form` and `mcp-tokens-list`
 
    **Output Directories:**

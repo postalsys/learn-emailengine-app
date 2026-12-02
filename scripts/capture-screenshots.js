@@ -93,7 +93,9 @@ async function login(page) {
     await page.fill('#loginUsername', EE_USERNAME);
     await page.fill('#loginPassword', EE_PASSWORD);
     await page.click('form[action="/admin/login"] button[type="submit"]');
-    await page.waitForURL(url => !url.pathname.startsWith('/admin/login'), { timeout: 15000 });
+    await page.waitForURL(url => !url.pathname.startsWith('/admin/login'), {
+        timeout: 15000
+    });
 }
 
 async function shot(page, url, file, opts) {
@@ -102,8 +104,28 @@ async function shot(page, url, file, opts) {
         await page.goto(`${EE_URL}${url}`, { waitUntil: 'load' });
     }
     await page.waitForTimeout(opts.settle || 750);
-    await page.screenshot({ path: path.join(OUTPUT_DIR, file), fullPage: !!opts.fullPage });
+    await page.screenshot({
+        path: path.join(OUTPUT_DIR, file),
+        fullPage: !!opts.fullPage
+    });
     console.log(`Saved: ${file}`);
+}
+
+// Whole-page capture of a form taller than the viewport. The viewport is
+// grown to the document height instead of using fullPage, because the admin
+// sidebar is position:fixed and a fullPage capture paints it only as tall as
+// the original viewport
+async function tallShot(page, file) {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({
+        width: VIEWPORT.width,
+        height: Math.max(VIEWPORT.height, height)
+    });
+    try {
+        await shot(page, null, file);
+    } finally {
+        await page.setViewportSize(VIEWPORT);
+    }
 }
 
 // Provision an Ethereal test account (https://ethereal.email) - safe test
@@ -267,7 +289,10 @@ async function captureScreenshots() {
             await shot(page, '/admin/config/license', 'license-config-page.png');
             await page.goto(`${EE_URL}/admin`, { waitUntil: 'load' });
             await page.click('#start-trial-btn');
-            await page.waitForSelector('#start-trial-btn', { state: 'detached', timeout: 60000 });
+            await page.waitForSelector('#start-trial-btn', {
+                state: 'detached',
+                timeout: 60000
+            });
             console.log('Activated the 14-day trial');
         } else {
             console.log('Skipped license-trial-button.png / license-config-page.png (instance already licensed)');
@@ -306,16 +331,24 @@ async function captureScreenshots() {
             console.log('Skipped 16-template-editor.png (demo template not found)');
         }
 
-        await shot(page, '/admin/queues', '17-queue-browser-overview.png', { settle: 1500 });
+        await shot(page, '/admin/queues', '17-queue-browser-overview.png', {
+            settle: 1500
+        });
         await shot(page, queueBrowserUrl('submit', 'failed'), '18-queue-browser-failed-messages.png', { settle: 1500 });
 
-        // access tokens: the list (holds this run's own token) and the create
-        // form with description and scope selection filled in
-        await shot(page, '/admin/tokens', 'tokens-list.png');
+        // access tokens: the create form as it opens (only the API scope
+        // ticked) with a description, an expiry and the send limit filled in,
+        // as a full-page shot so the Sending safeguards card is included.
+        // The form is then submitted, so the list shows a token with an
+        // expiry beside this run's own staging token.
         await page.goto(`${EE_URL}/admin/tokens/new`, { waitUntil: 'load' });
         await page.fill('#description', 'Production API token');
-        await page.check('#scopesAll');
-        await shot(page, null, 'token-new-form.png');
+        await page.selectOption('#tokenExpiresIn', '90d');
+        await page.check('#tokenSendLimitEnabled');
+        await tallShot(page, 'token-new-form.png');
+        await page.click('#token-form button[type="submit"]');
+        await page.waitForFunction(() => !!(document.getElementById('showTokenValue') || {}).value, null, { timeout: 20000 });
+        await shot(page, '/admin/tokens', 'tokens-list.png');
 
         // configuration pages, shown filled but never submitted (nothing is
         // persisted and no extra servers are started on the target instance)
@@ -356,6 +389,9 @@ async function captureScreenshots() {
             name: 'John Doe',
             email: ethereal.user,
             type: 'imap',
+            // the form skips the server settings step whenever discovery
+            // finds complete settings, unless the link asks for it
+            skipServerSettings: false,
             redirectUrl: `${EE_URL}/admin`
         });
         await page.goto(imapFormUrl, { waitUntil: 'load' });

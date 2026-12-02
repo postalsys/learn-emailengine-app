@@ -602,6 +602,8 @@ A token bound to one account manages only routes bound to that account. A route 
 }
 ```
 
+![Webhook routes from access tokens card](/img/screenshots/webhooks/webhook-route-target-hosts.png)
+
 | Entry | Allows |
 |-------|--------|
 | `hooks.example.com` | That host on port 443 |
