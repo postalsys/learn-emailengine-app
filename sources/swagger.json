@@ -108,7 +108,7 @@
   },
   "info": {
     "title": "EmailEngine API",
-    "version": "2.91.5",
+    "version": "2.92.0",
     "contact": {
       "name": "EmailEngine Support",
       "url": "https://emailengine.app/support",
@@ -12390,7 +12390,7 @@
           "version": {
             "type": "string",
             "description": "EmailEngine version number",
-            "example": "2.91.5"
+            "example": "2.92.0"
           },
           "license": {
             "type": "string",
@@ -13043,7 +13043,7 @@
           },
           "replyOnly": {
             "type": "boolean",
-            "description": "Only allow replies to stored messages: every submission has to reference a message with `reference.action` set to reply or reply-all, and may not set its own recipients, custom headers, attachments, template, raw message or mail merge. Stored drafts and delivery tests can not be sent and the token can not log in to the SMTP server",
+            "description": "Only allow replies to stored messages: every submission has to reference a message with `reference.action` set to reply or reply-all, and may not set its own recipients, custom headers, attachments, template, raw message or mail merge. Stored drafts and delivery tests can not be sent, messages can not be stored, and the token can not log in to the SMTP server or the IMAP proxy",
             "example": false
           }
         }
@@ -26884,7 +26884,7 @@
       "post": {
         "summary": "Provision an access token",
         "operationId": "postV1Tokens",
-        "description": "Provisions a new access token. Either bind it to an account, or set `permissions` - an instance-wide token that is not narrowed reaches every account and every endpoint, so the API declines to mint one. A token can not mint one less restricted than itself: when the calling token has an address allowlist, a referrer allowlist, a rate limit, a send limit, reply-only sending or an expiry, the request has to repeat each of them at least as narrowly (addresses within its allowlist, referrers from its list, a rate or send limit no higher, reply-only kept, an expiry no later), otherwise it is refused with 403. A reply-only token can not hold the SMTP scope.",
+        "description": "Provisions a new access token. Either bind it to an account, or set `permissions` - an instance-wide token that is not narrowed reaches every account and every endpoint, so the API declines to mint one. A token can not mint one less restricted than itself: when the calling token has an address allowlist, a referrer allowlist, a rate limit, a send limit, reply-only sending or an expiry, the request has to repeat each of them at least as narrowly (addresses within its allowlist, referrers from its list, a rate or send limit no higher, reply-only kept, an expiry no later), otherwise it is refused with 403. A reply-only token can not hold the SMTP or IMAP proxy scope.",
         "parameters": [
           {
             "name": "x-ee-timeout",
