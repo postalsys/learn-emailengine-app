@@ -275,6 +275,7 @@ const sidebars: SidebarsConfig = {
         'api/get-v-1-account-account-message-message-source',
         'api/post-v-1-account-account-message',
         'api/post-v-1-account-account-search',
+        'api/get-v-1-account-account-thread-thread',
         'api/put-v-1-account-account-message-message-move'
       ],
     },
@@ -372,7 +373,11 @@ const sidebars: SidebarsConfig = {
       collapsed: true,
       items: [
         'api/get-v-1-webhookroutes',
-        'api/get-v-1-webhookroutes-webhookroute-webhookroute'
+        'api/post-v-1-webhookroutes',
+        'api/get-v-1-webhookroutes-webhookroute-webhookroute',
+        'api/put-v-1-webhookroutes-webhookroute-webhookroute',
+        'api/delete-v-1-webhookroutes-webhookroute-webhookroute',
+        'api/post-v-1-webhookroutes-webhookroute-webhookroute-test'
       ],
     },
     {

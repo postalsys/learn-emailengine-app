@@ -11,7 +11,7 @@ There are two ways for a client to authenticate against the MCP endpoint. Which 
 
 | | Static access token | OAuth sign-in |
 |---|---|---|
-| For | Desktop and self-hosted agents: Claude Code, Cursor, editor extensions, your own agent code | Web connectors that run on someone else's servers, for example a claude.ai connector |
+| For | Desktop and self-hosted agents: Claude Code, Cursor, editor extensions, your own agent code | Connectors that run on someone else's servers, for example a Claude Desktop or claude.ai custom connector |
 | You provide | The endpoint URL and a token | The endpoint URL only |
 | Credential created | By you, in the admin interface, the API or the CLI | By the client, after you approve it in the browser |
 | Extra setup | None | `mcpOAuthEnabled` plus a Service URL |
@@ -36,46 +36,87 @@ Fill in four things:
 
 1. **What is this token for?** Becomes the token description on the Access Tokens page, prefixed with `MCP:` (a blank field becomes `MCP: MCP agent`). Name the agent and the machine, for example "Claude Code on my laptop" - a token is easier to revoke when you can tell which one it is.
 2. **Instance management.** Starts at **Observe**, which reads accounts, settings, queues, OAuth2 applications, gateways, tokens and logs and changes nothing. **Operate** and **Administer** widen it; **No management access** declines the section.
-3. **Email access.** Starts at **No mail access**. Pick **Read-only**, **Mail agent** or **Full access** when the agent should work with mailbox contents. See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants.
+3. **Email access.** Starts at **No mail access**. Pick **Read-only**, **Drafts only** (since v2.92.0), **Mail agent** or **Full access** when the agent should work with mailbox contents. See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants. When the chosen level can send, a **Sending safeguards** box offers **Reply-only** and **Limit how much it can send** (since v2.92.0, both off by default, the limit prefilled with 20 messages per hour); see [Send restrictions](/docs/mcp/access-control#send-restrictions).
 4. **Limit to one account.** Recommended for a mail agent. Search by name, address or account id and pick from the suggestions - the field is a picker, not a box to type an id into. A bound token reaches that account and nothing else, and the tools get simpler with it: every tool that takes no account, which is the instance-wide listings and most of the management tools, is not offered, and the remaining tools stop asking which account to act on.
 
-The line under the radios counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining both sections is refused, since the token could call nothing.
+The line under the radios counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining both sections is refused, since the token could call nothing. While the access token audit log is off, the generator says so: without it nothing records what the agent does with its token.
 
 Press **Generate connection command**:
 
 ![Generated MCP client configuration](/img/screenshots/mcp-connect-generated.png)
-_The generated JSON configuration and command line, carrying the new token. The token value is shown once_
+_The generated setup, carrying the new token. The token value is shown once_
 
 ### 2. Paste it into the client
 
-**JSON configuration** (Cursor, project-level `.mcp.json` files, most clients configured through a file):
+Since v2.92.0 the result is split into one tab per client: **Claude Code**, **Cursor**, **Claude Desktop** and **Other clients**. The same tabs, with `<access token>` in place of a token, are shown under the generator for setting up a client with a token you already have. Before v2.92.0 the page showed one JSON configuration and one Claude Code command.
 
-```json
-{
-  "mcpServers": {
-    "emailengine": {
-      "type": "http",
-      "url": "https://emailengine.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_ACCESS_TOKEN"
-      }
-    }
-  }
-}
-```
+The examples below use `https://emailengine.example.com/mcp` and `YOUR_ACCESS_TOKEN`; the page fills in your [endpoint address](#4-endpoint-address) and the token.
 
-Some clients name the top-level key `servers` instead of `mcpServers`, and some omit `type`. The three values that matter are the URL, the transport (HTTP, not stdio) and the `Authorization` header.
-
-**Claude Code:**
+**Claude Code.** Run the command in the project directory:
 
 ```bash
 claude mcp add --transport http emailengine https://emailengine.example.com/mcp \
-  --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
+    --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Any other command-line client** registers an HTTP MCP server with a similar command; check the client's own documentation for the flag names.
+It adds the server to the current project, for you only. Add `--scope user` to make it available in every project.
+
+**Cursor.** Save this as `.cursor/mcp.json` in the project, or as `~/.cursor/mcp.json` for every project. If the file already exists, add the `emailengine` entry to its `mcpServers`:
+
+```json
+{
+    "mcpServers": {
+        "emailengine": {
+            "url": "https://emailengine.example.com/mcp",
+            "headers": {
+                "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+            }
+        }
+    }
+}
+```
+
+**Claude Desktop and claude.ai.** These take no access token. They add a remote MCP server as a custom connector (**Settings** > **Connectors** > **Add custom connector**), which signs in with OAuth and connects through Anthropic's servers, so the instance has to be reachable from the internet. Follow [Web connectors](#web-connectors-oauth-sign-in) below.
+
+**Other clients.** The **Other clients** tab has three blocks. The JSON configuration is the shape most JSON-configured clients read, for example a project-level `.mcp.json`:
+
+```json
+{
+    "mcpServers": {
+        "emailengine": {
+            "type": "http",
+            "url": "https://emailengine.example.com/mcp",
+            "headers": {
+                "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+            }
+        }
+    }
+}
+```
+
+Some clients, VS Code among them, name the top-level key `servers` instead of `mcpServers`. For a client configured some other way, these are the three values it needs:
+
+```text
+URL:       https://emailengine.example.com/mcp
+Transport: Streamable HTTP
+Header:    Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+The endpoint speaks Streamable HTTP without sessions, and the token goes in the `Authorization` header of every request. To test the token and the address before configuring anything, send an `initialize` request:
+
+```bash
+curl https://emailengine.example.com/mcp \
+    -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "Accept: application/json, text/event-stream" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
+```
+
+A working token answers with the server name and its instructions.
 
 **Your own agent code.** MCP client libraries exist for the major agent frameworks. Point the client at the same URL with the same header - EmailEngine is a plain Streamable HTTP MCP server, with no vendor-specific handshake. If you are writing the transport yourself, see the [Protocol Reference](/docs/mcp/protocol).
+
+A coding agent that writes code against EmailEngine, rather than working with mail itself, can also load the [EmailEngine Agent Skill](/docs/reference/agent-skill); the page links to it below the generator.
 
 ### 3. Minting the token outside the admin interface
 
@@ -120,7 +161,7 @@ emailengine tokens issue \
   --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
-Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The CLI takes no custom permissions record, so use the admin interface or the API for anything narrower than a level. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
+Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:drafts` since v2.92.0, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The CLI takes no custom permissions record and no send restrictions, so use the admin interface or the API for anything narrower than a level. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
 
 ### 4. Endpoint address
 
@@ -161,7 +202,11 @@ When the client connects, it opens EmailEngine's authorization prompt in your br
 ![MCP authorization prompt](/img/screenshots/mcp-oauth-consent.png)
 _The consent prompt names the client, the address the browser returns to, and what approving grants_
 
-On the prompt you choose the same things the token generator offers - the instance management level, the email access level and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
+If you were not signed in, the sign-in page says that it leads back to the authorization prompt (since v2.92.0).
+
+Since v2.92.0 the prompt leads with **Access goes to**: the client's registered return address, marked **Verified**, which is where your decision and, on approval, the token are sent. Approve only if you recognize it. The name the client gave itself is shown below it, marked **Unverified**: any client can register under any name.
+
+On the prompt you choose the same things the token generator offers - the instance management level, the email access level, the sending safeguards when the email level can send, and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
 
 Management starts at **Observe** and mail at **No mail access**. A client that asked for a scope in its authorization request moves the starting position: one asking for `mcp` starts with mail at Read-only and management declined, one asking for `mcp-manage` the other way round. That is a hint, never a grant; what the client gets is what you leave selected. Narrow defaults are right here: this flow issues credentials to the least controllable clients, running on machines you do not administer. The token is named `MCP: <client name>` on the Access Tokens page, with the account in parentheses when you limited it to one.
 
@@ -206,6 +251,7 @@ The tools in that response are the tools the agent has. If one is missing, the c
 | `401 Unauthorized` | Missing, mistyped or revoked token | Check the `Authorization` header. Session tokens from the admin UI are refused here on purpose |
 | `403` with `"Unauthorized scope"` | The token has no scope that opens this endpoint | Use a token with the `mcp` or `mcp-manage` scope, or an `api`/`*` token |
 | A tool call comes back with `"Unauthorized permission"` | The token's permission record does not allow that operation | Raise the level of that section, or mint a new token. `requiredPermission` in the error names the missing grant |
+| A send comes back with `"code": "ReplyOnly"` or `"code": "SendRateLimited"` | The token carries [send restrictions](/docs/mcp/access-control#send-restrictions): reply-only, or a send limit that is used up | Expected. A reply-only token can only answer stored messages; a limited one sends again after `ttl` seconds. Mint a new token if the restriction is wrong |
 | The agent only sees a few tools, or none from one tool set | Per-credential filtering: a token holding one MCP scope is only offered that scope's tools, and an account-bound or narrowed token only what it can call | Expected. Widen the token if the agent genuinely needs more |
 | `403` with `"Origin not allowed"` | A browser-based client sent an `Origin` header that is neither this instance nor a configured CORS origin | Add the origin to `EENGINE_CORS_ORIGIN`, or set the Service URL to the address clients use |
 | `405` on `GET /mcp` | Expected. The endpoint is POST-only and stateless | Nothing to fix - conforming clients fall back to POST |

@@ -93,9 +93,12 @@ The token value cannot be recovered from the `id`. `DELETE /v1/tokens/{token}` a
 1. Log in to EmailEngine web interface
 2. Navigate to **Integrations** > **Access Tokens**
 3. Click **Create access token**
-4. Enter a description, optionally bind the token to an account, select scopes, and narrow it with **Restrict what this token can do** if needed
-5. Click **Generate a token**
-6. Copy the token (shown only once)
+4. Enter a description, optionally bind the token to an account, choose when it **Expires**, select scopes, and narrow it with **Restrict what this token can do** if needed
+5. When the token can send email, optionally turn on the **Sending safeguards**, see [Send restrictions](#send-restrictions)
+6. Click **Generate a token**
+7. Copy the token (shown only once)
+
+Since v2.92.0 the form starts with only the **API** scope ticked; earlier versions started with **All scopes**. The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**. A token with **Reply-only** and the **IMAP Proxy** scope is refused when the form is submitted.
 
 ![Create token form](/img/screenshots/token-new-form.png)
 _The token form takes a description, an optional account binding and the allowed scopes, and can narrow what the token may do. The generated token value is shown only once_
@@ -173,13 +176,15 @@ curl -X POST https://emailengine.example.com/v1/tokens \
   }'
 ```
 
+A token that is limited to sending replies or has a send limit can likewise only mint tokens that keep them: `restrictions.replyOnly` has to be set again, and `restrictions.sendRateLimit` has to allow no more messages per window than the caller's own and no higher rate. Since v2.92.0.
+
 **Fields:**
 
 - `description` (string, required): Token description
 - `scopes` (array): Token scopes, default `["api"]`. One or more of `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage`
 - `account` (string): Account ID this token is bound to
 - `permissions` (object): `actions` and `groups` allowlists, or a `grants` pair list, see [Permissions](#permissions)
-- `restrictions` (object): IP, referrer and rate limits, see [Token Restrictions](#token-restrictions)
+- `restrictions` (object): IP, referrer and rate limits, and since v2.92.0 the send restrictions `replyOnly` and `sendRateLimit`, see [Token Restrictions](#token-restrictions). A token with `replyOnly` and the `smtp` or `imap-proxy` scope (or `*`) is refused with `400`, because neither the SMTP server nor the IMAP proxy admits a reply-only token
 - `metadata` (string): Arbitrary JSON, stored with the token and returned by `GET /v1/tokens/{token}`
 - `expires` (date-time): When the token stops working. Omit for a token that never expires. An expired token is refused and its record is removed the next time it is presented or listed
 
@@ -223,7 +228,7 @@ When creating tokens via the `POST /v1/tokens` API endpoint, only the `api`, `sm
 :::
 
 :::note[The MCP scopes are surface-bound]
-A token carrying `mcp` or `mcp-manage` opens the [MCP endpoint](/docs/mcp) and is refused by `/v1` with an "Unauthorized scope" error. Inside MCP each scope admits only the operations its own tools wrap. `mcp` covers the mail tools: reading accounts, folders, messages, the sending queue and templates, modifying and deleting messages, and sending mail. `mcp-manage` covers the instance management tools: accounts, settings, OAuth2 applications, gateways, tokens, the license, blocklists, templates, the queues, logs and statistics. Neither can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
+A token carrying `mcp` or `mcp-manage` opens the [MCP endpoint](/docs/mcp) and is refused by `/v1` with an "Unauthorized scope" error. Inside MCP each scope admits only the operations its own tools wrap. `mcp` covers the mail tools: reading accounts, folders, messages, the sending queue and templates, modifying and deleting messages, and sending mail. `mcp-manage` covers the instance management tools: accounts, settings, OAuth2 applications, gateways, tokens, the license, blocklists, templates, webhook routes, the queues, logs and statistics. Neither can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
 :::
 
 **Multiple scopes:**
@@ -255,7 +260,7 @@ A `permissions` record narrows a token below its scope. It only ever subtracts: 
 }
 ```
 
-Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1 and `webhook-deliveries` of 2.86.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
+Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1, `webhook-deliveries` of 2.86.0 and `webhook-routes` of 2.92.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
 
 **Exact pairs** (since EmailEngine 2.80.1). `grants` lists the (action, group) pairs the token may perform, for a narrowing the two axes cannot express, such as reading one section while writing another. It stands alone: a record that sets `grants` beside `actions` or `groups` is refused.
 
@@ -296,12 +301,13 @@ Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups
 | `export` | Bulk export an account. One call archives every folder, so this is separate from message access |
 | `template` | Manage stored email templates |
 | `blocklist` | Manage suppression lists |
-| `webhook` | Read webhook route definitions, and since 2.86.0 send a test event to a configured target (`POST /v1/webhooks/test`) |
+| `webhook` | Read webhook route definitions, and since 2.86.0 send a test event to a configured target (`POST /v1/webhooks/test`). Creating or changing a route is `webhook-routes` |
 | `gateway` | Read, verify and delete SMTP gateways. Creating or editing one is `provisioning`, because it can redirect where stored relay credentials are sent |
 | `events` | Subscribe to the instance-wide change stream, which covers every account |
 | `diagnostics` | Read statistics and service status, the delivery test result, the Pub/Sub status, credential-free autodiscovery (`GET /v1/autoconfig`) and `/metrics` |
 | `logs` | Read, and since 2.86.0 clear, the per-account stored log. Entries are the protocol or API trace, so they include folder names and message subjects |
 | `webhook-deliveries` | List, retry and remove webhook deliveries that failed for good. A retry sends the stored payload, message content included, to the target it was queued for. Since 2.86.0 |
+| `webhook-routes` | Create, change, test and delete custom webhook routes (`POST /v1/webhookRoutes`, `PUT` and `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}`, `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`). A route sends events, message text included, to the URL it names. A token with a `permissions` record or an account binding writes the code-free filter only, never scripts, and only to hosts the `webhookRouteTargetHosts` setting lists; see [Custom webhook routes](/docs/webhooks/webhook-routing#restricted-credentials). Since 2.92.0 |
 | `settings` | Read and change instance settings and pause or resume the queues. A write reaches the global webhook target. The privileged keys below are refused. Since 2.80.1 |
 | `oauth2` | Manage OAuth2 applications. Secrets are write-only, and a change can move where the provider sends authorization codes. Since 2.80.1 |
 | `license` | Read, apply and remove the license key. Since 2.80.1 |
@@ -312,7 +318,7 @@ Every operation in the [API reference](/docs/api/emailengine-api) publishes the 
 
 Two operations stay in an `admin` group that no record may name: `POST /v1/tokens`, which mints a token, and `GET /v1/account/{account}/oauth-token`, which returns the account's live provider access token. A token with any `permissions` record, whatever it lists, is refused on both. That is what keeps a narrowed token from widening itself. Before 2.80.1 the `admin` group also held the settings, OAuth2 application, license, token and provisioning operations; they are grantable since, each in its own group.
 
-Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, custom webhook headers, hosted page markup, the MCP and audit switches, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
+Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, custom webhook headers, the webhook route target hosts, hosted page markup, the MCP and audit switches, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
 
 A request refused by the record answers `403 Forbidden` with the message `Unauthorized permission`. The [audit log](#audit-log) records why: `action` or `group` for the two-axis form, `grant` for the pair form, `restricted` for the `admin` group.
 
@@ -345,6 +351,8 @@ For complete export/import workflows and prepared token configuration, see [Prep
 3. Click **Delete**
 4. Confirm deletion
 
+Since v2.92.0 the list shows when each token was created and marks tokens that carry send restrictions, and the token's name opens a detail page: its scopes, account binding, permissions, every restriction, expiry, when and from where it was last used, its [audit log](#audit-log), and the webhook routes it created through the API. An expired token's page stays reachable, so you can see why a credential stopped working. **Delete token** on that page revokes it.
+
 From v2.91.1, to revoke several at once, tick them and choose **Delete** in the bar at the bottom of the window. The dialog lists the tokens, asks you to type "delete", and reports each one as it goes. The **Bound to** and **Scope** filters above the list narrow it to one account's tokens or to tokens with a given scope.
 
 ![Access token list](/img/screenshots/tokens-list.png)
@@ -374,6 +382,8 @@ curl "https://emailengine.example.com/v1/tokens/TOKEN_VALUE_OR_ID/log" \
   -H "Authorization: Bearer ADMIN_TOKEN"
 ```
 
+Since v2.92.0 the same entries are shown on the token's detail page in the admin interface, newest first. Entries recorded while the log was on stay readable after it is turned off.
+
 Each entry names the moment, the client address, the request, and what happened to it:
 
 | Field | Meaning |
@@ -384,7 +394,7 @@ Each entry names the moment, the client address, the request, and what happened 
 | `action`, `group` | The permission the operation resolved to |
 | `account` | The account the request named, when it named one |
 | `status` | `allowed` or `denied` |
-| `reason` | Why a denied request was refused: `scope`, `account`, `address`, `referrer` or `rateLimit` for a token-level refusal, `action`, `group`, `grant` or `restricted` when the `permissions` record refused it, `malformed` or `unclassified` when the record or the route could not be read, and `username` or `ip` when the SMTP server or the IMAP proxy refused the login. `null` when allowed |
+| `reason` | Why a denied request was refused: `scope`, `account`, `address`, `referrer` or `rateLimit` for a token-level refusal, `action`, `group`, `grant` or `restricted` when the `permissions` record refused it, `malformed` or `unclassified` when the record or the route could not be read, and `username` or `ip` when the SMTP server or the IMAP proxy refused the login, and since v2.92.0 `replyOnly` when the SMTP server or the IMAP proxy refused a reply-only token. `null` when allowed |
 
 Retention is bounded per token by [`EENGINE_TOKEN_LOG_ENTRIES`](/docs/configuration/environment-variables#security--access-control), 1000 by default, and [`EENGINE_TOKEN_LOG_AGE`](/docs/configuration/environment-variables#security--access-control), seven days by default, whichever is reached first. The log lives in Redis, so both limits cost memory across every token that has one.
 
@@ -430,7 +440,7 @@ curl https://emailengine.example.com/v1/accounts
 
 ## Token Restrictions
 
-Access tokens can be configured with security restrictions to limit their usage by IP address, HTTP referrer, and rate limits. These restrictions provide additional security layers for tokens used in different environments.
+Access tokens can be configured with security restrictions to limit their usage by IP address, HTTP referrer, and rate limits, and since v2.92.0 to limit what and how much they send. These restrictions provide additional security layers for tokens used in different environments.
 
 ### Configuration Options
 
@@ -551,6 +561,73 @@ When the rate limit is exceeded, requests are rejected with `429 Too Many Reques
 }
 ```
 
+### Send Restrictions
+
+Since v2.92.0 two restrictions govern what a token may send rather than which requests it may make. They were added for AI agents, which read text written by strangers and can be talked into sending mail, but they work on any token.
+
+```json
+{
+  "restrictions": {
+    "replyOnly": true,
+    "sendRateLimit": {
+      "maxMessages": 20,
+      "timeWindow": 3600
+    }
+  }
+}
+```
+
+Both are enforced on every API route that sends: [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit), [`POST /v1/account/{account}/message/{message}/submit`](/docs/api/post-v-1-account-account-message-message-submit) (sending a stored draft) and [`POST /v1/delivery-test/account/{account}`](/docs/api/post-v-1-deliverytest-account-account). The [MCP](/docs/mcp) send tools dispatch through those routes, so the same rules hold there. The send limit also applies on the [SMTP interface](/docs/sending/smtp-interface).
+
+#### Reply-only
+
+`replyOnly: true` limits the token to answering stored messages. The recipients and threading come from the message being answered. A submission has to:
+
+- set `reference.message` to the id of a stored message, and `reference.action` to `reply` or `reply-all` (an absent `action` is a reply)
+- leave out `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` and `raw`. Custom headers are refused as a whole, because a header name such as `"Bcc "` is normalized into a real recipient header
+- not set `reference.forwardAttachments` or `reference.ignoreMissing`
+
+`subject`, `text`, `html`, `from`, `reference.inline` and `sendAt` are allowed. Sending a stored draft and starting a delivery test are refused outright, since neither is a reply. Storing a message with [`POST /v1/account/{account}/message`](/docs/api/post-v-1-account-account-message), which the MCP tool `create_draft` wraps, is refused as well: a reply takes its recipients from the message it answers, so a stored message with a `From` and `Cc` of the token's choosing would let a reply-all pick its recipients after all. A refused request answers `403` with the code `ReplyOnly`, and a refused field is named in `field`:
+
+```json
+{
+  "statusCode": 403,
+  "error": "Forbidden",
+  "message": "This token can only send replies to stored messages: \"to\" is not allowed. The recipients come from the referenced message.",
+  "code": "ReplyOnly",
+  "field": "to"
+}
+```
+
+A reply-only token cannot log in to the [SMTP interface](/docs/sending/smtp-interface), because an SMTP submission names its own recipients, or to the [IMAP proxy](/docs/receiving/imap-proxy-server), because an `APPEND` there stores a message just as the API route does. Either login fails with `Access denied, this token can only send replies through the API`. For the same reason, minting a reply-only token with the `smtp` or `imap-proxy` scope is refused.
+
+#### Send limit
+
+`sendRateLimit` caps the number of messages the token may submit in a time window:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `maxMessages` | integer | Maximum messages in the window, 1 to 1000000 |
+| `timeWindow` | integer | Window length in seconds, 1 to 31622400 (366 days) |
+
+It counts messages, not requests: a [mail merge](/docs/sending/mail-merge) counts one per entry, a `dryRun` counts nothing, and a request that passes validation and then fails, for example because the referenced message no longer exists, gives its units back. A request that does not fit in what is left of the window is refused whole, without using any of it. The answer is `429` with the code `SendRateLimited`, the seconds until the window resets in `ttl`, and the same number in a `Retry-After` header. Nothing is queued.
+
+```json
+{
+  "statusCode": 429,
+  "error": "Too Many Requests",
+  "message": "Send limit reached: this token may submit 20 messages per hour. Try again in 1260 seconds",
+  "code": "SendRateLimited",
+  "ttl": 1260
+}
+```
+
+A mail merge with more entries than `maxMessages` can never fit, and its message reads `Send limit exceeded` instead.
+
+On the SMTP interface every accepted message counts one, and a message over the limit is refused with the temporary SMTP code `451`, so the client retries later. Sessions authenticated with the shared SMTP password rather than a token are not counted. The limit is read from the token record for every message, so a change takes effect within an open session.
+
+The send limit is separate from `rateLimit`: a send is one request against `rateLimit` and one or more messages against `sendRateLimit`, and both have to allow it.
+
 ### Combining Restrictions
 
 All restriction types can be combined. A request must satisfy ALL configured restrictions:
@@ -583,7 +660,9 @@ Set any restriction to `false` to disable it:
   "restrictions": {
     "addresses": false,
     "referrers": false,
-    "rateLimit": false
+    "rateLimit": false,
+    "sendRateLimit": false,
+    "replyOnly": false
   }
 }
 ```

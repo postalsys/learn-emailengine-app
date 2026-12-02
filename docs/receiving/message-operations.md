@@ -76,6 +76,36 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
 
 Messages are returned newest first. Which fields an entry carries, and on which backends, is in the [message object reference](/docs/api-reference/messages-api#fields); `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for Graph accounts.
 
+### Compact Listing
+
+Since v2.92.0, `compact=true` returns each entry in a short form, for a client that only needs to show a folder or pick a message from it. The paging fields stay as they are:
+
+```bash
+curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX&compact=true" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+The entry from the example above becomes:
+
+```json
+{
+  "id": "AAAAAQAAAeE",
+  "emailId": "1743d29c-b67d-4747-9016-b8850a5a39bd",
+  "threadId": "1743d29c-b67d-4747-9016-b8850a5a39bd",
+  "date": "2025-10-13T10:23:45.000Z",
+  "subject": "Meeting Tomorrow",
+  "from": { "name": "John Doe", "address": "john@example.com" },
+  "unseen": false,
+  "flagged": false,
+  "draft": false,
+  "labels": ["\\Inbox"],
+  "to": [{ "name": "Jane Smith", "address": "jane@company.com" }],
+  "attachments": [{ "id": "AAAAAgAAAeEBAAAAAQAAAeE", "filename": "agenda.pdf", "contentType": "application/pdf" }]
+}
+```
+
+The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, each only when the full entry has it, plus the first five `to` addresses and the `id`, `filename` and `contentType` of each attachment. Everything else, such as `flags`, `cc`, `size`, `uid`, `messageId`, `inReplyTo` and the `text` ids, is left out. The search endpoint takes the same parameter.
+
 ### Pagination
 
 The listing takes `pageSize` (default 20, maximum 1000) and either a `cursor` or a `page` number:

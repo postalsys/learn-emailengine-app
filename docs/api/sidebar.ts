@@ -196,6 +196,12 @@ const sidebar: SidebarsConfig = {
           label: "Retrieve message text",
           className: "api-method get",
         },
+        {
+          type: "doc",
+          id: "api/get-v-1-account-account-thread-thread",
+          label: "Get a conversation",
+          className: "api-method get",
+        },
       ],
     },
     {
@@ -524,9 +530,33 @@ const sidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/post-v-1-webhookroutes",
+          label: "Create webhook route",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
           id: "api/get-v-1-webhookroutes-webhookroute-webhookroute",
           label: "Get webhook route information",
           className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api/put-v-1-webhookroutes-webhookroute-webhookroute",
+          label: "Update webhook route",
+          className: "api-method put",
+        },
+        {
+          type: "doc",
+          id: "api/delete-v-1-webhookroutes-webhookroute-webhookroute",
+          label: "Delete webhook route",
+          className: "api-method delete",
+        },
+        {
+          type: "doc",
+          id: "api/post-v-1-webhookroutes-webhookroute-webhookroute-test",
+          label: "Test webhook route",
+          className: "api-method post",
         },
         {
           type: "doc",

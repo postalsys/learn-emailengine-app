@@ -42,7 +42,7 @@ Choose based on your priorities: operational overhead vs control and cost.
 | **Data Residency**       | Your infrastructure         | Nylas cloud                        |
 | **Read Performance**     | On demand from the mail server | Served from the synced copy     |
 | **Parallelism**          | One IMAP connection per mailbox, requests queued | Parallel at the API layer |
-| **AI features**          | MCP endpoint for AI agents (beta); summary and sentiment of incoming messages through your own OpenAI API key | AI message cleaning, threading, bounce detection |
+| **AI features**          | MCP endpoint for AI agents; summary and sentiment of incoming messages through your own OpenAI API key | AI message cleaning, threading, bounce detection |
 | **Compliance**           | Your controls, your audits  | SOC 2 Type II, ISO 27001, HIPAA, GDPR and CCPA listed |
 | **Support**              | Direct from the developers  | Tiered, enterprise plans with SLAs |
 
@@ -176,7 +176,7 @@ See [Provider-Specific Threading Support](/docs/sending/threading/provider-suppo
 | Batch operations | Yes (mail merge, multi-message actions) | Yes                  |
 | Rate limiting    | Per-token limits you set, plus whatever the mail server enforces | Built-in |
 | SDKs             | Official PHP SDK; other languages use the REST API | Official SDKs |
-| AI agents        | MCP endpoint (beta)            | Agent accounts (see pricing)  |
+| AI agents        | MCP endpoint                   | Agent accounts (see pricing)  |
 
 ## Pricing Deep Dive
 

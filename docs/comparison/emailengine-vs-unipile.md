@@ -184,7 +184,7 @@ graph LR
 | Batch operations | Yes (mail merge, multi-message actions) | Not advertised       |
 | Rate limiting    | Per-token limits you set, plus whatever the mail server enforces | Unlimited API calls advertised; provider limits apply |
 | SDKs             | Official PHP SDK; other languages use the REST API | SDK and n8n integration advertised |
-| AI agents        | MCP endpoint (beta)            | MCP advertised                |
+| AI agents        | MCP endpoint                   | MCP advertised                |
 
 ## Pricing Deep Dive
 

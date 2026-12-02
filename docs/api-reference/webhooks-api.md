@@ -156,7 +156,7 @@ An account can override the target with its own `webhooks` value in the account 
 
 [Detailed API reference](/docs/api/get-v-1-webhookroutes)
 
-Takes `page` (zero-indexed) and `pageSize` query parameters.
+Takes `page` (zero-indexed) and `pageSize` query parameters. A token bound to one account lists only the routes bound to that account (since v2.92.0).
 
 ```bash
 curl "https://emailengine.example.com/v1/webhookRoutes" \
@@ -181,13 +181,15 @@ curl "https://emailengine.example.com/v1/webhookRoutes" \
       "updated": "2021-02-17T13:45:00.000Z",
       "tcount": 123,
       "webhookErrorFlag": null,
-      "customHeaders": []
+      "customHeaders": [],
+      "createdBy": "admin",
+      "updatedBy": "admin"
     }
   ]
 }
 ```
 
-`tcount` counts how many times the route has been applied. `webhookErrorFlag` carries the `message` of the last failed delivery, or `null`.
+`tcount` counts how many times the route has been applied. `webhookErrorFlag` carries the `message` of the last failed delivery, or `null`. Since v2.92.0 each entry also carries `account` when the route is bound to one account, `filter` when the route uses the [code-free event filter](/docs/webhooks/webhook-routing#event-filter), and `createdBy` and `updatedBy`: the id of the access token that wrote the route, or `admin` for the admin interface. Routes created before v2.92.0 have no `createdBy`. A password inside `targetUrl` and the values of `customHeaders` are masked as `******`.
 
 ### 3. Get Webhook Route
 
@@ -222,13 +224,117 @@ curl "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYA
 }
 ```
 
-`content.fn` is the filter function and `content.map` the mapping function, both as source text; either is `null` when not set.
+`content.fn` is the filter function and `content.map` the mapping function, both as source text; either is `null` when not set. A route that uses the code-free event filter carries it in `filter` instead, with `content.fn` and `content.map` both `null`. The route also carries the same `account`, `createdBy` and `updatedBy` fields as the listing. A token bound to one account can read only routes bound to that account; any other route answers 404.
 
-:::note[Webhook routes are read-only through the API]
-The API exposes only the two read endpoints above. There are no endpoints to create, update, or delete a webhook route: manage them in the admin interface under **Webhook Routes**.
+Before v2.92.0 these two read endpoints were the whole API for routes, and routes were created only in the admin interface. Routes are separate from the default webhook target, which you configure with `POST /v1/settings` as shown above.
 
-This is separate from the default webhook target, which you configure with `POST /v1/settings` as shown above. Routes fan events out to additional destinations with their own filter and map functions.
-:::
+### 4. Create Webhook Route
+
+**Endpoint:** `POST /v1/webhookRoutes` (since v2.92.0)
+
+[Detailed API reference](/docs/api/post-v-1-webhookroutes)
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/webhookRoutes" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "New mail to CRM",
+    "targetUrl": "https://hooks.example.com/emailengine",
+    "filter": {
+      "events": ["messageNew"],
+      "paths": ["\\Inbox"],
+      "fields": ["account", "data.id", "data.subject", "data.from"]
+    },
+    "customHeaders": [{ "key": "Authorization", "value": "Bearer receiver-secret" }]
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "id": "AAABgS-UcAYAAAABAA",
+  "created": true
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string, required | Name of the route |
+| `targetUrl` | string, required | Where the route posts its events, `http` or `https` |
+| `filter` | object | The [code-free event filter](/docs/webhooks/webhook-routing#event-filter): `events` (required), `accounts`, `paths`, `fields` |
+| `content` | object | Filter and map scripts, `{ "fn": "...", "map": "..." }`. `fn` is required when `content` is sent. Only an unrestricted token may send it |
+| `account` | string | Bind the route to one account: it then delivers only that account's events |
+| `enabled` | boolean | Default `true` |
+| `description` | string | What the route is for |
+| `customHeaders` | array | `{ "key", "value" }` pairs added to every delivery of this route |
+
+Send exactly one of `filter` and `content`. The token needs the `write` grant on the `webhook-routes` group, which no existing token record holds unless it names it. What it may then write depends on the token; every token except an unrestricted API token is held to the rules in [Restricted credentials](/docs/webhooks/webhook-routing#restricted-credentials): no scripts, an https target host listed in the `webhookRouteTargetHosts` setting, and a cap on the number of routes.
+
+### 5. Update Webhook Route
+
+**Endpoint:** `PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since v2.92.0)
+
+[Detailed API reference](/docs/api/put-v-1-webhookroutes-webhookroute-webhookroute)
+
+Send only the fields to change, at least one. `filter` or `content` replaces the route's whole selection, and the two cannot be sent together. `"account": null` removes the binding.
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYAAAABAA" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "enabled": false }'
+```
+
+```json
+{
+  "id": "AAABgS-UcAYAAAABAA",
+  "updated": true
+}
+```
+
+The listing masks secrets, so a client that reads a route and writes it back sends `******` in place of them. Sending the masked value back unchanged keeps the stored one; a masked value that does not match the stored one is refused with 400.
+
+### 6. Test Webhook Route
+
+**Endpoint:** `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test` (since v2.92.0)
+
+[Detailed API reference](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test)
+
+Posts a `test` event to the route's target with the route's custom headers, signed like a real delivery. A delivery that fails is reported in the result, not as an error status:
+
+```json
+{
+  "target": "route",
+  "success": false,
+  "duration": 812,
+  "error": "Request failed with status 401",
+  "statusCode": 401
+}
+```
+
+A successful test answers `success: true` and the `duration` in milliseconds. A route without a target URL answers `success: false` with the code `NoWebhookTarget`. This needs the `write` grant on `webhook-routes`. [`POST /v1/webhooks/test`](/docs/api/post-v-1-webhooks-test) with `webhookRoute` set to the route's id sends the same test under the `webhook` group.
+
+### 7. Delete Webhook Route
+
+**Endpoint:** `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since v2.92.0)
+
+[Detailed API reference](/docs/api/delete-v-1-webhookroutes-webhookroute-webhookroute)
+
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYAAAABAA" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "id": "AAABgS-UcAYAAAABAA",
+  "deleted": true
+}
+```
+
+Deliveries already queued for the route are dropped. Deleting needs the `destructive` grant on `webhook-routes`. A restricted token may delete a route that runs scripts, though it may not change one.
 
 ## Webhook Configuration
 

@@ -111,6 +111,7 @@ The privileged keys, by the reason they are on the list:
 | Mail certificate checking | `ignoreMailCertErrors` |
 | The AI key and endpoint | `openAiAPIKey`, `openAiAPIUrl` |
 | The webhook target and its custom headers | `webhooks`, `webhooksCustomHeaders` |
+| The webhook route target hosts (since v2.92.0) | `webhookRouteTargetHosts` |
 | Hosted page markup | `templateHeader`, `templateHtmlHead` |
 | The MCP and audit switches | `mcpEnabled`, `mcpOAuthEnabled`, `tokenAuditLog`, `tokenLogEntries`, `tokenLogAge` |
 | Admin session binding | `dbscEnabled` |
@@ -130,6 +131,7 @@ Every key `POST /v1/settings` accepts, as listed in the [OpenAPI spec](/docs/api
 | `webhooks` | string | unset | Target URL for webhook POST requests |
 | `webhookEvents` | array of strings | unset (nothing is delivered) | Allowlist of event names; `["*"]` delivers every event |
 | `webhooksCustomHeaders` | array of `{key, value}` | unset | Extra HTTP headers sent with every webhook |
+| `webhookRouteTargetHosts` | array of strings | unset (none allowed) | Hosts that [webhook routes](/docs/webhooks/webhook-routing#allowed-target-hosts) written by a restricted access token may target, over https: `host`, `host:port` or `*.example.com`. Up to 100. Does not limit the admin interface or unrestricted tokens (since v2.92.0) |
 | `notifyHeaders` | array of strings | unset | Email headers to include in webhook payloads. Listing `otp-token` also adds the `otp` field, the one-time passcode, to `messageNew` payloads (since v2.87.0) |
 | `notifyText` | boolean | `true` | Include message text in webhook payloads |
 | `notifyTextSize` | integer | `2097152` | Maximum text size in webhook payloads, in bytes |

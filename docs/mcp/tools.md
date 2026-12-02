@@ -7,22 +7,22 @@ description: Every tool the EmailEngine MCP endpoint exposes, with arguments, re
 
 # MCP Tools Reference
 
-The MCP endpoint exposes two tool sets behind two scopes: the **mail tools**, which the `mcp` scope opens, and the **management tools**, which the `mcp-manage` scope opens. This page documents each tool, what it returns, and the REST endpoint it dispatches to.
+The MCP endpoint exposes two tool sets behind two scopes: the **mail tools**, which the `mcp` scope opens, and the **management tools**, which the `mcp-manage` scope opens. A third kind, the builtin `search_docs`, is offered to every credential. This page documents each tool, what it returns, and the REST endpoint it dispatches to.
 
-Tools are not a second implementation of the API. Each one wraps a route: the tool's input schema is generated from that route's request validation, and calling the tool runs that route in-process with the caller's own credential. Anything the [API Reference](/docs/api-reference) says about an endpoint - identifier formats, provider differences, error conditions - is true of the tool that wraps it.
+Tools are not a second implementation of the API. Each one except `search_docs` wraps a route: the tool's input schema is generated from that route's request validation, and calling the tool runs that route in-process with the caller's own credential. Anything the [API Reference](/docs/api-reference) says about an endpoint - identifier formats, provider differences, error conditions - is true of the tool that wraps it.
 
-:::info[Beta]
-The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. The set may still change between releases; the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
+:::info[Release history]
+The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. v2.92.0 added `get_thread`, `search_docs` and the four webhook route write tools (`create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`), and made the listing tools return messages in a short form; it also dropped the beta label from MCP support. Tools are still added between releases, so the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
 :::
 
 ## The catalog
 
-The same catalog is rendered live in the admin interface, under **Configuration** > **MCP** > **Exposed tools**, grouped by scope. That page reads the running registry, so it is the authority on what the instance in front of you exposes:
+The same catalog is rendered live in the admin interface, under **Configuration** > **MCP** > **Exposed tools**, grouped by scope, with `search_docs` in a section of its own, "Every credential". That page reads the running registry, so it is the authority on what the instance in front of you exposes:
 
 ![The MCP tool catalog in the admin interface](/img/screenshots/mcp-tools-catalog.png)
 _The Exposed tools card shows exactly what a client receives from `tools/list`_
 
-The **Behavior** column in the tables below is what a tool advertises through MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`). Clients use them to decide what to run without asking and what to confirm first. A tool is marked as reaching outside the instance when it sends mail (`send_message`, `send_draft`, `create_delivery_test`) or connects to a host the arguments or a stored record name (`autodiscover_settings`, `verify_account_settings`, `verify_oauth2_app`).
+The **Behavior** column in the tables below is what a tool advertises through MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`). Clients use them to decide what to run without asking and what to confirm first. A tool is marked as reaching outside the instance when it sends mail (`send_message`, `send_draft`, `create_delivery_test`) or connects to a host the arguments or a stored record name (`autodiscover_settings`, `verify_account_settings`, `verify_oauth2_app`, and since v2.92.0 `create_webhook_route`, `update_webhook_route` and `test_webhook_route`).
 
 ### Mail tools (`mcp` scope)
 
@@ -35,8 +35,9 @@ The **Behavior** column in the tables below is what a tool advertises through MC
 | `create_mailbox` | Creates a folder, and any missing parent | write | [`POST /v1/account/{account}/mailbox`](/docs/api/post-v-1-account-account-mailbox) |
 | `update_mailbox` | Renames or moves a folder, or changes its subscription | write | [`PUT /v1/account/{account}/mailbox`](/docs/api/put-v-1-account-account-mailbox) |
 | `delete_mailbox` | Deletes a folder | destructive | [`DELETE /v1/account/{account}/mailbox`](/docs/api/delete-v-1-account-account-mailbox) |
-| `list_messages` | Messages in one folder, newest first, paged | read-only | [`GET /v1/account/{account}/messages`](/docs/api/get-v-1-account-account-messages) |
-| `search_messages` | Structured search inside one folder | read-only | [`POST /v1/account/{account}/search`](/docs/api/post-v-1-account-account-search) |
+| `list_messages` | Messages in one folder, newest first, paged, in the [short form](#short-message-entries) | read-only | [`GET /v1/account/{account}/messages`](/docs/api/get-v-1-account-account-messages) |
+| `search_messages` | Structured search inside one folder, or the whole account with `\All` where the account has one, in the short form | read-only | [`POST /v1/account/{account}/search`](/docs/api/post-v-1-account-account-search) |
+| `get_thread` | Every message of one conversation, oldest first, in the short form, by a `threadId` from a listing or search. Since 2.92.0 | read-only | [`GET /v1/account/{account}/thread/{thread}`](/docs/api/get-v-1-account-account-thread-thread) |
 | `get_message` | One message: envelope, flags, attachment list, and the body inline | read-only | [`GET /v1/account/{account}/message/{message}`](/docs/api/get-v-1-account-account-message-message) |
 | `get_message_text` | A message body on its own, with a larger budget than `get_message` | read-only | [`GET /v1/account/{account}/text/{text}`](/docs/api/get-v-1-account-account-text-text) |
 | `get_message_source` | The raw RFC 822 source of one message, inline as a base64 resource, for inspecting headers such as authentication results or forwarding the original. Fails above 1 MB. Since 2.86.0 | read-only | [`GET /v1/account/{account}/message/{message}/source`](/docs/api/get-v-1-account-account-message-message-source) |
@@ -129,7 +130,11 @@ The two settings tools offer only the keys a settings editor may hold. The keys 
 | `remove_from_blocklist` | Removes an address from a list | destructive | [`DELETE /v1/blocklist/{listId}`](/docs/api/delete-v-1-blocklist-listid) |
 | `delete_blocklist` | Deletes a whole list with every address on it, so messages sent with that list id reach all recipients again. Since 2.86.0 | destructive | [`DELETE /v1/blocklists/{listId}`](/docs/api/delete-v-1-blocklists-listid) |
 | `list_webhook_routes` | The custom webhook routes, paged. Credentials in target URLs are masked | read-only | [`GET /v1/webhookRoutes`](/docs/api/get-v-1-webhookroutes) |
-| `get_webhook_route` | One route: target, events, whether it is enabled, and its filter and mapping functions | read-only | [`GET /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/get-v-1-webhookroutes-webhookroute-webhookroute) |
+| `get_webhook_route` | One route: target, whether it is enabled, its custom headers, the account it is bound to, who created and last changed it, and its code-free filter or its filter and map scripts | read-only | [`GET /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/get-v-1-webhookroutes-webhookroute-webhookroute) |
+| `create_webhook_route` | Creates a route with the code-free filter, sending the events it selects to an https host the `webhookRouteTargetHosts` setting allows. Administer level only. Since 2.92.0 | write, reaches outside | [`POST /v1/webhookRoutes`](/docs/api/post-v-1-webhookroutes) |
+| `update_webhook_route` | Changes a route's name, target, enabled state, binding or filter. Only the fields sent change. Administer level only. Since 2.92.0 | write, reaches outside | [`PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/put-v-1-webhookroutes-webhookroute-webhookroute) |
+| `test_webhook_route` | Posts a signed `test` event to the route's target and reports whether the receiver accepted it. Administer level only. Since 2.92.0 | write, reaches outside | [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test) |
+| `delete_webhook_route` | Deletes a route; deliveries already queued for it are dropped. Administer level only. Since 2.92.0 | destructive | [`DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/delete-v-1-webhookroutes-webhookroute-webhookroute) |
 | `list_failed_webhooks` | Webhook deliveries that failed for good, most recent first, paged: the event, the account and message it was about, the route and why the last attempt failed. Since 2.86.0 | read-only | [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) |
 | `retry_failed_webhook` | Sends a failed delivery again with a fresh set of attempts, to the target and with the payload it was queued with. Since 2.86.0 | write | [`POST /v1/webhooks/failed/{delivery}/retry`](/docs/api/post-v-1-webhooks-failed-delivery-retry) |
 | `remove_failed_webhook` | Removes a failed delivery so it is no longer kept for a retry. Since 2.86.0 | destructive | [`DELETE /v1/webhooks/failed/{delivery}`](/docs/api/delete-v-1-webhooks-failed-delivery) |
@@ -150,7 +155,7 @@ The two settings tools offer only the keys a settings editor may hold. The keys 
 There is no tool that mints a token. A management credential can list, inspect and revoke tokens, but creating one stays outside every MCP scope, which is what keeps an agent credential from widening itself.
 
 :::note[Not everything the API can do]
-Operations with no tool: bulk export, uploading a raw message, a message's raw source, server signatures, the credentialed autodiscovery lookup (`POST /v1/autoconfig`), the change stream, removing the license, minting tokens, and an account's live OAuth2 access token. An MCP-scoped token is refused those operations even if it asks for them by another route. Use the [REST API](/docs/api-reference) for them.
+Operations with no tool: bulk export, uploading a raw message, the credentialed autodiscovery lookup (`POST /v1/autoconfig`), the change stream, removing the license, minting tokens, and an account's live OAuth2 access token. An MCP-scoped token is refused those operations even if it asks for them by another route. Use the [REST API](/docs/api-reference) for them.
 :::
 
 ## A tool schema is narrower than its endpoint
@@ -158,7 +163,7 @@ Operations with no tool: bulk export, uploading a raw message, a message's raw s
 The arguments a tool offers are a curated subset of what the REST route accepts. Four rules shape them, and they are worth knowing before comparing a tool against its endpoint documentation:
 
 - **Hidden arguments.** Fields that are an operator's decision rather than an agent's do not appear. `send_message` offers the message an agent composes and nothing else: no `gateway` or `envelope` routing, no `trackOpens`/`trackClicks`, no `dsn`, no `headers`/`messageId`, no `raw`, and no `mailMerge` - an agent that should write to several people calls the tool several times, so that each send is visible as a send. `create_account`, `update_account` and `verify_account_settings` hide `proxy`, so an agent cannot route a stored credential through a host of its choosing, and the two account tools also hide `smtpEhloName`, `webhooksCustomHeaders`, `copy`, `locale` and `tz`. `create_account_setup_link` offers only `account`, `name`, `email`, `expectedEmail`, `redirectUrl` and `type`. `send_draft` offers only `account` and `message`: the draft carries its own content, and every other field of the route overrides an operator decision. `create_delivery_test` sends without a `gateway`, as `send_message` does. The settings tools leave out every [privileged key](#management-tools-mcp-manage-scope).
-- **Forced values.** Some arguments are pinned by the server and removed from the schema, so the model is not offered a choice it does not have. Both body tools force sanitized [web-safe HTML](/docs/receiving/web-safe-html) with a size budget, which is why neither takes `textType` or `maxBytes`. `reconnect_account`, `sync_account` and `flush_account` force the flag their routes take, so each is a plain call with an account id.
+- **Forced values.** Some arguments are pinned by the server and removed from the schema, so the model is not offered a choice it does not have. `list_messages`, `search_messages` and `get_thread` force `compact`, so they always return the [short form](#short-message-entries). Both body tools force sanitized [web-safe HTML](/docs/receiving/web-safe-html) with a size budget, which is why neither takes `textType` or `maxBytes`. `reconnect_account`, `sync_account` and `flush_account` force the flag their routes take, so each is a plain call with an account id.
 - **Tightened bounds.** Every paged listing caps `pageSize` at 100 rather than the endpoint's 1000. The schema says so, and the dispatch clamps a larger value anyway.
 - **Renamed arguments.** One tool argument cannot come from two places. The bulk move endpoint takes the folder to search as the `path` query parameter and the target folder as `path` in the body, so `move_messages` offers them as `source` and `path`, the names `move_message` uses, and sends each back under its own name.
 
@@ -187,7 +192,7 @@ graph LR
 
 1. `list_accounts` gives the `account` id every other mail tool needs. A bound token skips this step entirely.
 2. `list_mailboxes` gives folder paths. Paths are what `list_messages`, `search_messages` and `move_message` take, and they are provider-specific strings, not names to guess at.
-3. `list_messages` or `search_messages` gives message ids.
+3. `list_messages` or `search_messages` gives message ids, in a short form that carries the sender, subject, date, flags and preview. `get_thread` gives every message of one conversation, oldest first, from the `threadId` of any of them.
 4. `get_message` gives the envelope, the attachment list and the body in one call. Only when `text.hasMore` is true is a second call needed, and `get_message_text` is the one that makes it.
 5. Acting on the message: flags with `update_message`, filing with `move_message`, answering with `send_message` and a `reference` block.
 
@@ -264,7 +269,7 @@ On an IMAP account the folder is deleted with every message in it, and nothing i
 | Argument | Type | Notes |
 |----------|------|-------|
 | `account` (required) | string | Account id |
-| `path` (required) | string | Folder path, or a special-use label like `\Sent`. `\All` works on Gmail IMAP |
+| `path` (required) | string | Folder path, or a special-use label like `\Sent`. `\All` lists the whole account on Gmail API and Microsoft Graph accounts and on IMAP accounts with an All Mail folder; other IMAP accounts answer 404 `AllMailNotAvailable` |
 | `cursor` | string | `nextPageCursor` or `prevPageCursor` from a previous response |
 | `page` | integer | Zero-indexed. IMAP accounts only |
 | `pageSize` | integer | Entries per page, at most 100 |
@@ -274,10 +279,25 @@ On an IMAP account the folder is deleted with every message in it, and nothing i
 | Argument | Type | Notes |
 |----------|------|-------|
 | `account` (required) | string | Account id |
-| `path` (required) | string | Folder to search. One folder at a time, not the whole account |
+| `path` (required) | string | Folder to search. `\All` searches the whole account where `list_messages` can list it |
 | `search` (required) | object | Search criteria: `from`, `to`, `subject`, `body`, `since`, `before`, `seen`, `flagged`, `emailId`, `header` and more. See [Searching Messages](/docs/receiving/searching) |
 | `cursor`, `page`, `pageSize` | | Paging, as above |
 | `useOutlookSearch` | boolean | MS Graph only: use `$search` instead of `$filter` |
+
+**`get_thread`**
+
+| Argument | Type | Notes |
+|----------|------|-------|
+| `account` (required) | string | Account id |
+| `thread` (required) | string | The `threadId` of any message of the conversation |
+| `path` | string | Search only this folder. Omitted, the whole account is searched where it has an `\All` folder, and the Inbox and Sent folders of other IMAP accounts |
+| `limit` | integer | How many messages to return at most, 1 to 100, default 100 |
+
+Returns `{ threadId, total, messages }`, oldest first, with each message in the short form. See [Searching Thread Messages](/docs/sending/threading/searching-threads#get-a-whole-conversation) for how the folders are chosen.
+
+#### Short message entries
+
+The three listing tools return each message with only `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, the first five `to` addresses, and the `id`, `filename` and `contentType` of each attachment. It is the REST `compact=true` form, described on the [Messages API](/docs/api-reference/messages-api#compact-entries) page. Before v2.92.0 the tools returned the full listing entry. `get_message` returns everything else.
 
 **`get_message`**
 
@@ -390,8 +410,19 @@ The message has to be a draft: in the Drafts folder or flagged `\Draft` on IMAP,
 **`create_delivery_test`** takes only `account`. It sends a test message from the account to a probe address of the delivery test service and returns a `deliveryTest` id. Pass the id to `check_delivery_test`, a management tool, to read whether the message arrived and its SPF, DKIM and DMARC results.
 
 :::warning[Sending is the one irreversible mail tool]
-`send_message` reaches real recipients, and a queued message can only be cancelled while it is still in the outbox. Clients that honor MCP annotations treat it as an open-world call and ask for confirmation. If you would rather they could not call it at all, issue the token at the read-only mail level - see [Access Control](/docs/mcp/access-control#access-levels).
+`send_message` reaches real recipients, and a queued message can only be cancelled while it is still in the outbox. Clients that honor MCP annotations treat it as an open-world call and ask for confirmation. If you would rather they could not call it at all, issue the token at the read-only or drafts-only mail level - see [Access Control](/docs/mcp/access-control#access-levels).
 :::
+
+#### Send restrictions and confirmation
+
+Since v2.92.0 a token can carry two [send restrictions](/docs/api-reference/access-tokens#send-restrictions), and they apply to `send_message`, `send_draft` and `create_delivery_test` exactly as they apply to the REST routes those tools wrap:
+
+- **Reply-only.** `send_message` has to set `reference.message` and `reference.action` to `reply` or `reply-all`, and may not set `to`, `cc`, `bcc`, `replyTo`, `attachments`, `template` or `reference.forwardAttachments`. `send_draft`, `create_delivery_test` and `create_draft` are refused: a stored message could name the recipients of a reply to it, which would let the token choose the recipients after all. Every refusal is a 403 with `"code": "ReplyOnly"`, and one caused by an argument also has a `field` naming what to drop.
+- **Send limit.** At most a set number of messages per time window. Over it the call answers 429 with `"code": "SendRateLimited"` and a `ttl` in seconds, and nothing is queued.
+
+A credential with either restriction is told so in the [server instructions](/docs/mcp/protocol#legacy-requests), so the agent learns the rule before it fails a send.
+
+On the 2026-07-28 protocol revision, a client that declares form elicitation in the request's `_meta` is asked to have the person confirm every call of a sending tool before it runs. See [Send confirmation](/docs/mcp/protocol#send-confirmation).
 
 #### Replying and forwarding
 
@@ -446,7 +477,14 @@ The management tools take the fields of the endpoint they wrap, minus the [hidde
 | `get_queue`, `set_queue_state` | `queue` (`notify` or `submit`); `paused` on the setter |
 | `get_instance_stats` | `seconds`, the window the counters cover |
 | `delete_account_templates` | `account`, `force` |
+| `create_webhook_route` | `name` and `targetUrl` (required), `filter`, `account`, `enabled`, `description`, `customHeaders`. No `content`: the tools never write scripts. See [Custom webhook routes over the API](/docs/webhooks/webhook-routing#creating-routes-through-the-api) |
+| `update_webhook_route` | `webhookRoute` (required), plus any of the create fields. A new `targetUrl` sent without `customHeaders` removes the stored headers |
+| `test_webhook_route`, `delete_webhook_route` | `webhookRoute` |
 | `get_token_log`, `get_blocklist` and every listing | `page`, `pageSize` (at most 100), plus the listing's own filters (`query` and `account` on `list_tokens`, `account` on `list_failed_webhooks`) |
+
+### Documentation
+
+**`search_docs`** takes one argument, `query` (required, string, at most 200 characters used), and returns up to five matching sections of the documentation the endpoint serves to agents, each with the `emailengine://docs/` URI of its document. It wraps no route, needs no scope or permission, and is offered to every credential. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation#through-search_docs).
 
 ## Message bodies
 
@@ -520,7 +558,7 @@ The JSON is compact on purpose: indentation is padding to a model, and it counts
 
 ### Errors
 
-A failed tool call is a result, not a protocol error. The result carries `isError: true` and the API's own error body, so an agent can read what went wrong and correct itself:
+A failed tool call is a result, not a protocol error. This one is a `send_message` call the credential may not make. The result carries `isError: true` and the API's own error body, so an agent can read what went wrong and correct itself:
 
 ```json
 {
@@ -530,13 +568,15 @@ A failed tool call is a result, not a protocol error. The result carries `isErro
     "content": [
       {
         "type": "text",
-        "text": "{\"statusCode\":403,\"error\":\"Forbidden\",\"message\":\"Unauthorized permission\",\"requiredPermission\":{\"action\":\"send\",\"group\":\"submit\"}}"
+        "text": "{\"statusCode\":403,\"error\":\"Forbidden\",\"message\":\"Unauthorized permission\",\"requiredPermission\":{\"action\":\"send\",\"group\":\"submit\"}}\n\nSee emailengine://docs/sending (resources/read, or search_docs) for what this means and what to do next."
       }
     ],
     "isError": true
   }
 }
 ```
+
+Since v2.92.0 the text of such a result ends with a line pointing at the agent document that explains the failure, for example `See emailengine://docs/errors (resources/read, or search_docs) for what this means and what to do next.` Which document is named depends on the tool; see [In the server instructions and in failed results](/docs/mcp/agent-documentation#in-the-server-instructions-and-in-failed-results).
 
 Argument mistakes are caught before dispatch and named:
 
@@ -588,7 +628,7 @@ The URI is a stable identifier for the client to attach the blob to. It is not l
 
 ## Resources
 
-Each account the credential can see is published as an MCP resource:
+Each account the credential can see is published as an MCP resource, and the agent documentation follows the accounts in the same listing (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation#as-resources)):
 
 ```json
 {
@@ -609,6 +649,7 @@ Modern-revision clients can also subscribe to an account resource and be notifie
 ## See Also
 
 - [Access Control](/docs/mcp/access-control) - which of these tools a given credential is offered
+- [Agent Documentation and Prompts](/docs/mcp/agent-documentation) - the documents behind `search_docs` and the ready-made workflows
 - [Protocol Reference](/docs/mcp/protocol) - `tools/list`, `tools/call` and the rest of the wire format
 - [Web Safe HTML](/docs/receiving/web-safe-html) - the rendering both body tools return
 - [Messages API](/docs/api-reference/messages-api) - the REST endpoints behind the reading and organizing tools

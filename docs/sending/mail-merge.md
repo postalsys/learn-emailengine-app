@@ -678,6 +678,8 @@ Hello {{#if params.name}}{{params.name}}{{else}}there{{/if}}
 - Check provider limits
 - Monitor error webhooks
 
+A mail merge request answered `429` with the code `SendRateLimited` was refused by the calling token's own [send limit](/docs/api-reference/access-tokens#send-limit) (since v2.92.0), which counts one message per `mailMerge` entry. The request is refused whole and nothing is queued; a merge with more entries than the limit allows in one window can never pass, so split it. A [reply-only](/docs/api-reference/access-tokens#reply-only) token cannot send a mail merge at all.
+
 ## Performance Optimization
 
 ### Use Templates

@@ -94,6 +94,17 @@ download(SWAGGER_URL, MAX_REDIRECTS, (response) => {
         }));
       }
 
+      // The docs may lead a release: when the committed spec carries a newer version than the
+      // published one (documentation written for the next release, generated from EmailEngine's
+      // master branch), keep it. Once that release is published its spec is at least as new and
+      // replaces the committed one again.
+      const committed = readCommittedSpec();
+      if (committed && compareVersions(committed.info && committed.info.version, json.info && json.info.version) > 0) {
+        console.log(`   Keeping the committed spec ${committed.info.version}, newer than the published ${json.info && json.info.version}`);
+        regenerateDocs();
+        return;
+      }
+
       // Pretty print with 2-space indentation
       const formatted = JSON.stringify(json, null, 2);
 
@@ -110,41 +121,66 @@ download(SWAGGER_URL, MAX_REDIRECTS, (response) => {
       console.log(`   Version: ${json.info?.version || 'unknown'}`);
       console.log(`   Endpoints: ${Object.keys(json.paths || {}).length}`);
 
-      // Regenerate API docs and sidebar
-      console.log('\n🔄 Regenerating API documentation...');
-      const { execSync } = require('child_process');
-
-      try {
-        // Remove existing API docs to force regeneration
-        // (gen-api-docs skips existing files)
-        const apiDocsPath = path.join(__dirname, '..', 'docs', 'api');
-        if (fs.existsSync(apiDocsPath)) {
-          fs.rmSync(apiDocsPath, { recursive: true });
-          console.log('   Removed existing docs/api folder');
-        }
-
-        // Regenerate API docs from OpenAPI spec
-        execSync('npm run docusaurus gen-api-docs all', { stdio: 'inherit' });
-        const repaired = require('./fix-api-frontmatter').fixApiFrontMatter();
-        if (repaired.length) {
-          console.log(`   Repaired front matter in ${repaired.length} page(s): ${repaired.join(', ')}`);
-        }
-        console.log('✅ API docs regenerated');
-
-        // Regenerate API sidebar structure
-        console.log('\n🔄 Regenerating API sidebar...');
-        execSync('npm run generate-api-sidebar', { stdio: 'inherit' });
-        console.log('✅ API sidebar regenerated');
-        console.log('\n⚠️  NOTE: Review and commit the updated sidebars.ts file');
-      } catch (error) {
-        console.error('⚠️  Warning: Failed to regenerate API docs/sidebar:', error.message);
-        console.error('   You may need to run these commands manually:');
-        console.error('   - npm run docusaurus gen-api-docs all');
-        console.error('   - npm run generate-api-sidebar');
-      }
+      regenerateDocs();
     } catch (error) {
       console.error('❌ Failed to parse or write swagger.json:', error.message);
       process.exit(1);
     }
   });
 });
+
+function regenerateDocs() {
+  // Regenerate API docs and sidebar
+  console.log('\n🔄 Regenerating API documentation...');
+  const { execSync } = require('child_process');
+
+  try {
+    // Remove existing API docs to force regeneration
+    // (gen-api-docs skips existing files)
+    const apiDocsPath = path.join(__dirname, '..', 'docs', 'api');
+    if (fs.existsSync(apiDocsPath)) {
+      fs.rmSync(apiDocsPath, { recursive: true });
+      console.log('   Removed existing docs/api folder');
+    }
+
+    // Regenerate API docs from OpenAPI spec
+    execSync('npm run docusaurus gen-api-docs all', { stdio: 'inherit' });
+    const repaired = require('./fix-api-frontmatter').fixApiFrontMatter();
+    if (repaired.length) {
+      console.log(`   Repaired front matter in ${repaired.length} page(s): ${repaired.join(', ')}`);
+    }
+    console.log('✅ API docs regenerated');
+
+    // Regenerate API sidebar structure
+    console.log('\n🔄 Regenerating API sidebar...');
+    execSync('npm run generate-api-sidebar', { stdio: 'inherit' });
+    console.log('✅ API sidebar regenerated');
+    console.log('\n⚠️  NOTE: Review and commit the updated sidebars.ts file');
+  } catch (error) {
+    console.error('⚠️  Warning: Failed to regenerate API docs/sidebar:', error.message);
+    console.error('   You may need to run these commands manually:');
+    console.error('   - npm run docusaurus gen-api-docs all');
+    console.error('   - npm run generate-api-sidebar');
+  }
+}
+
+// The spec in sources/, or null when there is none or it does not parse
+function readCommittedSpec() {
+  try {
+    return JSON.parse(fs.readFileSync(OUTPUT_PATH, 'utf8'));
+  } catch (err) {
+    return null;
+  }
+}
+
+// Compares two x.y.z versions; a missing or malformed one sorts lowest
+function compareVersions(a, b) {
+  const parts = v => (/^\d+\.\d+\.\d+$/.test(v || '') ? v.split('.').map(Number) : [-1, -1, -1]);
+  const [pa, pb] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) {
+      return pa[i] - pb[i];
+    }
+  }
+  return 0;
+}

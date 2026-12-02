@@ -21,6 +21,8 @@ This is a different server from the [MCP endpoint every EmailEngine instance ser
 
 The documentation server never connects to your instance and cannot see your accounts, settings, tokens or licence. Connect both when you want an agent that can read the docs and act on your instance.
 
+Since v2.92.0 your instance's endpoint also serves documentation of its own: a few short documents written for an agent that uses the mail and management tools, offered as `emailengine://docs/` resources and through a tool that is also named `search_docs` (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)). They ship inside EmailEngine and describe the version the instance runs, while the documentation server searches this whole site, the API reference and the source of the latest release. When both servers are connected, tell the two `search_docs` tools apart by the server they belong to: the instance's searches only its own documents, the documentation server's searches the whole site.
+
 ## Connect a client
 
 The server needs no account, token or API key.
@@ -86,7 +88,7 @@ The agent searches the documentation server for webhook configuration and finds 
 - Each IP address can make 600 requests per hour, and each /24 IPv4 range or /64 IPv6 range 1,800. A request over the limit receives HTTP `429` with a JSON-RPC error.
 - The server is stateless. It does not open a server-to-client event stream, so `GET` requests with `Accept: text/event-stream` receive `405`.
 - Requests that carry a browser `Origin` header from a site other than this documentation site are refused, so a web page cannot call the server from a visitor's browser.
-- It implements the `initialize`, `ping`, `tools/list` and `tools/call` methods. It has no resources or prompts.
+- It implements the `initialize`, `ping`, `tools/list` and `tools/call` methods. It has no resources or prompts; the resources and prompts described in [Agent Documentation and Prompts](/docs/mcp/agent-documentation) are served by your instance's endpoint.
 - Supported protocol versions: `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
 
 ## Privacy

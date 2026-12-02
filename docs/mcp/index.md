@@ -12,11 +12,11 @@ EmailEngine ships an MCP server. Point an AI agent at `POST /mcp`, hand it an ac
 [MCP](https://modelcontextprotocol.io/) is the protocol AI clients use to discover and call external tools. EmailEngine implements the server half of it, so any MCP-capable client - a desktop assistant, a coding agent, a web connector, your own application built on an agent framework - can work with email without you writing an integration for each one.
 
 :::tip[Looking for help with EmailEngine itself?]
-To let an agent search this documentation, the API reference and the EmailEngine source while it helps you set up an instance, connect the public [Documentation MCP Server](/docs/mcp/documentation-server) at `https://mcp.emailengine.app`. It needs no token and is separate from the endpoint described on this page.
+To let an agent search this documentation, the API reference and the EmailEngine source while it helps you set up an instance, connect the public [Documentation MCP Server](/docs/mcp/documentation-server) at `https://mcp.emailengine.app`. It needs no token and is separate from the endpoint described on this page. The endpoint on your instance carries a smaller set of its own, the [agent documentation](/docs/mcp/agent-documentation), written for an agent that uses the tools.
 :::
 
-:::info[Beta]
-MCP support shipped in EmailEngine v2.79.2 (2026-08-22) as a labeled beta, and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). The endpoint is off by default, and the tool set may still change between releases. Everything below is stable enough to build on, but pin a version if you need the tool list to be frozen.
+:::info[Release history]
+MCP support shipped in EmailEngine v2.79.2 (2026-08-22), and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). Both were labeled beta until v2.92.0, which dropped the label. The endpoint is still off by default (see [Enable the endpoint](#enable-the-endpoint)), and it is not part of the [OpenAPI document](/docs/api-reference/openapi-spec): the tools describe themselves through `tools/list`.
 :::
 
 ## What an agent can do
@@ -25,9 +25,9 @@ The endpoint exposes two curated tool sets, each behind its own token scope. The
 
 | Area | Tools |
 |------|-------|
-| Accounts | `list_accounts`, `get_account` |
+| Accounts | `list_accounts`, `get_account`, `get_server_signatures` |
 | Folders | `list_mailboxes`, `create_mailbox`, `update_mailbox`, `delete_mailbox` |
-| Reading | `list_messages`, `search_messages`, `get_message`, `get_message_text`, `get_attachment` |
+| Reading | `list_messages`, `search_messages`, `get_thread`, `get_message`, `get_message_text`, `get_message_source`, `get_attachment` |
 | Organizing | `update_message`, `move_message`, `delete_message`, `update_messages`, `move_messages`, `delete_messages` |
 | Writing | `create_draft`, `send_message`, `send_draft`, `create_delivery_test` |
 | Sending queue and templates | `get_outbox`, `get_queued_message`, `list_templates`, `get_template` |
@@ -39,13 +39,15 @@ The **management tools** operate the instance, and a token needs the `mcp-manage
 | Accounts | `create_account`, `update_account`, `delete_account`, `reconnect_account`, `resume_account`, `sync_account`, `flush_account`, `get_account_logs`, `create_account_setup_link`, `verify_account_settings`, `autodiscover_settings` |
 | Settings and queues | `get_settings`, `update_settings`, `get_queue`, `set_queue_state`, `cancel_queued_message`, `retry_queued_message`, `send_queued_message_now` |
 | OAuth2 applications | `list_oauth2_apps`, `get_oauth2_app`, `create_oauth2_app`, `update_oauth2_app`, `delete_oauth2_app`, `verify_oauth2_app`, `get_pubsub_status` |
-| SMTP gateways | `list_gateways`, `get_gateway`, `create_gateway`, `update_gateway`, `delete_gateway` |
-| Templates, suppression lists, webhook routes | `create_template`, `update_template`, `delete_template`, `delete_account_templates`, `list_blocklists`, `get_blocklist`, `add_to_blocklist`, `remove_from_blocklist`, `list_webhook_routes`, `get_webhook_route` |
+| SMTP gateways | `list_gateways`, `get_gateway`, `create_gateway`, `update_gateway`, `delete_gateway`, `verify_gateway` |
+| Templates, suppression lists, webhooks | `create_template`, `update_template`, `delete_template`, `delete_account_templates`, `list_blocklists`, `get_blocklist`, `add_to_blocklist`, `remove_from_blocklist`, `delete_blocklist`, `list_webhook_routes`, `get_webhook_route`, `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`, `list_failed_webhooks`, `retry_failed_webhook`, `remove_failed_webhook` |
 | Access tokens, license, diagnostics | `list_tokens`, `get_token`, `get_token_log`, `revoke_token`, `get_license`, `set_license`, `get_instance_stats`, `check_delivery_test` |
 
 Nothing in either set mints a token or reads a stored credential; see [What an MCP credential can never do](/docs/mcp/access-control#what-an-mcp-credential-can-never-do).
 
 Each connected account is also published as an MCP resource (`emailengine://account/{account}`), so clients that browse resources can see what the credential reaches without calling a tool.
+
+Every credential, whatever its scopes, is also offered documentation written for agents, as `emailengine://docs/` resources and through the `search_docs` tool, and the endpoint offers ready-made workflows as MCP prompts (`triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, `wake-on-new-mail`) to the credentials that hold the tools each one needs. Both arrived in v2.92.0; see [Agent Documentation and Prompts](/docs/mcp/agent-documentation).
 
 See the [Tools Reference](/docs/mcp/tools) for arguments, results and the REST endpoint behind each tool.
 
@@ -172,9 +174,11 @@ If the response lists fewer tools than you expect, that is the per-credential fi
 
 - [Connecting Agents](/docs/mcp/connect-clients) - generate a token, paste the configuration into a client, or let a web connector sign itself in
 - [Tools Reference](/docs/mcp/tools) - every tool, its arguments and what it returns
+- [Agent Documentation and Prompts](/docs/mcp/agent-documentation) - the documents the endpoint serves to agents, `search_docs`, and the prompts
 - [Access Control](/docs/mcp/access-control) - scopes, access levels, account binding and what an agent can never reach
 - [Protocol Reference](/docs/mcp/protocol) - protocol revisions, methods, error codes and the OAuth endpoints, for client developers
 - [Documentation MCP Server](/docs/mcp/documentation-server) - the public server at mcp.emailengine.app for searching the documentation and source code
+- [Resources for Coding Agents](/docs/reference/agent-skill) - the EmailEngine Agent Skill, `llms.txt` and `capabilities.json`, for an agent writing code against EmailEngine
 
 ## See Also
 
