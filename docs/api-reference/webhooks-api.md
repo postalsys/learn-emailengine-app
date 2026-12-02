@@ -224,7 +224,7 @@ curl "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYA
 }
 ```
 
-`content.fn` is the filter function and `content.map` the mapping function, both as source text; either is `null` when not set. A route that uses the code-free event filter carries it in `filter` instead, with `content.fn` and `content.map` both `null`. The route also carries the same `account`, `createdBy` and `updatedBy` fields as the listing. A token bound to one account can read only routes bound to that account; any other route answers 404.
+`content.fn` is the filter function and `content.map` the mapping function, both as source text; either is `null` when not set. Both are [deprecated](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) and stop running after July 1, 2027. A route that uses the code-free event filter carries it in `filter` instead, with `content.fn` and `content.map` both `null`. The route also carries the same `account`, `createdBy` and `updatedBy` fields as the listing. A token bound to one account can read only routes bound to that account; any other route answers 404.
 
 Before v2.92.0 these two read endpoints were the whole API for routes, and routes were created only in the admin interface. Routes are separate from the default webhook target, which you configure with `POST /v1/settings` as shown above.
 
@@ -263,8 +263,8 @@ curl -X POST "https://emailengine.example.com/v1/webhookRoutes" \
 |-------|------|-------------|
 | `name` | string, required | Name of the route |
 | `targetUrl` | string, required | Where the route posts its events, `http` or `https` |
-| `filter` | object | The [code-free event filter](/docs/webhooks/webhook-routing#event-filter): `events` (required), `accounts`, `paths`, `fields` |
-| `content` | object | Filter and map scripts, `{ "fn": "...", "map": "..." }`. `fn` is required when `content` is sent. Only an unrestricted token may send it |
+| `filter` | object | The [code-free event filter](/docs/webhooks/webhook-routing#event-filter): `events` (required), `accounts`, `paths`, [`conditions`](/docs/webhooks/webhook-routing#conditions), and either `fields` or a [`template`](/docs/webhooks/webhook-routing#json-template) |
+| `content` | object | Deprecated, stops running after 2027-07-01. Filter and map scripts, `{ "fn": "...", "map": "..." }`. `fn` is required when `content` is sent. Only an unrestricted token may send it. See [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) |
 | `account` | string | Bind the route to one account: it then delivers only that account's events |
 | `enabled` | boolean | Default `true` |
 | `description` | string | What the route is for |

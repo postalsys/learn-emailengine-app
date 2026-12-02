@@ -15,13 +15,19 @@ keywords:
 
 Pre-processing functions are short pieces of JavaScript that EmailEngine runs against an event payload before acting on it. They decide whether a webhook route receives an event, and what the delivered body looks like. This page is the reference for the script runtime: what the code is wrapped in, what it can see, what a return value does, and how long it may run.
 
+:::warning[Webhook route scripts are deprecated]
+The filter and map functions of webhook routes are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01); a route that still uses them then sends nothing. Use the code-free [event filter](/docs/webhooks/webhook-routing#event-filter) instead: its conditions replace a filter function, and selected fields or a JSON template replace a map function. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows the equivalent of each common script.
+
+The [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) and the `scriptEnv` setting it reads are not affected.
+:::
+
 ## Where They Run
 
 The same runtime serves two features:
 
 | Feature | Filter function | Map function | Configured at |
 | ------- | --------------- | ------------ | ------------- |
-| [Webhook routes](/docs/webhooks/webhook-routing) | Decides whether the route gets the event | Rewrites the body sent to the route's URL | **Integrations** > **Webhook Routes**, per route |
+| [Webhook routes](/docs/webhooks/webhook-routing) (deprecated) | Decides whether the route gets the event | Rewrites the body sent to the route's URL | **Integrations** > **Webhook Routes**, per route, on the **Scripts (deprecated)** tab |
 | [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) | Decides which messages are sent to the LLM | none | `openAiPreProcessingFn` setting |
 
 The rest of this page is written for webhook routes. The AI filter uses the same globals, timeout and error handling. Releases before v2.82.0 ran a third script, the Document Store pre-processing filter and map, which was removed with that feature.
@@ -268,6 +274,8 @@ if (env.SLACK_WEBHOOK_URL) {
 
 ## Examples
 
+These examples are written for webhook routes. Some have a close event filter equivalent. Skipping automated mail becomes `notContains` conditions on `data.from.address` and `data.subject` with the same words, plus a `notEquals` condition with the value `auto-generated`, `auto-replied` and `auto-notified` on `data.headers.auto-submitted` (which needs `Auto-Submitted` in the `notifyHeaders` setting). Routing by sender domain becomes an `endsWith` condition on `data.from.address`. See [Conditions](/docs/webhooks/webhook-routing#conditions).
+
 ### Skip Automated Mail
 
 ```javascript
@@ -379,7 +387,7 @@ return payload;
 
 ## Configuring a Route
 
-1. Open **Integrations** > **Webhook Routes** and create a route, or open an existing one and click **Edit**
+1. Open **Integrations** > **Webhook Routes** and create a route, or open an existing one and click **Edit**, then choose the **Scripts (deprecated)** tab. New routes should use the **Event filter** tab instead
 2. Enter the filter in the **Filter function** editor. Click **Set test payload** to load one of the example payloads, or paste your own JSON; the **Evaluation result** line updates as you type, showing `filter matches` or `no match`
 3. Enter the map in the **Map function** editor. Its preview shows the body the route would deliver for the test payload, and reads `Filter function must return true to activate output mapping` until the filter matches
 4. Save. Routes are re-read on the next event, so the change applies without a restart
@@ -465,7 +473,7 @@ Not to be confused with the functions above. EmailEngine can also pre-process me
 
 ## See Also
 
-- [Webhook routing](/docs/webhooks/webhook-routing) - Creating routes and the examples that use these functions
+- [Webhook routing](/docs/webhooks/webhook-routing) - Creating routes with the event filter, and moving routes off these functions
 - [Webhooks overview](/docs/webhooks/overview) - The events and payloads the functions receive
 - [Webhooks API](/docs/api-reference/webhooks-api) - Managing routes and their functions programmatically
 - [AI processing](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) - The filter that selects messages for LLM processing

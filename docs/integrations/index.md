@@ -23,7 +23,7 @@ EmailEngine exposes every email account it manages through one REST API and one 
 | --- | --- |
 | [MCP for AI Agents](/docs/mcp) | The opposite direction from an integration: an AI client such as Claude Code or Cursor calls EmailEngine directly, through the Model Context Protocol endpoint and a narrowed access token |
 | [AI Processing](/docs/receiving/ai-processing) | EmailEngine calling a model itself, to attach a summary, sentiment and risk score to each new message's `messageNew` webhook |
-| [Webhook Routes](/docs/webhooks/webhook-routing) | Sending different events to different endpoints, with filter and map functions, when one receiver is not enough |
+| [Webhook Routes](/docs/webhooks/webhook-routing) | Sending different events to different endpoints, selected with a code-free event filter and shaped with a JSON template, when one receiver is not enough |
 
 ## See Also
 

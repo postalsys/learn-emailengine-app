@@ -205,7 +205,7 @@ The per-account `notifyFrom` setting skips messages older than a date, which hel
 
 Two features run inside the message path and can hold up every account on a thread:
 
-- **[Webhook routes](/docs/webhooks/webhook-routing)** run their filter and mapping functions on the account's thread, for every event and every route, before the event is queued. A function may run for up to 30 seconds, and the thread does nothing else while it runs. Every route that matches also queues one more copy of the payload. Keep the functions short and the route count low
+- **[Webhook routes](/docs/webhooks/webhook-routing)** are evaluated on the account's thread, for every event and every route, before the event is queued. A route with the code-free event filter costs a few field comparisons. A route that still runs the deprecated filter and mapping functions runs them there, for up to 30 seconds each, and the thread does nothing else while they run; [moving it to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) removes that cost. Every route that matches also queues one more copy of the payload, so keep the route count low
 - **[AI processing](/docs/receiving/ai-processing)** requests a summary for each matching inbox message before its `messageNew` is queued. The request waits up to 2 minutes, and the account's later messages wait behind it, so a slow AI endpoint delays every webhook for that account. Turning on `generateEmailSummary` also turns `notifyText` back on
 
 ## Queues

@@ -14,7 +14,7 @@ Anything that can receive a webhook and make an HTTP request can drive EmailEngi
 
 ### Integration Options
 
-1. **Webhook Routes**: Custom webhook transformations within EmailEngine
+1. **Webhook Routes**: Select events and reshape payloads within EmailEngine, with no code
 2. **Zapier**: Hosted automation platform with a webhook trigger
 3. **Make.com** (Integromat): Visual automation builder
 4. **n8n**: Open-source workflow automation
@@ -29,8 +29,8 @@ EmailEngine's Webhook Routes feature allows you to set up custom webhook handlin
 
 - **Default Handler**: Sends one webhook per event with full EmailEngine payload structure
 - **Custom Routes**: Multiple custom routes can be triggered for each event
-- **Filtering**: Each route can filter which events to process
-- **Transformation**: Convert EmailEngine payloads to match target service requirements
+- **Filtering**: Each route selects its events by type, account, folder and conditions on the payload
+- **Transformation**: A JSON template turns EmailEngine payloads into the body the target service expects
 
 **Example**: A single "new email" event can trigger:
 1. Default webhook to your application
@@ -40,7 +40,11 @@ EmailEngine's Webhook Routes feature allows you to set up custom webhook handlin
 
 ## Creating a Webhook Route
 
-A webhook route consists of three components:
+:::warning[Route scripts are deprecated]
+The filtering and mapping functions on this page are JavaScript scripts, which are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Build new routes with the code-free [event filter](/docs/webhooks/webhook-routing#event-filter): [conditions](/docs/webhooks/webhook-routing#conditions) replace the filtering function and a [JSON template](/docs/webhooks/webhook-routing#json-template) replaces the mapping function. The admin form has ready-made templates for Slack, Discord and Microsoft Teams. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert an existing route. Logic a template cannot express, such as the time-of-day filter or the external lookup below, belongs in the receiving workflow, which Zapier, Make and n8n handle visually.
+:::
+
+A script route consists of three components:
 
 ### 1. Filtering Function
 
@@ -118,6 +122,35 @@ The webhook endpoint URL of your target service.
 5. Copy webhook URL
 
 ### Create EmailEngine Route
+
+With the event filter, the route's `filter` is:
+
+```json
+{
+  "events": ["messageBounce"],
+  "template": {
+    "username": "EmailEngine",
+    "content": "**Bounce Alert**",
+    "embeds": [
+      {
+        "title": "Email Bounced",
+        "color": 16711680,
+        "fields": [
+          { "name": "Account", "value": "{{account}}", "inline": true },
+          { "name": "Recipient", "value": "{{data.recipient}}", "inline": true },
+          { "name": "Message ID", "value": "{{data.messageId|\"N/A\"}}", "inline": false },
+          { "name": "Reason", "value": "{{data.response.message|\"Unknown\"}}", "inline": false }
+        ],
+        "timestamp": "{{date}}"
+      }
+    ]
+  }
+}
+```
+
+In the admin form, tick **messageBounce**, choose **A custom JSON body** under **What to send**, and paste the `template` object. `timestamp` is the time of the bounce event.
+
+The same route as deprecated scripts:
 
 **Filtering Function**:
 ```javascript
@@ -491,7 +524,9 @@ n8n builds workflows visually and can branch on arbitrary expressions.
 
 ### Using the Test Feature
 
-The route editor evaluates both functions against a sample payload without waiting for a real event:
+For a route that uses the event filter, expand **Test the filter with a sample event** in the route form, pick an example event, edit it if needed and click **Run test**. EmailEngine runs the filter on the server and shows the body the receiver would get, or why the event is skipped. Nothing is sent.
+
+For a route that still runs scripts, the route editor evaluates both functions against a sample payload without waiting for a real event:
 
 1. Navigate to **Integrations** > **Webhook Routes** in the sidebar
 2. Create or edit a webhook route
@@ -563,6 +598,6 @@ EmailEngine logs to stdout using the pino logger. There is no log file - logs ar
 ## See Also
 
 - [Webhooks overview](/docs/webhooks/overview) - The payloads these platforms receive
-- [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different automations
+- [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different automations with the event filter
 - [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering before the platform is invoked
 - [API Reference](/docs/api-reference) - The calls an automation makes back into EmailEngine

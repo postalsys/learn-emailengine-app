@@ -34,7 +34,7 @@ All webhook events share this envelope:
 | `path` | string, optional | Mailbox path, on message and mailbox events |
 | `specialUse` | string, optional | Special-use flag of that mailbox, such as `\Inbox` or `\Sent`, when the server reports one |
 
-The event ID is **not** in the body. It is sent as the `X-EE-Wh-Event-Id` header, and every retry of the same event carries the same ID, so deduplicate on the header. The full header set, including the `X-EE-Wh-Signature` HMAC and how to verify it, is documented under [Webhook HTTP headers](/docs/webhooks/overview#webhook-http-headers) and [Verify webhook authenticity](/docs/webhooks/overview#verify-webhook-authenticity). The filter and map functions of a [webhook route](/docs/webhooks/webhook-routing) see two more fields on the payload they are given, `eventId` and `_route`; neither is in a delivered body.
+The event ID is **not** in the body. It is sent as the `X-EE-Wh-Event-Id` header, and every retry of the same event carries the same ID, so deduplicate on the header. The full header set, including the `X-EE-Wh-Signature` HMAC and how to verify it, is documented under [Webhook HTTP headers](/docs/webhooks/overview#webhook-http-headers) and [Verify webhook authenticity](/docs/webhooks/overview#verify-webhook-authenticity). The deprecated filter and map functions of a [webhook route](/docs/webhooks/webhook-routing) see two more fields on the payload they are given, `eventId` and `_route`; neither is in a delivered body. A route whose event filter delivers selected `fields` or a template sends the header only when it names `eventId` there; see [Choosing what to send](/docs/webhooks/webhook-routing#choosing-what-to-send).
 
 ## Account Events
 

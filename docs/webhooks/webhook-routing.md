@@ -1,13 +1,15 @@
 ---
 title: Webhook Routes
 sidebar_position: 2
-description: Route webhooks to different endpoints with a code-free event filter or custom JavaScript filters, from the admin interface or the API
+description: Route webhooks to different endpoints with a code-free event filter that selects events by type, account, folder and payload conditions and shapes the delivered body, from the admin interface or the API
 keywords:
   - webhook routing
   - custom webhooks
-  - filter functions
   - event filter
+  - webhook conditions
+  - payload template
   - payload mapping
+  - filter functions
   - webhook endpoints
 ---
 
@@ -16,7 +18,11 @@ import TabItem from '@theme/TabItem';
 
 # Webhook Routes
 
-Webhook routing allows you to define custom conditions that route specific webhook events to different target endpoints. Instead of sending all webhooks to a single global URL, you can create multiple routes, each selecting its events either with an [event filter](#event-filter) (event types, accounts, folders and the payload fields to send, no code) or with JavaScript [filter](#filter-function) and [map](#mapping-function) functions. Routes are created in the admin interface or, since v2.92.0, [through the API](#creating-routes-through-the-api).
+Webhook routing sends selected webhook events to target endpoints of their own. Instead of sending all webhooks to a single global URL, you create routes, and each route selects its events with an [event filter](#event-filter): event types, accounts, folders and [conditions](#conditions) on the payload, plus the [payload fields or the JSON body](#choosing-what-to-send) to deliver. The filter is plain data that EmailEngine evaluates itself, with no code. Routes are created in the admin interface or, since v2.92.0, [through the API](#creating-routes-through-the-api).
+
+:::warning[Filter and map scripts are deprecated]
+Routes can also run JavaScript [filter](#filter-function) and [map](#mapping-function) functions. Since v2.92.0 these scripts are deprecated: they keep working for now, and they stop running after July 1, 2027 (2027-07-01). A route that still uses scripts then sends nothing. See [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter) to rebuild such a route.
+:::
 
 ## Overview
 
@@ -27,9 +33,9 @@ EmailEngine's webhook routing system enables you to:
 - **Route by Account**: Send webhooks for specific accounts to dedicated endpoints
 - **Route by Event Type**: Forward only certain event types (e.g., `messageNew`) to specific handlers
 - **Route by Folder**: Forward only events about certain folders, such as the Inbox
+- **Route by Content**: Forward only events whose payload meets [conditions](#conditions), such as a sender domain or a subject keyword
 - **Trim Payloads**: Send only the payload fields a receiver needs
-- **Route by Content**: Use JavaScript filter functions to inspect the payload and decide whether to forward
-- **Transform Payloads**: Use mapping functions to transform the webhook payload before delivery
+- **Reshape Payloads**: Send a [JSON body of your own](#json-template), such as a Slack or Microsoft Teams message, filled in from the event
 - **Multiple Destinations**: Send the same event to multiple endpoints if multiple route filters match
 
 ### When to Use Webhook Routes
@@ -38,10 +44,10 @@ EmailEngine's webhook routing system enables you to:
 
 Route webhooks for different customer accounts to separate endpoints:
 
-```javascript
-// Filter: Route all webhooks for customer "acme-corp" to their dedicated endpoint
-if (payload.account === 'acme-corp') {
-    return true;
+```json
+{
+  "events": ["*"],
+  "accounts": ["acme-corp"]
 }
 ```
 
@@ -49,43 +55,37 @@ if (payload.account === 'acme-corp') {
 
 Send different event types to specialized handlers:
 
-```javascript
-// Filter: Only forward bounce notifications
-if (payload.event === 'messageBounce') {
-    return true;
+```json
+{
+  "events": ["messageBounce"]
 }
 ```
 
 **Reducing Webhook Volume**
 
-Filter out events you don't need to process:
+Forward only new messages in the Inbox:
 
-```javascript
-// Filter: Only forward new messages in INBOX
-const isInbox = payload.path === 'INBOX' || payload.data?.labels?.includes('\\Inbox');
-if (payload.event === 'messageNew' && isInbox) {
-    return true;
+```json
+{
+  "events": ["messageNew"],
+  "paths": ["INBOX", "\\Inbox"]
 }
 ```
 
 **Third-Party Integrations**
 
-Transform webhooks to match the expected format of external services like Slack, Discord, or Zapier:
+Send the body an external service such as Slack, Discord or Zapier expects:
 
-```javascript
-// Map: Transform to Slack incoming webhook format
-return {
-    text: `New email from ${payload.data?.from?.address}`,
-    blocks: [
-        {
-            type: 'section',
-            text: {
-                type: 'mrkdwn',
-                text: `*Subject:* ${payload.data?.subject}`
-            }
-        }
+```json
+{
+  "events": ["messageNew"],
+  "template": {
+    "text": "New email from {{data.from.address}}",
+    "blocks": [
+      { "type": "section", "text": { "type": "mrkdwn", "text": "*Subject:* {{data.subject}}" } }
     ]
-};
+  }
+}
 ```
 
 ## How Routing Works
@@ -94,9 +94,9 @@ return {
 
 When EmailEngine generates a webhook event:
 
-1. **Filter evaluation**: every enabled route with a target URL and a filter (an event filter or a compiled filter function) checks the payload against it
+1. **Filter evaluation**: every enabled route with a target URL and a filter (an event filter, or a compiled filter function on a route that still uses scripts) checks the payload against it
 2. **Matching routes**: each route whose filter matches gets its own delivery
-3. **Payload transformation**: a route with a map function delivers what the map returns instead of the original payload, and a route whose event filter lists `fields` delivers only those fields
+3. **Payload shaping**: a route whose event filter lists `fields` delivers only those fields, and one with a `template` delivers the body the template renders. A route with a map function delivers what the map returns
 4. **Default delivery**: independently of all of that, the event is also delivered to the account's own webhook URL if it has one, otherwise to the global webhook URL
 
 A route needs all three of an enabled flag, a target URL and a filter. A route with neither an event filter nor a filter function never fires, even when it is enabled and has a URL, and the account page's routing card flags such a route rather than listing it as delivering.
@@ -132,13 +132,17 @@ flowchart TB
 
 ### Event Filter
 
-Since v2.92.0 a route can select its events with plain data instead of code. EmailEngine evaluates it itself, without running a script, which is why it is the only form a [restricted credential](#restricted-credentials) may write and the default in the admin form.
+Since v2.92.0 a route can select its events with plain data instead of code. EmailEngine evaluates it itself, without running a script, which is why it is the only form a [restricted credential](#restricted-credentials) may write and the default in the admin form. Conditions and templates were added in the same release.
 
 ```json
 {
   "events": ["messageNew"],
   "accounts": ["sales-inbox"],
   "paths": ["\\Inbox"],
+  "conditions": [
+    { "field": "data.from.address", "op": "endsWith", "values": ["@customer.example"] },
+    { "field": "data.subject", "op": "contains", "values": ["order", "invoice"] }
+  ],
   "fields": ["account", "data.id", "data.subject", "data.from"]
 }
 ```
@@ -148,11 +152,122 @@ Since v2.92.0 a route can select its events with plain data instead of code. Ema
 | `events` | yes | Event names, such as `messageNew` or `messageBounce`, or `["*"]` for every event, including event types added in later versions. Up to 64 |
 | `accounts` | no | Only events of these account IDs. Up to 100 |
 | `paths` | no | Only events about these folders. A folder path (`INBOX` matches whatever case the server uses) or a special-use flag such as `\Inbox`, `\Sent` or `\Junk`, which also matches a Gmail message by its labels. An event that is not about a folder, such as an account or sending event, never matches a route that lists `paths`. Up to 50 |
-| `fields` | no | Deliver only these payload fields: top-level names such as `account` or `date`, or `data.` paths up to three levels deep, such as `data.subject` or `data.text.plain`. `event` is always included, and a field an event does not have is left out. Up to 50. Omit to deliver the whole payload |
+| `conditions` | no | Tests on the payload that must all hold, see [Conditions](#conditions). Up to 20 |
+| `fields` | no | Deliver only these payload fields, see [Choosing what to send](#choosing-what-to-send). Up to 50. Cannot be combined with `template` |
+| `template` | no | Deliver this JSON body instead of the payload, see [JSON template](#json-template). Cannot be combined with `fields` |
 
-Every condition that is set has to match. There are no regular expressions and no expressions; for anything the event filter cannot express, use a filter function. A route bound to an account can name only that account in `accounts`.
+Every part that is set has to match: the event type, the account, the folder and each condition. There are no regular expressions and no code. A route bound to an account can name only that account in `accounts`.
 
-### Filter Function
+#### Conditions {#conditions}
+
+A condition tests one field of the payload. An event is delivered only when every condition of the route holds.
+
+```json
+{ "field": "data.from.address", "op": "endsWith", "values": ["@example.com"], "caseSensitive": false }
+```
+
+| Property | Required | Description |
+|----------|----------|-------------|
+| `field` | yes | The field to test: a top-level name such as `account`, `event` or `path`, or a `data.` path up to three levels deep, such as `data.subject`, `data.from.address` or `data.headers.x-mailer` |
+| `op` | yes | The test, from the table below |
+| `values` | for every `op` except `exists` and `notExists` | One or more strings to test against, up to 50, each up to 1024 characters. A single string is accepted in place of a list. Must be left out for `exists` and `notExists` |
+| `caseSensitive` | no | `true` to compare letter case too. By default case is ignored |
+
+| `op` | Admin interface label | Holds when |
+|------|-----------------------|------------|
+| `equals` | is | the field equals one of the values |
+| `notEquals` | is not | the field equals none of the values |
+| `contains` | contains | the field contains one of the values |
+| `notContains` | does not contain | the field contains none of the values |
+| `startsWith` | starts with | the field starts with one of the values |
+| `endsWith` | ends with | the field ends with one of the values |
+| `exists` | is set | the field has a value |
+| `notExists` | is not set | the field has no value |
+
+How a field is compared:
+
+- **Letter case** is ignored unless `caseSensitive` is `true`, so `contains` `urgent` matches `URGENT: server down`.
+- **Lists**: a path that passes through a list tests every entry. `data.to.address` is the address of each recipient, and `data.attachments.contentType` the type of each attachment. A positive test (`equals`, `contains`, `startsWith`, `endsWith`, `exists`) holds when any entry matches any value. A negated test (`notEquals`, `notContains`, `notExists`) holds when no entry matches, which includes a field that is missing altogether.
+- **Empty values**: an empty string and an empty list count as not set, for `exists`, `notExists` and the negated tests alike.
+- **Numbers and booleans** in the payload are compared as text, so `data.unseen` `equals` `"true"` and `data.size` `equals` `"2048"`.
+- **Headers** are in `data.headers` only for the header names listed in the `notifyHeaders` setting. Header names are lower case there, and each header holds a list of values, so `data.headers.x-priority` `startsWith` `"1"` tests every `X-Priority` header of the message.
+
+For example, new Inbox mail from a customer domain whose subject mentions an order or an invoice, unless it was sent by an autoresponder:
+
+```json
+{
+  "events": ["messageNew"],
+  "paths": ["\\Inbox"],
+  "conditions": [
+    { "field": "data.from.address", "op": "endsWith", "values": ["@customer.example"] },
+    { "field": "data.subject", "op": "contains", "values": ["order", "invoice"] },
+    { "field": "data.headers.auto-submitted", "op": "notExists" }
+  ]
+}
+```
+
+The last condition needs `Auto-Submitted` in the `notifyHeaders` setting; without it the header is never in the payload, and `notExists` always holds.
+
+Conditions are combined with AND. To deliver an event when either of two different fields matches, create one route for each, as shown in [Example 4](#example-4-high-priority-message-alert). Values in one condition are already alternatives: `contains` with `["urgent", "critical"]` holds for either word.
+
+#### Choosing what to send {#choosing-what-to-send}
+
+By default a route delivers the whole event payload, the same body the default webhook would receive. Two optional settings change that, and only one of them can be used on a route:
+
+- **`fields`** delivers only the listed payload fields: top-level names such as `account` or `date`, or `data.` paths up to three levels deep, such as `data.subject` or `data.text.plain`. `event` is always included, and a field an event does not have is left out. The fields keep their place in the payload, so `data.subject` arrives as `{ "data": { "subject": "..." } }`.
+- **`template`** delivers a JSON body you write, see below.
+
+The event ID travels in the `X-EE-Wh-Event-Id` header, which is taken from the `eventId` field of the delivered body. A whole payload always carries it. With `fields`, list `eventId` to keep the header; with a template, add a top-level `"eventId": "{{eventId}}"`. In both cases the field becomes the header and is removed from the body.
+
+#### JSON template {#json-template}
+
+`template` is the JSON object to deliver. Any string in it may hold placeholders that EmailEngine fills in from the event:
+
+```json
+{
+  "text": "New email from {{data.from}}: {{data.subject|\"(no subject)\"}}",
+  "account": "{{account}}",
+  "recipients": "{{data.to}}",
+  "size": "{{data.size}}",
+  "source": "emailengine",
+  "priority": 1
+}
+```
+
+For a `messageNew` event from `Ada Lovelace <ada@example.com>` to two recipients, this renders as:
+
+```json
+{
+  "text": "New email from Ada Lovelace <ada@example.com>: Test message",
+  "account": "example",
+  "recipients": [
+    { "name": "", "address": "first@example.com" },
+    { "name": "Second", "address": "second@example.com" }
+  ],
+  "size": 2048,
+  "source": "emailengine",
+  "priority": 1
+}
+```
+
+How placeholders work:
+
+- **Paths**: `{{data.subject}}` takes the same field paths as `fields` and conditions: a top-level name, or a `data.` path up to three levels deep.
+- **Fallbacks**: `{{data.from.name|data.from.address}}` uses the first path that has a value. A quoted default may come last: `{{data.subject|"(no subject)"}}`. Inside a JSON string the quotes of the default are escaped, `"{{data.subject|\"(no subject)\"}}"`, in the admin form as well as over the API.
+- **Empty values** (an empty string or an empty list) move on to the next alternative, the way `a || b` does in JavaScript.
+- **A string that is only one placeholder** keeps the value's type: an object, a list, a number or a boolean. A value that is missing renders as `null`.
+- **A placeholder inside text** renders as text: an address object reads as `Name <address>` (the address alone when there is no name), a list is joined with commas, another object is written as JSON, and a missing value renders as nothing.
+- **Other values**, such as numbers, booleans, `null`, and strings without placeholders, are delivered as written.
+
+The admin form offers starting points for Slack, Discord, Microsoft Teams and a flat JSON object. A template has to fit in 16 KB as JSON, may be nested up to 8 levels deep, and may hold up to 200 placeholders.
+
+A template cannot compute: it cannot shorten text, format a date, count list entries or call another service. Do that in the receiver.
+
+### Filter Function (Deprecated) {#filter-function}
+
+:::warning[Deprecated]
+Filter functions are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Use [conditions](#conditions) instead; [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter) shows the equivalent of each common filter. EmailEngine logs `Deprecated webhook route scripts in use` at warn level when it loads or saves a route that runs scripts, at most once an hour per route and worker.
+:::
 
 The filter function determines whether a webhook should be sent to this route's target URL. It receives the complete webhook `payload` as a global variable.
 
@@ -164,38 +279,15 @@ The filter function determines whether a webhook should be sent to this route's 
 - A function that throws is treated as "do not send". The error and the payload are written to the route's **Error log** tab
 - Mutating `payload` has no effect on what is delivered. The function receives a copy
 
-**Example Filter Functions:**
+A route that carries an event filter never runs scripts: the API refuses a request that sends both `filter` and `content`, and saving a route in the admin form's **Event filter** tab replaces its scripts.
 
-```javascript
-// Forward all webhooks (default behavior)
-return true;
+### Mapping Function (Deprecated) {#mapping-function}
 
-// Forward only for specific account
-if (payload.account === 'my-account-id') {
-    return true;
-}
+:::warning[Deprecated]
+Map functions are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Use [`fields` or a template](#choosing-what-to-send) instead; see [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
+:::
 
-// Forward only new messages
-if (payload.event === 'messageNew') {
-    return true;
-}
-
-// Forward messages from specific sender
-if (payload.event === 'messageNew' &&
-    payload.data?.from?.address?.endsWith('@important-domain.com')) {
-    return true;
-}
-
-// Forward messages with specific subject pattern
-if (payload.event === 'messageNew' &&
-    /urgent|critical/i.test(payload.data?.subject || '')) {
-    return true;
-}
-```
-
-### Mapping Function
-
-The mapping function transforms the webhook payload before delivery. This is useful when integrating with third-party services that expect a specific payload format.
+The mapping function transforms the webhook payload before delivery.
 
 **Requirements:**
 
@@ -206,52 +298,11 @@ The mapping function transforms the webhook payload before delivery. This is use
 - A mapped body carries no event ID unless the function puts one there, so the `X-EE-Wh-Event-Id` header is absent for such a delivery and deduplication has to use something the mapped body carries
 - A map function with a syntax error takes the whole route down, filter included, until it is fixed
 
-**Example Mapping Functions:**
-
-```javascript
-// Add a timestamp to a copy of the standard payload
-return Object.assign({}, payload, { timestamp: Date.now() });
-
-// Transform to Slack format
-return {
-    text: `New email received`,
-    blocks: [
-        {
-            type: 'section',
-            text: {
-                type: 'mrkdwn',
-                text: `*From:* ${payload.data?.from?.address}\n*Subject:* ${payload.data?.subject}`
-            }
-        }
-    ]
-};
-
-// Transform to Discord webhook format
-return {
-    content: `New email from ${payload.data?.from?.name || payload.data?.from?.address}`,
-    embeds: [
-        {
-            title: payload.data?.subject,
-            description: payload.data?.text?.plain?.substring(0, 200) || '',
-            color: 5814783
-        }
-    ]
-};
-
-// Simplify payload for processing
-return {
-    event: payload.event,
-    account: payload.account,
-    messageId: payload.data?.id,
-    from: payload.data?.from?.address,
-    subject: payload.data?.subject,
-    receivedAt: payload.date
-};
-```
+The runtime, its globals and its limits are described in [Pre-processing functions](/docs/webhooks/pre-processing).
 
 ## Disabling the Default Webhook
 
-When using webhook routing, you may want to disable the default global webhook to avoid receiving duplicate events. The default webhook is configured in the main webhook settings and receives all events (based on the event filter).
+When using webhook routing, you may want to disable the default global webhook to avoid receiving duplicate events. The default webhook is configured in the main webhook settings and receives the events the `webhookEvents` setting allows.
 
 ### Understanding Webhook Hierarchy
 
@@ -259,7 +310,7 @@ EmailEngine processes webhooks in two parallel tracks:
 
 **Track 1: Webhook Routes (Independent)**
 
-Custom webhook routes are always evaluated first and independently. If a route's filter function returns `true`, the webhook is sent to that route's target URL. Multiple routes can match the same event, each receiving their own copy.
+Custom webhook routes are always evaluated first and independently. If a route's filter selects the event, the webhook is sent to that route's target URL. Multiple routes can match the same event, each receiving their own copy.
 
 **Track 2: Default Webhook Delivery (Fallback Chain)**
 
@@ -273,7 +324,7 @@ If neither is set, nothing is sent on this track and the queue job still reports
 :::info[Account-Specific Webhooks]
 Each account can have its own dedicated webhook URL configured in the account settings. When set, this URL **replaces** the global webhook URL for that account - webhooks are sent to the account URL, not the global URL. This is useful for multi-tenant setups where each customer's account needs to send webhooks to their own endpoint.
 
-Webhook routes are **not affected** by account-specific webhook URLs. Routes are evaluated independently and will still receive webhooks based on their filter functions, regardless of whether an account has a dedicated URL set.
+Webhook routes are **not affected** by account-specific webhook URLs. Routes are evaluated independently and still receive webhooks based on their own filters, regardless of whether an account has a dedicated URL set.
 :::
 
 To use only routed webhooks (disable both account and global default webhooks):
@@ -475,30 +526,33 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
    - **Target URL**: The webhook endpoint URL that will receive matching events. A route without a target URL sends nothing
    - **Enable this webhook route**: Check to activate the route
 
-![New Webhook Route Form](/img/screenshots/webhooks/webhook-route-new-form.png)
-
 4. Under **Which events to send**, choose how the route picks events. Since v2.92.0 the form offers two tabs:
 
-   - **Event filter** (the default): tick the events to send, or **All events**, and optionally list accounts, folders and payload fields, one per line. These are the fields of the [event filter](#event-filter)
-   - **Advanced: scripts**: the filter and map functions below. Scripts run inside EmailEngine with full server privileges, and access tokens other than unrestricted API tokens cannot create or change a route that uses them
+   - **Event filter** (the default): the [event filter](#event-filter), described in the steps below
+   - **Scripts (deprecated)**: the [filter](#filter-function) and [map](#mapping-function) functions. The tab carries a notice that scripts stop running after July 1, 2027. Scripts run inside EmailEngine with full server privileges, and access tokens other than unrestricted API tokens cannot create or change a route that uses them
 
-   With scripts, write a filter function in JavaScript that returns `true` to send the webhook or `false` to skip it.
+5. Pick the events. Tick the event types to send, or **All events**, which also takes event types added in later versions. Optionally list **Accounts** (not shown for a route bound to an account) and **Folders**, one per line. Leave a list empty to not filter on it
 
-   ```javascript
-   // Example: Only forward new messages in INBOX
-   const isInbox = payload.path === 'INBOX' || payload.data?.labels?.includes('\\Inbox');
-   if (payload.event === 'messageNew' && isInbox) {
-       return true;
-   }
-   ```
+6. Under **Conditions**, click **Add condition** for each test on the payload (since v2.92.0):
 
-![Filter Function Editor](/img/screenshots/webhooks/webhook-route-filter-function.png)
+   - **Field**: the payload field, such as `data.subject` or `data.from.address`. The input suggests common fields
+   - **Test**: is, is not, contains, does not contain, starts with, ends with, is set, is not set
+   - **Values**: one per line; the condition holds when any of them matches. Hidden for **is set** and **is not set**
+   - **Letter case**: **Ignore** (the default) or **Must match**
 
-5. With scripts, configure the **Map Function** (optional):
+   Every condition has to hold. **Remove condition** deletes a row. See [Conditions](#conditions) for how lists, empty values and headers are compared
 
-   The mapping function replaces the request body with whatever it returns. Leave it empty to send the standard payload unchanged.
+7. Under **What to send**, choose the body:
 
-6. Click **Create webhook route** to save the route
+   - **The whole event payload**: the default
+   - **Only selected fields**: list the **Payload fields**, one per line, such as `account` or `data.subject`
+   - **A custom JSON body**: write the [JSON template](#json-template) in **JSON body**. The **Slack**, **Discord**, **Microsoft Teams** and **flat JSON** links below the field fill it with a starting point
+
+8. Expand **Test the filter with a sample event** to try the filter before saving. Pick an **Example event**, edit its **Event payload** if needed (for example, change the sender or the subject to exercise a condition), and click **Run test**. EmailEngine runs the filter on the server exactly as a delivery would, without sending anything, and answers either `Sent. The receiver gets this body:` followed by the body, or `Not sent:` followed by the reason, such as `condition 1 does not hold: data.subject contains "urgent"`
+
+9. Click **Create webhook route** to save the route
+
+![New Webhook Route Form](/img/screenshots/webhooks/webhook-route-new-form.png)
 
 ### Viewing Route Details
 
@@ -508,8 +562,10 @@ After creating a route, you can view its details including:
 - Current status (Enabled/Disabled)
 - The account the route is bound to, if any
 - **Created by** and **Last changed by**: the admin interface, or the access token that wrote the route through the API (since v2.92.0). A route keeps working after that token is revoked
-- The event filter, or the filter and mapping function code
-- Error log: the 20 most recent filter and map failures, each with the payload it ran against
+- The event filter, with its conditions and what the route sends, or the filter and mapping function code
+- Error log: the 20 most recent filter and map failures of a route that runs scripts, each with the payload it ran against
+
+A route that still runs scripts carries a **Uses scripts** badge in the route list, and the list, the route page and the form show a notice with the removal date and a **How to convert a route** link to [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
 
 ![Webhook Route Detail](/img/screenshots/webhooks/webhook-route-detail.png)
 
@@ -569,7 +625,7 @@ curl -X POST "https://emailengine.example.com/v1/webhookRoutes" \
   }'
 ```
 
-A request carries either `filter` (the [event filter](#event-filter)) or `content` (`fn` and `map` scripts), never both. The [Webhooks API](/docs/api-reference/webhooks-api#4-create-webhook-route) page has the fields and responses of each endpoint.
+A request carries either `filter` (the [event filter](#event-filter)) or `content` (`fn` and `map` scripts, [deprecated](#filter-function)), never both. The API document marks the `content` fields deprecated. The [Webhooks API](/docs/api-reference/webhooks-api#4-create-webhook-route) page has the fields and responses of each endpoint.
 
 Writing a route needs the `webhook-routes` permission group: `write` to create, change and test, `destructive` to delete. It is a group of its own, separate from `webhook`, which only reads routes, and it has to be named by a token's `permissions` record; no token minted before v2.92.0 gained it. An unrestricted API token reaches it as it reaches everything. Over MCP only the Administer management level carries it.
 
@@ -669,178 +725,409 @@ The agent documentation that every MCP credential can read carries the same reci
 
 ## Practical Examples
 
+Each example shows the request body for [`POST /v1/webhookRoutes`](/docs/api/post-v-1-webhookroutes). In the admin interface the same route is built on the **Event filter** tab of the route form, as described in [Creating a New Route](#creating-a-new-route), and **Test the filter with a sample event** shows what each example delivers before the route is saved.
+
 ### Example 1: Route to Slack
 
 Send new email notifications to a Slack channel with a formatted message.
 
-**Filter Function:**
-
-```javascript
-// Only forward new messages in INBOX
-const isInbox = payload.path === 'INBOX' || payload.data?.labels?.includes('\\Inbox');
-if (payload.event === 'messageNew' && isInbox) {
-    return true;
+```json
+{
+  "name": "New Inbox mail to Slack",
+  "targetUrl": "https://hooks.slack.com/services/<your-webhook-path>",
+  "filter": {
+    "events": ["messageNew"],
+    "paths": ["INBOX", "\\Inbox"],
+    "template": {
+      "text": "New email in {{account}}",
+      "blocks": [
+        {
+          "type": "header",
+          "text": { "type": "plain_text", "text": "New Email Received" }
+        },
+        {
+          "type": "section",
+          "fields": [
+            { "type": "mrkdwn", "text": "*From:*\n{{data.from}}" },
+            { "type": "mrkdwn", "text": "*Subject:*\n{{data.subject|\"(no subject)\"}}" }
+          ]
+        },
+        {
+          "type": "context",
+          "elements": [
+            { "type": "mrkdwn", "text": "Account: {{account}} | Received: {{date}}" }
+          ]
+        }
+      ]
+    }
+  }
 }
 ```
 
-**Map Function:**
-
-```javascript
-// Format for Slack incoming webhook
-return {
-    text: `New email in ${payload.account}`,
-    blocks: [
-        {
-            type: 'header',
-            text: {
-                type: 'plain_text',
-                text: 'New Email Received'
-            }
-        },
-        {
-            type: 'section',
-            fields: [
-                {
-                    type: 'mrkdwn',
-                    text: `*From:*\n${payload.data?.from?.name || ''} <${payload.data?.from?.address}>`
-                },
-                {
-                    type: 'mrkdwn',
-                    text: `*Subject:*\n${payload.data?.subject || '(no subject)'}`
-                }
-            ]
-        },
-        {
-            type: 'context',
-            elements: [
-                {
-                    type: 'mrkdwn',
-                    text: `Account: ${payload.account} | Received: ${new Date(payload.date).toLocaleString()}`
-                }
-            ]
-        }
-    ]
-};
-```
+In the admin form: tick **messageNew**, enter `INBOX` and `\Inbox` under **Folders**, choose **A custom JSON body**, click the **Slack** example and adjust it. `{{data.from}}` renders as `Name <address>`, or the address alone when the sender has no name. `{{date}}` is the ISO 8601 time of the event; a template cannot reformat it.
 
 ### Example 2: Route by Account for Multi-Tenant
 
-Route webhooks for different customer accounts to their dedicated endpoints.
+Route webhooks for different customer accounts to their dedicated endpoints. When the account IDs are known, list them:
 
-**Route 1 - Customer A:**
-
-```javascript
-// Filter: Only Customer A's accounts
-if (payload.account.startsWith('customer-a-')) {
-    return true;
+```json
+{
+  "name": "Customer A",
+  "targetUrl": "https://customer-a.example.com/webhooks",
+  "filter": {
+    "events": ["*"],
+    "accounts": ["customer-a-1", "customer-a-2"]
+  }
 }
 ```
 
-**Route 2 - Customer B:**
+When a tenant's account IDs share a prefix instead, test the prefix with a condition, one route per tenant:
 
-```javascript
-// Filter: Only Customer B's accounts
-if (payload.account.startsWith('customer-b-')) {
-    return true;
+```json
+{
+  "name": "Customer A",
+  "targetUrl": "https://customer-a.example.com/webhooks",
+  "filter": {
+    "events": ["*"],
+    "conditions": [
+      { "field": "account", "op": "startsWith", "values": ["customer-a-"], "caseSensitive": true }
+    ]
+  }
 }
 ```
+
+The second route is the same with `customer-b-`. For one account per route, [binding the route to the account](#account-bound-routes) with `account` does the same, and lets a token bound to that account manage the route.
 
 ### Example 3: Bounce Notification Handler
 
-Route bounce notifications to a dedicated analytics service.
+Route bounce and complaint notifications to a dedicated analytics service in a flat format.
 
-**Filter Function:**
-
-```javascript
-// Forward bounce and complaint notifications
-if (payload.event === 'messageBounce' || payload.event === 'messageComplaint') {
-    return true;
+```json
+{
+  "name": "Bounces to analytics",
+  "targetUrl": "https://analytics.example.com/bounces",
+  "filter": {
+    "events": ["messageBounce", "messageComplaint"],
+    "template": {
+      "eventId": "{{eventId}}",
+      "type": "{{event}}",
+      "account": "{{account}}",
+      "originalMessageId": "{{data.messageId|data.headers.messageId}}",
+      "recipient": "{{data.recipient|data.arf.originalRcptTo}}",
+      "action": "{{data.action}}",
+      "status": "{{data.response.status}}",
+      "errorMessage": "{{data.response.message}}",
+      "timestamp": "{{date}}"
+    }
+  }
 }
 ```
 
-**Map Function:**
-
-```javascript
-// Simplify payload for bounce analytics. messageBounce and messageComplaint
-// carry different fields, so read each from where it actually lives.
-return {
-    type: payload.event,
-    account: payload.account,
-    originalMessageId: payload.data?.messageId || payload.data?.headers?.messageId,
-    recipient: payload.data?.recipient || payload.data?.arf?.originalRcptTo?.[0],
-    action: payload.data?.action,
-    status: payload.data?.response?.status,
-    category: payload.data?.response?.category,
-    errorMessage: payload.data?.response?.message,
-    timestamp: payload.date
-};
-```
+`messageBounce` and `messageComplaint` carry different fields, so the fallbacks read each value from where it lives in either event. A field the event does not have, such as `action` on a complaint, is `null`. For a complaint, `recipient` is the list of original recipients from the feedback report. The top-level `eventId` becomes the `X-EE-Wh-Event-Id` header and is removed from the body, so the receiver can deduplicate retries.
 
 ### Example 4: High-Priority Message Alert
 
-Send immediate alerts for emails matching urgent criteria.
+Send an alert for new messages that look urgent, come from an executive, or are marked high priority. Conditions are combined with AND, so each of these criteria is a route of its own, all with the same target and template:
 
-**Filter Function:**
-
-```javascript
-// Check for high-priority messages
-if (payload.event !== 'messageNew') {
-    return false;
-}
-
-const subject = (payload.data?.subject || '').toLowerCase();
-const from = payload.data?.from?.address || '';
-
-// Check priority indicators
-const isUrgent = /urgent|critical|emergency|asap/i.test(subject);
-const isVIP = ['ceo@company.com', 'cfo@company.com'].includes(from);
-const hasHighPriority = payload.data?.headers?.['x-priority'] === '1';
-
-if (isUrgent || isVIP || hasHighPriority) {
-    return true;
+```json
+{
+  "name": "Alert: urgent subject",
+  "targetUrl": "https://alerts.example.com/email",
+  "filter": {
+    "events": ["messageNew"],
+    "conditions": [
+      { "field": "data.subject", "op": "contains", "values": ["urgent", "critical", "emergency", "asap"] }
+    ],
+    "template": {
+      "alertType": "high-priority-email",
+      "account": "{{account}}",
+      "from": "{{data.from.address}}",
+      "subject": "{{data.subject}}",
+      "messageId": "{{data.id}}",
+      "receivedAt": "{{date}}"
+    }
+  }
 }
 ```
 
-**Map Function:**
+The other two routes replace `conditions` with:
+
+```json
+[{ "field": "data.from.address", "op": "equals", "values": ["ceo@company.com", "cfo@company.com"] }]
+```
+
+```json
+[{ "field": "data.headers.x-priority", "op": "startsWith", "values": ["1"] }]
+```
+
+The `X-Priority` condition needs `X-Priority` in the `notifyHeaders` setting, otherwise the header is not in the payload. A message that meets more than one criterion is delivered once per matching route, so the receiver should deduplicate on `messageId`. A template cannot shorten text; to send a preview, add `"text": "{{data.text.plain}}"`, which carries the whole plain text when `notifyText` is on, and shorten it in the receiver.
+
+### Example 5: Filter by Sender Domain
+
+Only forward new messages from specific sender domains.
+
+```json
+{
+  "name": "Mail from partners",
+  "targetUrl": "https://hooks.example.com/partners",
+  "filter": {
+    "events": ["messageNew"],
+    "conditions": [
+      { "field": "data.from.address", "op": "endsWith", "values": ["@partner.com", "@supplier.com", "@client.com"] }
+    ]
+  }
+}
+```
+
+Starting each value with `@` matches the domain exactly, so `@partner.com` does not match `someone@mail.partner.com` or `someone@otherpartner.com`. Letter case is ignored, as it is in domain names.
+
+## Moving from Scripts to the Event Filter {#moving-from-scripts-to-the-event-filter}
+
+Filter and map scripts are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). A route that still uses scripts then sends nothing, so rebuild each one with the event filter before that date. The event filter is plain data, so it cannot reach the server the way a script can, and restricted tokens and MCP agents can create and edit such routes.
+
+To find the routes to convert, open **Webhook Routes**: the list counts the routes that run scripts and marks each with a **Uses scripts** badge. EmailEngine also logs `Deprecated webhook route scripts in use` at warn level, with the route ID in `webhook`, when a worker loads such a route or it is saved, at most once an hour per route and worker.
+
+### Converting a Route in the Admin Interface
+
+1. Open the route and click **Edit this route** in the notice, or **Edit route**
+2. Switch from the **Scripts (deprecated)** tab to **Event filter**
+3. Rebuild the filter function as events, folders and conditions, and the map function as selected fields or a custom JSON body, using the equivalents below
+4. Expand **Test the filter with a sample event** and run the example events, edited to cover the cases the script handled, until each one is sent or skipped as before
+5. Click **Save changes**. Saving on the **Event filter** tab replaces the route's scripts
+
+### Converting a Route Over the API
+
+Send the new `filter` with [`PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/put-v-1-webhookroutes-webhookroute-webhookroute). The `filter` replaces the route's whole selection, scripts included. Only an unrestricted API token can change a route that runs scripts; every other token is refused with `ScriptedRouteLocked`.
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYAAAABAA" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "filter": {
+      "events": ["messageBounce", "messageComplaint"]
+    }
+  }'
+```
+
+### Quick Reference
+
+| Script | Event filter |
+|--------|--------------|
+| `return true;` | `"events": ["*"]` |
+| `payload.event === 'messageNew'` | `"events": ["messageNew"]` |
+| `payload.account === 'acme-corp'` | `"accounts": ["acme-corp"]` |
+| `payload.path === 'INBOX'` | `"paths": ["INBOX"]` |
+| `x === 'a' \|\| x === 'b'` | `"op": "equals", "values": ["a", "b"], "caseSensitive": true` |
+| `x !== 'a'` | `"op": "notEquals", "values": ["a"], "caseSensitive": true` |
+| `x.includes('a')` | `"op": "contains", "values": ["a"], "caseSensitive": true` |
+| `/a\|b/i.test(x)` | `"op": "contains", "values": ["a", "b"]` |
+| `x.startsWith('a')` | `"op": "startsWith", "values": ["a"], "caseSensitive": true` |
+| `x.endsWith('a')` | `"op": "endsWith", "values": ["a"], "caseSensitive": true` |
+| `x.toLowerCase().endsWith('a')` | `"op": "endsWith", "values": ["a"]` |
+| `if (payload.data?.subject)` | `"field": "data.subject", "op": "exists"` |
+| `if (!payload.data?.subject)` | `"field": "data.subject", "op": "notExists"` |
+| `payload.data.to.some(entry => entry.address.toLowerCase() === 'a')` | `"field": "data.to.address", "op": "equals", "values": ["a"]` |
+| `a && b` | Two conditions |
+| `a \|\| b` on different fields | Two routes |
+| `return { subject: payload.data.subject };` | `"fields": ["data.subject"]`, or a template `{ "subject": "{{data.subject}}" }` |
+| `payload.data.from.name \|\| payload.data.from.address` | `"{{data.from.name\|data.from.address}}"` |
+| `` `From ${payload.data.from.address}` `` | `"From {{data.from.address}}"` |
+
+### Filter Scripts and Their Equivalents
+
+Each pair below decides the same way for every example event EmailEngine ships and for a set of variations of them; EmailEngine's test suite runs both forms side by side to check it.
+
+**One account**
 
 ```javascript
-// Format for alerting service
+if (payload.account === 'acme-corp') { return true; }
+```
+
+```json
+{ "events": ["*"], "accounts": ["acme-corp"] }
+```
+
+**One event type**
+
+```javascript
+if (payload.event === 'messageBounce') { return true; }
+```
+
+```json
+{ "events": ["messageBounce"] }
+```
+
+**Several event types**
+
+```javascript
+if (payload.event === 'messageBounce' || payload.event === 'messageComplaint') { return true; }
+```
+
+```json
+{ "events": ["messageBounce", "messageComplaint"] }
+```
+
+**New mail in the Inbox, Gmail labels included**
+
+```javascript
+const isInbox = payload.path === 'INBOX' || payload.data?.labels?.includes('\\Inbox');
+if (payload.event === 'messageNew' && isInbox) { return true; }
+```
+
+```json
+{ "events": ["messageNew"], "paths": ["INBOX", "\\Inbox"] }
+```
+
+**Sender domain**
+
+```javascript
+if (payload.event === 'messageNew' && payload.data?.from?.address?.endsWith('@important-domain.com')) { return true; }
+```
+
+```json
+{
+  "events": ["messageNew"],
+  "conditions": [
+    { "field": "data.from.address", "op": "endsWith", "values": ["@important-domain.com"], "caseSensitive": true }
+  ]
+}
+```
+
+The script's `endsWith` compares letter case, so the exact equivalent sets `caseSensitive: true`. Domains are not case sensitive, and leaving `caseSensitive` out also matches `Boss@Important-Domain.com`, which is usually what was meant.
+
+**Subject keywords, any case**
+
+```javascript
+if (payload.event === 'messageNew' && /urgent|critical/i.test(payload.data?.subject || '')) { return true; }
+```
+
+```json
+{
+  "events": ["messageNew"],
+  "conditions": [
+    { "field": "data.subject", "op": "contains", "values": ["urgent", "critical"] }
+  ]
+}
+```
+
+**Account prefix for a tenant**
+
+```javascript
+if (payload.account.startsWith('customer-a-')) { return true; }
+```
+
+```json
+{
+  "events": ["*"],
+  "conditions": [
+    { "field": "account", "op": "startsWith", "values": ["customer-a-"], "caseSensitive": true }
+  ]
+}
+```
+
+**Everything combined**
+
+```javascript
+const isInbox = payload.path === 'INBOX' || payload.data?.labels?.includes('\\Inbox');
+if (payload.event !== 'messageNew' || !isInbox) return false;
+if (!payload.account.startsWith('customer-a-')) return false;
+if (!(payload.data?.from?.address || '').toLowerCase().endsWith('@important-domain.com')) return false;
+return /urgent|critical/i.test(payload.data?.subject || '');
+```
+
+```json
+{
+  "events": ["messageNew"],
+  "paths": ["INBOX", "\\Inbox"],
+  "conditions": [
+    { "field": "account", "op": "startsWith", "values": ["customer-a-"], "caseSensitive": true },
+    { "field": "data.from.address", "op": "endsWith", "values": ["@important-domain.com"] },
+    { "field": "data.subject", "op": "contains", "values": ["urgent", "critical"] }
+  ]
+}
+```
+
+Here the script lowercases the address first, so the sender condition ignores case.
+
+### Map Scripts and Their Equivalents
+
+A map script becomes a [template](#json-template) on the same filter. The pairs below render the same body, with one deliberate difference: where the event has no value for a field, the script sends the text `undefined` inside a string (`New email from undefined`) or leaves the key out, while the template sends nothing inside text (`New email from `) and `null` for a whole-value placeholder.
+
+**Flat object for a custom API**
+
+```javascript
 return {
-    alertType: 'high-priority-email',
+    event: payload.event,
     account: payload.account,
+    messageId: payload.data?.id,
     from: payload.data?.from?.address,
     subject: payload.data?.subject,
-    preview: (payload.data?.text?.plain || '').substring(0, 200),
-    messageId: payload.data?.id,
     receivedAt: payload.date
 };
 ```
 
-### Example 5: Filter by Sender Domain
-
-Only forward webhooks from specific sender domains.
-
-**Filter Function:**
-
-```javascript
-// Forward only messages from trusted domains
-const trustedDomains = ['partner.com', 'supplier.com', 'client.com'];
-
-if (payload.event === 'messageNew') {
-    const senderAddress = payload.data?.from?.address || '';
-    const senderDomain = senderAddress.split('@')[1];
-
-    if (trustedDomains.includes(senderDomain)) {
-        return true;
-    }
+```json
+{
+  "event": "{{event}}",
+  "account": "{{account}}",
+  "messageId": "{{data.id}}",
+  "from": "{{data.from.address}}",
+  "subject": "{{data.subject}}",
+  "receivedAt": "{{date}}"
 }
 ```
 
-## Available Variables in Functions
+**Slack message**
+
+```javascript
+return {
+    text: `New email from ${payload.data?.from?.address}`,
+    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `*Subject:* ${payload.data?.subject}` } }]
+};
+```
+
+```json
+{
+  "text": "New email from {{data.from.address}}",
+  "blocks": [{ "type": "section", "text": { "type": "mrkdwn", "text": "*Subject:* {{data.subject}}" } }]
+}
+```
+
+**Discord message with the sender's name or address**
+
+```javascript
+return {
+    content: `New email from ${payload.data?.from?.name || payload.data?.from?.address}`,
+    embeds: [{ title: payload.data?.subject }]
+};
+```
+
+```json
+{
+  "content": "New email from {{data.from.name|data.from.address}}",
+  "embeds": [{ "title": "{{data.subject}}" }]
+}
+```
+
+### What Has No Equivalent
+
+The event filter covers selection by event, account, folder and field values, and building a body from payload fields. It does not cover:
+
+- **Regular expressions** beyond a list of substrings, prefixes or suffixes, such as extracting `INV-(\d+)` from a subject
+- **Alternatives across different fields** in one route; use one route per alternative, and deduplicate in the receiver, since an event that matches several routes is delivered by each
+- **Time and computed values**: business hours, date formatting, counts such as the number of attachments, shortened text, or values derived from several fields
+- **Calls to other services** (`fetch`) and the `env` values of the `scriptEnv` setting
+
+Move that logic into the service that receives the webhook: let the route select the events and send the fields the service needs. Custom headers of the route can carry what a script read from `env`, such as an API key.
+
+A script comparison against a header value, such as `payload.data?.headers?.['x-priority'] === '1'`, never matched, because each header in `data.headers` is a list of values. The condition form, `data.headers.x-priority` with `equals` or `startsWith`, tests each value of the list.
+
+## Payload Fields and Script Variables {#available-variables-in-functions}
 
 ### The `payload` Object
 
-The `payload` variable holds the same document the default webhook would receive, plus one extra field. Its shape depends on the event, but every event carries:
+Conditions, `fields` and templates address the event payload by path, and scripts receive it as the `payload` variable. It is the same document the default webhook would receive, plus one extra field. Its shape depends on the event, but every event carries:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -849,7 +1136,7 @@ The `payload` variable holds the same document the default webhook would receive
 | `date` | string | ISO 8601 timestamp of the event |
 | `serviceUrl` | string or null | The configured `serviceUrl` |
 | `eventId` | string | The value that becomes the `X-EE-Wh-Event-Id` header. Present here, but removed from the delivered body |
-| `_route` | object | `{ "id": "<route id>" }`, naming the route being evaluated. Internal, and removed from the body of an unmapped delivery. A map function that copies the whole payload copies this too |
+| `_route` | object | `{ "id": "<route id>" }`, naming the route being evaluated. Visible to scripts only; a field path cannot address it. Removed from the body of an unmapped delivery. A map function that copies the whole payload copies this too |
 | `path` | string | Folder, on the events that have one |
 | `data` | object | Event-specific data |
 
@@ -866,14 +1153,15 @@ For `messageNew` events, `payload.data` includes:
 | `date` | string | Message date |
 | `labels` | array | Gmail labels, on Gmail accounts |
 | `flags` | array | IMAP flags |
+| `headers` | object | The headers named in the `notifyHeaders` setting, keyed by lower-case name, each a list of values |
 | `text` | object | Message content, with `plain` and `html` when `notifyText` is on |
 | `attachments` | array | Attachment metadata |
 
-See [messageNew](/docs/webhooks/messagenew) for the full list, and the page for each event under [Webhooks](/docs/webhooks/overview) for the others.
+See [messageNew](/docs/webhooks/messagenew) for the full list, and the page for each event under [Webhooks](/docs/webhooks/overview) for the others. The example events of the admin form's filter test show the shape of each event type.
 
-### Additional Globals
+### Additional Globals for Scripts
 
-Filter and mapping functions have access to:
+Filter and mapping functions, which are [deprecated](#moving-from-scripts-to-the-event-filter), also have access to:
 
 | Variable | Description |
 |----------|-------------|
@@ -888,7 +1176,7 @@ Filters and maps run inside the notify worker, which processes one delivery at a
 :::
 
 :::warning[Scripts run with the server's privileges]
-The functions run in a Node.js `vm` context, which is not a security boundary: a script can reach the process, the host modules and the configured secrets. Only operators you would trust with the EmailEngine configuration itself should write them.
+The functions run in a Node.js `vm` context, which is not a security boundary: a script can reach the process, the host modules and the configured secrets. Only operators you would trust with the EmailEngine configuration itself should write them. The event filter runs no code, which is one reason scripts are being removed.
 :::
 
 ## Troubleshooting
@@ -900,15 +1188,17 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 - Navigate to the route detail page
 - Verify the status shows **Enabled**, and that a target URL is set
 
-**Check that the route has a filter function:**
+**Check the filter:**
 
-- A route with an empty filter function never fires, whatever else is configured. Add one that returns `true` to forward everything
+- Open the route form, expand **Test the filter with a sample event**, pick the event type, paste a payload from a real event if you have one, and click **Run test**. A skipped event comes with the reason, such as `the event is not about one of the listed folders` or `condition 2 does not hold: data.from.address ends with "@example.com"`
+- A condition on a header needs that header in the `notifyHeaders` setting; a condition on `data.text` needs `notifyText`
+- A route that lists **Folders** never matches account or sending events, which are not about a folder
 
-**Verify the filter function:**
+**For a route that still runs scripts:**
 
-- Use **Set test payload** in the route form to run the filter against a sample event
+- A route with an empty filter function never fires, whatever else is configured
+- Use **Set test payload** on the **Scripts (deprecated)** tab to run the filter against a sample event
 - Check the **Error log** tab for compilation or runtime errors. A filter that fails to compile leaves the route inert
-- Ensure the function returns a truthy value for matching payloads
 
 **Confirm webhooks are enabled globally:**
 
@@ -935,7 +1225,15 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 - Set **Job History Limit** to 100
 - Failed deliveries are kept without this; the setting adds the successful ones
 
-### Filter Function Errors
+### The Delivered Body Is Not What You Expected
+
+- Run the filter test: on a match it shows the exact body the receiver gets
+- A whole-value placeholder that renders `null`, or text with a gap, means the event has no value at that path. Check the path against the event's payload, and add a fallback such as `{{data.subject|"(no subject)"}}`
+- A quoted default inside a template string needs escaped quotes: `"{{data.subject|\"(no subject)\"}}"`
+- A route cannot have both `fields` and a template. The admin form offers one or the other, and an API request with both is refused with `Use fields or template, not both`
+- An invalid template, such as a placeholder that names something other than a field path or a quoted default, is refused when the route is saved, with a message naming the placeholder
+
+### Filter Function Errors (Scripts)
 
 **Check the error log:**
 
@@ -949,7 +1247,9 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 - Syntax errors: a function that fails to compile disables the route, and the failure is logged once at compile time rather than per event
 - Type errors: check that both sides of a comparison are the type you expect
 
-### Mapping Function Issues
+Most of these go away with the event filter, which is validated when it is saved. See [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
+
+### Mapping Function Issues (Scripts)
 
 **Verify the output:**
 
@@ -966,5 +1266,5 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 
 - [Webhooks Overview](/docs/webhooks/overview) - Delivery, retries, headers and signing for every webhook
 - [Webhook events reference](/docs/reference/webhook-events) - Which events exist and what each one reports
-- [Pre-processing functions](/docs/webhooks/pre-processing) - The same scripting environment applied to other parts of EmailEngine
+- [Pre-processing functions](/docs/webhooks/pre-processing) - The script runtime behind the deprecated filter and map functions
 - [Webhooks API](/docs/api-reference/webhooks-api) - Managing the webhook configuration and creating routes over the API

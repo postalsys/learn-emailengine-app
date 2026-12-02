@@ -71,9 +71,9 @@ The allowlist applies to the default webhook target above. [Webhook routes](/doc
 :::
 
 :::tip[Advanced: Webhook Routes]
-For more advanced scenarios, you can configure multiple webhook routes to send different events to different endpoints based on account, event type, or custom filtering logic. Webhook routes also support pre-processing functions to filter or transform payloads before delivery.
+For more advanced scenarios, you can configure multiple webhook routes to send different events to different endpoints. Each route selects its events with a code-free event filter, by event type, account, folder and conditions on the payload, and can deliver the whole payload, selected fields, or a JSON body of your own, such as a Slack message.
 
-Routes are created and edited in the admin interface under **Webhooks**; the API only lists them. See [Webhook Routes](/docs/webhooks/webhook-routing) for the filter and map functions a route can carry.
+Routes are created and edited in the admin interface under **Integrations** > **Webhook Routes**, and since v2.92.0 also through the API. See [Webhook Routes](/docs/webhooks/webhook-routing). The JavaScript filter and map functions routes could carry before are deprecated and stop running after July 1, 2027.
 :::
 
 ### 2. Create Webhook Handler
