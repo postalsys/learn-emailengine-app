@@ -153,6 +153,8 @@ const config: Config = {
   ],
 
   plugins: [
+    // Writes build/llms.txt and build/llms-full.txt from the docs sidebar and page sources
+    './scripts/llms-txt-plugin.js',
     [
       'docusaurus-plugin-openapi-docs',
       {
