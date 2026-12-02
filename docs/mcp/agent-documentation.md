@@ -7,7 +7,7 @@ description: The documentation the EmailEngine MCP endpoint serves to agents as 
 
 # Agent Documentation and Prompts
 
-Besides the tools, the MCP endpoint of every EmailEngine instance serves two things an agent can use to work out what to do: a set of documents written for agents, and a few ready-made workflows offered as MCP prompts. Both were added in EmailEngine v2.91.6.
+Besides the tools, the MCP endpoint of every EmailEngine instance serves two things an agent can use to work out what to do: a set of documents written for agents, and a few ready-made workflows offered as MCP prompts. Both were added in EmailEngine v2.92.0.
 
 :::info[Beta]
 MCP support is a labeled beta and off by default; see [Enable the endpoint](/docs/mcp#enable-the-endpoint). The documents and prompts described here may change between releases.
@@ -23,6 +23,7 @@ The documents are Markdown files that ship inside EmailEngine, so an instance wi
 | `emailengine://docs/search` | Searching messages | The search criteria object, which fields each backend honors, date handling, and common search recipes |
 | `emailengine://docs/sending` | Sending email | Sending, replying, forwarding, drafting and scheduling, and following a queued message to its outcome |
 | `emailengine://docs/webhooks` | Webhooks | Which events are posted, what a delivery looks like, verifying its signature, retries and routing |
+| `emailengine://docs/webhook-routes` | Webhook routes | Creating, changing, testing and deleting custom webhook routes with the code-free filter, and what restricted credentials can not do (since v2.92.0) |
 | `emailengine://docs/backends` | IMAP, Gmail API and Microsoft Graph | What changes for an agent depending on the account's backend |
 | `emailengine://docs/errors` | Errors and what to do about them | The error responses, what each means, and the next step for an agent |
 
@@ -81,7 +82,8 @@ The document is chosen from a fixed table by the tool that failed, never from th
 |-------------|----------|
 | `search_messages`, `update_messages`, `move_messages`, `delete_messages` | `emailengine://docs/search` |
 | `send_message`, `send_draft`, `create_draft`, `get_outbox`, `get_queued_message`, `cancel_queued_message` | `emailengine://docs/sending` |
-| `list_webhook_routes`, `get_webhook_route`, `create_webhook_route`, `update_webhook_route`, `delete_webhook_route` | `emailengine://docs/webhooks` |
+| `list_webhook_routes`, `get_webhook_route` | `emailengine://docs/webhooks` |
+| `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route` | `emailengine://docs/webhook-routes` |
 | Every other tool | `emailengine://docs/errors` |
 
 Argument mistakes caught before dispatch, such as a missing required argument, carry no pointer. See [Errors](/docs/mcp/tools#errors).
@@ -90,7 +92,7 @@ Argument mistakes caught before dispatch, such as a missing required argument, c
 
 The [Documentation MCP Server](/docs/mcp/documentation-server) at `https://mcp.emailengine.app` is a separate, public server run by Postal Systems. It searches this documentation site, the REST API reference and the EmailEngine source code, and it is meant for an agent helping someone install, configure or troubleshoot an instance. The documents on this page are a short set written for an agent using the mail and management tools, and they come from the instance itself.
 
-Both servers have a tool named `search_docs`. When both are connected, the client lists each under its own server: the instance's tool searches only the six documents above, and the public server's tool searches the whole site.
+Both servers have a tool named `search_docs`. When both are connected, the client lists each under its own server: the instance's tool searches only the documents above, and the public server's tool searches the whole site.
 
 ## Prompts
 
@@ -107,7 +109,7 @@ All arguments are strings. `message` takes a message id or a description such as
 
 ### Which prompts a credential sees
 
-A prompt is listed only for a credential that is offered every tool in its "Needs the tools" column, so an agent is never handed a workflow it could not finish. A read-only mail credential, for example, gets `triage-inbox` but not `draft-reply`, which needs `create_draft`.
+A prompt is listed only for a credential that is offered every tool in its "Needs the tools" column, so an agent is never handed a workflow it could not finish. A read-only mail credential, for example, gets `triage-inbox` but not `draft-reply`, which needs `create_draft`. The Drafts only level gets both.
 
 A credential [bound to one account](/docs/mcp/access-control#account-binding) is not offered the `account` argument. The prompt text then refers to the account the credential is bound to.
 

@@ -36,10 +36,10 @@ Fill in four things:
 
 1. **What is this token for?** Becomes the token description on the Access Tokens page, prefixed with `MCP:` (a blank field becomes `MCP: MCP agent`). Name the agent and the machine, for example "Claude Code on my laptop" - a token is easier to revoke when you can tell which one it is.
 2. **Instance management.** Starts at **Observe**, which reads accounts, settings, queues, OAuth2 applications, gateways, tokens and logs and changes nothing. **Operate** and **Administer** widen it; **No management access** declines the section.
-3. **Email access.** Starts at **No mail access**. Pick **Read-only**, **Mail agent** or **Full access** when the agent should work with mailbox contents. See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants.
+3. **Email access.** Starts at **No mail access**. Pick **Read-only**, **Drafts only** (since v2.92.0), **Mail agent** or **Full access** when the agent should work with mailbox contents. See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants. When the chosen level can send, a **Sending safeguards** box offers **Reply-only** and **Limit how much it can send** (since v2.92.0, both off by default, the limit prefilled with 20 messages per hour); see [Send restrictions](/docs/mcp/access-control#send-restrictions).
 4. **Limit to one account.** Recommended for a mail agent. Search by name, address or account id and pick from the suggestions - the field is a picker, not a box to type an id into. A bound token reaches that account and nothing else, and the tools get simpler with it: every tool that takes no account, which is the instance-wide listings and most of the management tools, is not offered, and the remaining tools stop asking which account to act on.
 
-The line under the radios counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining both sections is refused, since the token could call nothing.
+The line under the radios counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining both sections is refused, since the token could call nothing. While the access token audit log is off, the generator says so: without it nothing records what the agent does with its token.
 
 Press **Generate connection command**:
 
@@ -120,7 +120,7 @@ emailengine tokens issue \
   --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
-Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The CLI takes no custom permissions record, so use the admin interface or the API for anything narrower than a level. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
+Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:drafts` since v2.92.0, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The CLI takes no custom permissions record and no send restrictions, so use the admin interface or the API for anything narrower than a level. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
 
 ### 4. Endpoint address
 
@@ -161,7 +161,11 @@ When the client connects, it opens EmailEngine's authorization prompt in your br
 ![MCP authorization prompt](/img/screenshots/mcp-oauth-consent.png)
 _The consent prompt names the client, the address the browser returns to, and what approving grants_
 
-On the prompt you choose the same things the token generator offers - the instance management level, the email access level and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
+If you were not signed in, the sign-in page says that it leads back to the authorization prompt (since v2.92.0).
+
+Since v2.92.0 the prompt leads with **Access goes to**: the client's registered return address, marked **Verified**, which is where your decision and, on approval, the token are sent. Approve only if you recognize it. The name the client gave itself is shown below it, marked **Unverified**: any client can register under any name.
+
+On the prompt you choose the same things the token generator offers - the instance management level, the email access level, the sending safeguards when the email level can send, and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
 
 Management starts at **Observe** and mail at **No mail access**. A client that asked for a scope in its authorization request moves the starting position: one asking for `mcp` starts with mail at Read-only and management declined, one asking for `mcp-manage` the other way round. That is a hint, never a grant; what the client gets is what you leave selected. Narrow defaults are right here: this flow issues credentials to the least controllable clients, running on machines you do not administer. The token is named `MCP: <client name>` on the Access Tokens page, with the account in parentheses when you limited it to one.
 
@@ -206,6 +210,7 @@ The tools in that response are the tools the agent has. If one is missing, the c
 | `401 Unauthorized` | Missing, mistyped or revoked token | Check the `Authorization` header. Session tokens from the admin UI are refused here on purpose |
 | `403` with `"Unauthorized scope"` | The token has no scope that opens this endpoint | Use a token with the `mcp` or `mcp-manage` scope, or an `api`/`*` token |
 | A tool call comes back with `"Unauthorized permission"` | The token's permission record does not allow that operation | Raise the level of that section, or mint a new token. `requiredPermission` in the error names the missing grant |
+| A send comes back with `"code": "ReplyOnly"` or `"code": "SendRateLimited"` | The token carries [send restrictions](/docs/mcp/access-control#send-restrictions): reply-only, or a send limit that is used up | Expected. A reply-only token can only answer stored messages; a limited one sends again after `ttl` seconds. Mint a new token if the restriction is wrong |
 | The agent only sees a few tools, or none from one tool set | Per-credential filtering: a token holding one MCP scope is only offered that scope's tools, and an account-bound or narrowed token only what it can call | Expected. Widen the token if the agent genuinely needs more |
 | `403` with `"Origin not allowed"` | A browser-based client sent an `Origin` header that is neither this instance nor a configured CORS origin | Add the origin to `EENGINE_CORS_ORIGIN`, or set the Service URL to the address clients use |
 | `405` on `GET /mcp` | Expected. The endpoint is POST-only and stateless | Nothing to fix - conforming clients fall back to POST |

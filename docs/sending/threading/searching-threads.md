@@ -6,7 +6,7 @@ description: How to find and retrieve all messages in an email thread
 
 # Searching Thread Messages
 
-Once you have a thread ID, you can fetch every message that carries it. Since v2.91.6 one request to the conversation endpoint does it on every backend that assigns thread IDs; the search-based approaches below remain for older versions and for cases the endpoint does not cover.
+Once you have a thread ID, you can fetch every message that carries it. Since v2.92.0 one request to the conversation endpoint does it on every backend that assigns thread IDs; the search-based approaches below remain for older versions and for cases the endpoint does not cover.
 
 ## Get a Whole Conversation
 
@@ -70,7 +70,7 @@ Gmail and the Microsoft Graph API expose a virtual `\All` folder that covers eve
 - Yahoo, AOL, Verizon - Not supported
 - Other IMAP servers - Only when the server has a folder with the `\All` special use
 
-Since v2.91.6, searching `\All` on an IMAP account without such a folder answers 404 with the code `AllMailNotAvailable`. Earlier versions answered `FolderNotFound`.
+Since v2.92.0, searching `\All` on an IMAP account without such a folder answers 404 with the code `AllMailNotAvailable`. Earlier versions answered `FolderNotFound`.
 
 ### Search All Folders at Once
 

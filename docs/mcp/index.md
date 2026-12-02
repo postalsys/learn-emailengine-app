@@ -40,14 +40,14 @@ The **management tools** operate the instance, and a token needs the `mcp-manage
 | Settings and queues | `get_settings`, `update_settings`, `get_queue`, `set_queue_state`, `cancel_queued_message`, `retry_queued_message`, `send_queued_message_now` |
 | OAuth2 applications | `list_oauth2_apps`, `get_oauth2_app`, `create_oauth2_app`, `update_oauth2_app`, `delete_oauth2_app`, `verify_oauth2_app`, `get_pubsub_status` |
 | SMTP gateways | `list_gateways`, `get_gateway`, `create_gateway`, `update_gateway`, `delete_gateway`, `verify_gateway` |
-| Templates, suppression lists, webhooks | `create_template`, `update_template`, `delete_template`, `delete_account_templates`, `list_blocklists`, `get_blocklist`, `add_to_blocklist`, `remove_from_blocklist`, `delete_blocklist`, `list_webhook_routes`, `get_webhook_route`, `list_failed_webhooks`, `retry_failed_webhook`, `remove_failed_webhook` |
+| Templates, suppression lists, webhooks | `create_template`, `update_template`, `delete_template`, `delete_account_templates`, `list_blocklists`, `get_blocklist`, `add_to_blocklist`, `remove_from_blocklist`, `delete_blocklist`, `list_webhook_routes`, `get_webhook_route`, `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`, `list_failed_webhooks`, `retry_failed_webhook`, `remove_failed_webhook` |
 | Access tokens, license, diagnostics | `list_tokens`, `get_token`, `get_token_log`, `revoke_token`, `get_license`, `set_license`, `get_instance_stats`, `check_delivery_test` |
 
 Nothing in either set mints a token or reads a stored credential; see [What an MCP credential can never do](/docs/mcp/access-control#what-an-mcp-credential-can-never-do).
 
 Each connected account is also published as an MCP resource (`emailengine://account/{account}`), so clients that browse resources can see what the credential reaches without calling a tool.
 
-Every credential, whatever its scopes, is also offered documentation written for agents, as `emailengine://docs/` resources and through the `search_docs` tool, and the endpoint offers ready-made workflows as MCP prompts (`triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`) to the credentials that hold the tools each one needs. Both arrived in v2.91.6; see [Agent Documentation and Prompts](/docs/mcp/agent-documentation).
+Every credential, whatever its scopes, is also offered documentation written for agents, as `emailengine://docs/` resources and through the `search_docs` tool, and the endpoint offers ready-made workflows as MCP prompts (`triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`) to the credentials that hold the tools each one needs. Both arrived in v2.92.0; see [Agent Documentation and Prompts](/docs/mcp/agent-documentation).
 
 See the [Tools Reference](/docs/mcp/tools) for arguments, results and the REST endpoint behind each tool.
 

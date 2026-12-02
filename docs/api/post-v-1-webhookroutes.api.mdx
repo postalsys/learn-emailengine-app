@@ -1,0 +1,70 @@
+---
+id: post-v-1-webhookroutes
+title: "Create webhook route"
+description: "Creates a custom webhook route: a target URL that receives the events its filter selects, beside the global webhook target. Filter and map scripts (`content`) run with full server privileges, so only an unrestricted API token may set them. Every other token, MCP tokens included, uses the code-free `filter`, may target only https hosts listed in the `webhookRouteTargetHosts` setting, and can not change a route that runs scripts. A route created with an account-bound token is bound to that account."
+sidebar_label: "Create webhook route"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Create webhook route"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/v1/webhookRoutes"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Creates a custom webhook route: a target URL that receives the events its filter selects, beside the global webhook target. Filter and map scripts (`content`) run with full server privileges, so only an unrestricted API token may set them. Every other token, MCP tokens included, uses the code-free `filter`, may target only https hosts listed in the `webhookRouteTargetHosts` setting, and can not change a route that runs scripts. A route created with an account-bound token is bound to that account.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./post-v-1-webhookroutes.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./post-v-1-webhookroutes.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./post-v-1-webhookroutes.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

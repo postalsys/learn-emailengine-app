@@ -14,9 +14,9 @@ keywords:
 
 The [search endpoint](/docs/api/post-v-1-account-account-search) finds messages in a connected account. The search runs on the mail server, so only matching messages are transferred: for IMAP accounts the criteria are translated into an IMAP SEARCH command, for Gmail API accounts into a Gmail query string, and for Microsoft Graph accounts into an OData `$filter` (or `$search`, see below).
 
-The request is a `POST` with the folder in the `path` query parameter and the criteria in a `search` object in the body. Both are required; an empty `search` object matches every message in the folder. The response has the same shape as the [message listing](/docs/receiving/message-operations#listing-messages), newest first, with the same `cursor` paging. Add `compact=true` to the query string (since v2.91.6) to receive each match in a [short form](/docs/api-reference/messages-api#compact-entries) with only the fields needed to pick a message.
+The request is a `POST` with the folder in the `path` query parameter and the criteria in a `search` object in the body. Both are required; an empty `search` object matches every message in the folder. The response has the same shape as the [message listing](/docs/receiving/message-operations#listing-messages), newest first, with the same `cursor` paging. Add `compact=true` to the query string (since v2.92.0) to receive each match in a [short form](/docs/api-reference/messages-api#compact-entries) with only the fields needed to pick a message.
 
-A search covers the folder named in `path`. The special path `\All` searches the whole account on Gmail API and Microsoft Graph accounts and on IMAP accounts whose server has an All Mail folder (Gmail and some others); on other IMAP accounts it answers 404 with the code `AllMailNotAvailable` (since v2.91.6), and each folder has to be searched separately.
+A search covers the folder named in `path`. The special path `\All` searches the whole account on Gmail API and Microsoft Graph accounts and on IMAP accounts whose server has an All Mail folder (Gmail and some others); on other IMAP accounts it answers 404 with the code `AllMailNotAvailable` (since v2.92.0), and each folder has to be searched separately.
 
 ## Basic Search
 
@@ -225,7 +225,7 @@ Size criteria are applied by IMAP accounts, Gmail IMAP included. Microsoft Graph
 { search: { threadId: '1743d29c-b67d-4747-9016-b8850a5a39bd' } }
 ```
 
-To read a whole conversation in one request, oldest first, use the [conversation endpoint](/docs/sending/threading/searching-threads#get-a-whole-conversation) instead (since v2.91.6).
+To read a whole conversation in one request, oldest first, use the [conversation endpoint](/docs/sending/threading/searching-threads#get-a-whole-conversation) instead (since v2.92.0).
 
 **emailIds** - Several messages by their `emailId` values. Only the [bulk endpoints](/docs/receiving/message-operations#bulk-actions) read it, and only on Gmail API and Microsoft Graph accounts, where it replaces every other criterion. The search endpoint and IMAP accounts ignore it
 ```javascript

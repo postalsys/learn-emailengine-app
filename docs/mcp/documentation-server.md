@@ -21,7 +21,7 @@ This is a different server from the [MCP endpoint every EmailEngine instance ser
 
 The documentation server never connects to your instance and cannot see your accounts, settings, tokens or licence. Connect both when you want an agent that can read the docs and act on your instance.
 
-Since v2.91.6 your instance's endpoint also serves documentation of its own: six short documents written for an agent that uses the mail and management tools, offered as `emailengine://docs/` resources and through a tool that is also named `search_docs` (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)). They ship inside EmailEngine and describe the version the instance runs, while the documentation server searches this whole site, the API reference and the source of the latest release. When both servers are connected, tell the two `search_docs` tools apart by the server they belong to: the instance's searches only its six documents, the documentation server's searches the whole site.
+Since v2.92.0 your instance's endpoint also serves documentation of its own: a few short documents written for an agent that uses the mail and management tools, offered as `emailengine://docs/` resources and through a tool that is also named `search_docs` (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)). They ship inside EmailEngine and describe the version the instance runs, while the documentation server searches this whole site, the API reference and the source of the latest release. When both servers are connected, tell the two `search_docs` tools apart by the server they belong to: the instance's searches only its own documents, the documentation server's searches the whole site.
 
 ## Connect a client
 

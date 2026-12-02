@@ -45,11 +45,11 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | **Resume account** | `PUT /v1/account/{account}/resume` | No body. Lifts the switch-off after repeated authentication failures and reconnects; `409` `NotSwitchedOff` when there is none (since 2.85.0) |
 | **Send email** | `POST /v1/account/{account}/submit` | `to`, `subject`, `text`/`html` |
 | **Send stored draft** | `POST /v1/account/{account}/message/{message}/submit` | optional delivery options |
-| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize`, `compact` (short entries, since 2.91.6) |
+| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize`, `compact` (short entries, since 2.92.0) |
 | **Get message** | `GET /v1/account/{account}/message/{message}` | `textType`, `embedAttachedImages`, `preProcessHtml`, `webSafeHtml` (shorthand for all three; an explicit `embedAttachedImages=false` still overrides it) |
 | **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering) |
-| **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.91.6) |
-| **Get conversation** | `GET /v1/account/{account}/thread/{thread}` | `threadId` in the path; optional `path`, `limit` (1-100), `compact`. Oldest first (since 2.91.6) |
+| **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.92.0) |
+| **Get conversation** | `GET /v1/account/{account}/thread/{thread}` | `threadId` in the path; optional `path`, `limit` (1-100), `compact`. Oldest first (since 2.92.0) |
 | **Update message** | `PUT /v1/account/{account}/message/{message}` | `flags`, `labels`, `seen` |
 | **Delete message** | `DELETE /v1/account/{account}/message/{message}` | - |
 | **Move message** | `PUT /v1/account/{account}/message/{message}/move` | `path` (destination) |
@@ -100,7 +100,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `PUT` | `/v1/account/{account}/message/{message}/move` | Move to another mailbox |
 | `POST` | `/v1/account/{account}/message` | Upload message to mailbox |
 | `POST` | `/v1/account/{account}/search` | Search messages |
-| `GET` | `/v1/account/{account}/thread/{thread}` | Messages of one conversation, oldest first (since 2.91.6) |
+| `GET` | `/v1/account/{account}/thread/{thread}` | Messages of one conversation, oldest first (since 2.92.0) |
 | `GET` | `/v1/account/{account}/text/{text}` | Get message text part |
 | `GET` | `/v1/account/{account}/attachment/{attachment}` | Download attachment |
 
@@ -174,6 +174,10 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 |--------|----------|-------------|
 | `GET` | `/v1/webhookRoutes` | List webhook routes |
 | `GET` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Get a webhook route |
+| `POST` | `/v1/webhookRoutes` | Create a webhook route: `name`, `targetUrl`, and either `filter` (code-free: `events`, `accounts`, `paths`, `fields`) or `content` scripts (since 2.92.0) |
+| `PUT` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Change a webhook route; only the fields sent change (since 2.92.0) |
+| `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/test` | Post a signed `test` event to the route's target (since 2.92.0) |
+| `DELETE` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Delete a webhook route (since 2.92.0) |
 | `POST` | `/v1/webhooks/test` | Send a signed `test` event to the global webhook target, or to a route's target with `webhookRoute`, and report whether it was accepted (since 2.86.0) |
 | `GET` | `/v1/webhooks/failed` | List webhook deliveries that failed for good, most recent first; `account` filters (since 2.86.0) |
 | `POST` | `/v1/webhooks/failed/{delivery}/retry` | Queue a failed delivery again with a fresh set of attempts, same target and payload (since 2.86.0) |
@@ -182,7 +186,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `POST` | `/v1/account/{account}/webhooks/failed/{delivery}/retry` | Retry, scoped to the account (since 2.86.0) |
 | `DELETE` | `/v1/account/{account}/webhooks/failed/{delivery}` | Remove, scoped to the account (since 2.86.0) |
 
-Webhook routes are read-only through the API - create and edit them in the EmailEngine dashboard. Webhook delivery itself is configured via `POST /v1/settings` (`webhooks`, `webhooksEnabled`, `webhookEvents`).
+Since 2.92.0 webhook routes can be written through the API (before that, only in the dashboard). Writing needs the `webhook-routes` permission group, which a token record has to name. Only an unrestricted API token (no `permissions`, no account binding, no MCP scope) may write `content` scripts; every other token writes the code-free `filter`, may target only https hosts listed in the privileged `webhookRouteTargetHosts` setting (empty by default), cannot target the instance itself, and is capped at 50 routes per account-bound token and 500 restricted routes per instance. An account-bound token's routes are bound to its account and deliver only its events. Routes report `createdBy`/`updatedBy` (token id or `admin`). Webhook delivery itself is configured via `POST /v1/settings` (`webhooks`, `webhooksEnabled`, `webhookEvents`).
 
 ### OAuth2 Applications
 
@@ -211,10 +215,12 @@ Webhook routes are read-only through the API - create and edit them in the Email
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/v1/tokens` | List tokens, each with `id`, the SHA-256 hash identifying it. Add `?account={account}` to narrow it to one account |
-| `POST` | `/v1/tokens` | Create token |
+| `POST` | `/v1/tokens` | Create token. `restrictions` takes `addresses`, `referrers`, `rateLimit` and, since 2.92.0, `replyOnly` and `sendRateLimit` (`maxMessages`, `timeWindow`) |
 | `GET` | `/v1/tokens/{token}` | Get one token's metadata |
 | `GET` | `/v1/tokens/{token}/log` | Read the token's audit log, when the audit log is enabled |
 | `DELETE` | `/v1/tokens/{token}` | Delete token (accepts the token value or its `id` hash) |
+
+Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft submit, delivery test), so to the MCP send tools too. `replyOnly`: a send must be `reference.message` with `action` `reply` or `reply-all` and no `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`; draft submit and delivery tests are refused (403 `ReplyOnly` with `field`); the token cannot log in to the SMTP server or be minted with the `smtp` scope. `sendRateLimit` counts messages (one per mail merge entry, none for `dryRun`), refuses over the limit with 429 `SendRateLimited` plus `ttl` and `Retry-After`, and 451 on the SMTP server. A restricted token can only mint tokens that keep its send restrictions.
 
 ### Blocklists
 
@@ -259,13 +265,13 @@ Not to be confused with the public documentation MCP server at `https://mcp.emai
 | Protocol revisions | `2026-07-28` (modern, per-request `_meta` plus mirrored headers), `2025-11-25` and `2025-06-18` (legacy `initialize` handshake) |
 | Authentication | `Authorization: Bearer <token>`. Prefer a token with the `mcp` scope (mail tools), the `mcp-manage` scope (instance management tools) or both; either opens this endpoint only and is refused by `/v1` |
 | Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `subscriptions/listen` |
-| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `backends`, `errors`, since 2.91.6) |
-| Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, each listed only for a credential offered every tool it needs (since 2.91.6) |
+| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `backends`, `errors`, since 2.92.0) |
+| Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, each listed only for a credential offered every tool it needs (since 2.92.0) |
 | OAuth | `mcpOAuthEnabled` plus a Service URL adds dynamic client registration and an authorization code + PKCE flow for web connectors |
 
-Every tool call is dispatched as the equivalent REST request with the caller's own credential, so scopes, permission narrowing, account binding, IP and referrer restrictions, rate limits and the audit log all apply unchanged. `tools/list` is filtered per credential, and a token bound to one account gets tools with no `account` argument (the binding is applied on dispatch).
+Every tool call is dispatched as the equivalent REST request with the caller's own credential, so scopes, permission narrowing, account binding, IP and referrer restrictions, rate limits, send restrictions and the audit log all apply unchanged. On the `2026-07-28` revision, a `tools/call` of a sending tool whose `_meta` declares form elicitation first answers `resultType: "input_required"` with an `elicitation/create` form (`confirm_send`) and a signed `requestState`; the client retries with `inputResponses` and the state, and only `accept` with `confirm: true` sends (since 2.92.0). `tools/list` is filtered per credential, and a token bound to one account gets tools with no `account` argument (the binding is applied on dispatch).
 
-Every credential is also offered `search_docs` (since 2.91.6), a builtin tool that wraps no route and searches the agent documents above; a failed tool result ends with a pointer to the matching document. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation). The instance's `search_docs` is not the one on the public documentation server.
+Every credential is also offered `search_docs` (since 2.92.0), a builtin tool that wraps no route and searches the agent documents above; a failed tool result ends with a pointer to the matching document. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation). The instance's `search_docs` is not the one on the public documentation server.
 
 Tool schemas are narrower than the endpoints they wrap: operator-level fields are hidden (`send_message` has no `gateway`, `envelope`, `headers`, `raw`, tracking or `mailMerge`), rendering options are pinned, and every paged listing caps `pageSize` at 100. `list_messages`, `search_messages` and `get_thread` always return the short `compact=true` entry form. `get_message` returns the body inline as sanitized web-safe HTML (32768-character budget, `text.hasMore` when longer, quoted history wrapped in `<details class="ee-collapsed-thread">`); `get_message_text` returns the same rendering with a 65536-character budget. A tool result is truncated above 128 KB.
 
@@ -286,7 +292,7 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `delete_mailbox` | destructive | `DELETE /v1/account/{account}/mailbox` |
 | `list_messages` | read-only | `GET /v1/account/{account}/messages` |
 | `search_messages` | read-only | `POST /v1/account/{account}/search` |
-| `get_thread` | read-only | `GET /v1/account/{account}/thread/{thread}` (since 2.91.6) |
+| `get_thread` | read-only | `GET /v1/account/{account}/thread/{thread}` (since 2.92.0) |
 | `get_message` | read-only | `GET /v1/account/{account}/message/{message}` (body inline) |
 | `get_message_text` | read-only | `GET /v1/account/{account}/text/{text}` |
 | `get_message_source` | read-only | `GET /v1/account/{account}/message/{message}/source` (since 2.86.0) |
@@ -357,6 +363,10 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `delete_blocklist` | destructive | `DELETE /v1/blocklists/{listId}` (since 2.86.0) |
 | `list_webhook_routes` | read-only | `GET /v1/webhookRoutes` |
 | `get_webhook_route` | read-only | `GET /v1/webhookRoutes/webhookRoute/{webhookRoute}` |
+| `create_webhook_route` | write, open-world | `POST /v1/webhookRoutes` (since 2.92.0, Administer only, no `content`) |
+| `update_webhook_route` | write, open-world | `PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since 2.92.0, Administer only, no `content`) |
+| `test_webhook_route` | write, open-world | `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test` (since 2.92.0, Administer only) |
+| `delete_webhook_route` | destructive | `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since 2.92.0, Administer only) |
 | `list_failed_webhooks` | read-only | `GET /v1/webhooks/failed` (since 2.86.0) |
 | `retry_failed_webhook` | write | `POST /v1/webhooks/failed/{delivery}/retry` (since 2.86.0) |
 | `remove_failed_webhook` | destructive | `DELETE /v1/webhooks/failed/{delivery}` (since 2.86.0) |
@@ -374,11 +384,14 @@ A token minted for an agent is narrowed per section, and both sections can be de
 |---------|-------|-------|--------|
 | Instance management | `mcp-manage` | Observe (default) | `read` on `account`, `settings`, `oauth2`, `license`, `token`, `gateway`, `webhook`, `blocklist`, `template`, `outbox`, `diagnostics`, `logs` and `webhook-deliveries` |
 | | | Operate | Observe, plus `read` on `provisioning` and `write` on `account`, `settings`, `oauth2`, `license`, `provisioning`, `blocklist`, `template`, `outbox` and `webhook-deliveries` |
-| | | Administer | Operate, plus `destructive` on `account`, `oauth2`, `token`, `gateway`, `blocklist`, `template`, `outbox` and `webhook-deliveries` |
+| | | Administer | Operate, plus `destructive` on `account`, `oauth2`, `token`, `gateway`, `blocklist`, `template`, `outbox` and `webhook-deliveries`, and `write` and `destructive` on `webhook-routes` (since 2.92.0) |
 | Email access | `mcp` | None (default) | No mail tools |
 | | | Read-only | `read` on `account`, `mailbox`, `message`, `outbox` and `template` |
+| | | Drafts only (since 2.92.0) | Read-only, plus `write` on `mailbox` and `message`: `create_draft`, no sending or deleting |
 | | | Mail agent | Read-only, plus `write` on `mailbox` and `message` and `send` on `submit` |
 | | | Full access | Mail agent, plus `destructive` on `mailbox` and `message` |
+
+A level that can send (Mail agent, Full access) is offered the send restrictions (reply-only, send limit, 20 per hour prefilled) on all three minting pages. The `webhook-routes` writes are admitted to an `mcp-manage` token only when its permissions record names them, never to one without a record.
 
 Bind an agent token to one account whenever possible - a bound credential loses every tool that takes no `account` argument (the instance-wide listings and the management tools), reaches nothing else, and its remaining tools drop the `account` argument.
 
@@ -768,10 +781,14 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 |------|-------------|
 | `MessageNotFound` | 404, message does not exist |
 | `FolderNotFound` | 404, mailbox path does not exist |
-| `AllMailNotAvailable` | 404, `\All` listed or searched on an IMAP account without an All Mail folder; read one folder at a time (since 2.91.6) |
+| `AllMailNotAvailable` | 404, `\All` listed or searched on an IMAP account without an All Mail folder; read one folder at a time (since 2.92.0) |
 | `NotFound` | 404, template, webhook route, OAuth2 app or gateway does not exist |
 | `SMTPUnavailable` | 404, the account has no SMTP or OAuth2 configuration to send with |
 | `AccountAlreadyExists` | 400, the OAuth2 user is already bound to another account under the same OAuth2 application (re-registering an account ID is an update, not an error) |
+| `ReplyOnly` | 403, a reply-only token sent something other than a plain reply; `field` names what to drop (since 2.92.0) |
+| `SendRateLimited` | 429, the token's send limit is used up; nothing was queued, retry after `ttl` (since 2.92.0) |
+| `ScriptsNotAllowed`, `ScriptedRouteLocked`, `TargetHostNotAllowed`, `SelfTarget`, `RouteLimitReached`, `AccountMismatch` | 403, a restricted token's webhook route write was refused (since 2.92.0) |
+| `FilterAccountMismatch` | 400, a bound webhook route's `filter.accounts` names another account (since 2.92.0) |
 | `MissingServerExtension` | 422, the IMAP server lacks an extension the request needs |
 | `NotFailed`, `NotDelayed`, `ContentGone` | 409, a queued email or webhook delivery is not in the state a retry or send-now needs, or a failed email's content is gone (resubmit it) |
 | `RevocationNotConfirmed` | 409 or 502, `DELETE /v1/account/{account}?revoke=required` and the grant was not revoked; the account is kept. 502 can be retried (since 2.87.0) |
@@ -782,7 +799,7 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `IMAPUnavailable` | 503, the account's IMAP connection is not up right now |
 | `Timeout` | 504, a worker thread did not answer in time |
 
-A missing account is a plain `404` with the message `Account record was not found for requested ID` and no `code`. Validation failures are a plain `400` with `message: "Invalid input"` and a `fields` array. `401` and `403` responses carry no `code`.
+A missing account is a plain `404` with the message `Account record was not found for requested ID` and no `code`. Validation failures are a plain `400` with `message: "Invalid input"` and a `fields` array. `401` and most `403` responses carry no `code`; the exceptions are listed above.
 
 ## Decision Trees
 
@@ -836,6 +853,7 @@ flowchart TD
 | `webhooks` | string | Webhook URL |
 | `webhooksEnabled` | boolean | Enable webhook delivery |
 | `webhookEvents` | array | Event types to trigger |
+| `webhookRouteTargetHosts` | array | Hosts (`host`, `host:port`, `*.example.com`) that webhook routes written by restricted tokens may target over https; privileged, empty by default (since 2.92.0) |
 | `inboxNewOnly` | boolean | Only trigger `messageNew` for Inbox folder |
 | `serviceUrl` | string | Public URL of EmailEngine instance |
 | `serviceSecret` | string | HMAC secret for webhook signature verification |

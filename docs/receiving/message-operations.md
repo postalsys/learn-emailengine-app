@@ -78,7 +78,7 @@ Messages are returned newest first. Which fields an entry carries, and on which 
 
 ### Compact Listing
 
-Since v2.91.6, `compact=true` returns each entry in a short form, for a client that only needs to show a folder or pick a message from it. The paging fields stay as they are:
+Since v2.92.0, `compact=true` returns each entry in a short form, for a client that only needs to show a folder or pick a message from it. The paging fields stay as they are:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX&compact=true" \

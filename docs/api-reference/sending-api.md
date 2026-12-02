@@ -261,6 +261,10 @@ Omit `subject` and EmailEngine derives it from the referenced message, prefixing
 
 See [Replies and Forwards](/docs/sending/replies-forwards) for the full behavior.
 
+#### Tokens with send restrictions
+
+Since v2.92.0 an access token can carry [send restrictions](/docs/api-reference/access-tokens#send-restrictions). A reply-only token may submit only a `reference` reply or reply-all without `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`, and is otherwise refused with `403` and the code `ReplyOnly`. A token with a send limit is refused with `429` and the code `SendRateLimited` once the messages it submitted in the window reach the limit; each mail merge entry counts as one message. In both cases nothing is queued.
+
 ### Webhooks
 
 The Submit API reports delivery through these events. Each has a reference page with the full payload:

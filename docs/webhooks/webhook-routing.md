@@ -1,11 +1,12 @@
 ---
 title: Webhook Routes
 sidebar_position: 2
-description: Route webhooks to different endpoints based on account, event type, or custom JavaScript filters
+description: Route webhooks to different endpoints with a code-free event filter or custom JavaScript filters, from the admin interface or the API
 keywords:
   - webhook routing
   - custom webhooks
   - filter functions
+  - event filter
   - payload mapping
   - webhook endpoints
 ---
@@ -15,7 +16,7 @@ import TabItem from '@theme/TabItem';
 
 # Webhook Routes
 
-Webhook routing allows you to define custom conditions that route specific webhook events to different target endpoints. Instead of sending all webhooks to a single global URL, you can create multiple routes with JavaScript filter functions that determine which events should be forwarded to which destinations.
+Webhook routing allows you to define custom conditions that route specific webhook events to different target endpoints. Instead of sending all webhooks to a single global URL, you can create multiple routes, each selecting its events either with an [event filter](#event-filter) (event types, accounts, folders and the payload fields to send, no code) or with JavaScript [filter](#filter-function) and [map](#mapping-function) functions. Routes are created in the admin interface or, since v2.92.0, [through the API](#creating-routes-through-the-api).
 
 ## Overview
 
@@ -25,6 +26,8 @@ EmailEngine's webhook routing system enables you to:
 
 - **Route by Account**: Send webhooks for specific accounts to dedicated endpoints
 - **Route by Event Type**: Forward only certain event types (e.g., `messageNew`) to specific handlers
+- **Route by Folder**: Forward only events about certain folders, such as the Inbox
+- **Trim Payloads**: Send only the payload fields a receiver needs
 - **Route by Content**: Use JavaScript filter functions to inspect the payload and decide whether to forward
 - **Transform Payloads**: Use mapping functions to transform the webhook payload before delivery
 - **Multiple Destinations**: Send the same event to multiple endpoints if multiple route filters match
@@ -91,12 +94,14 @@ return {
 
 When EmailEngine generates a webhook event:
 
-1. **Filter evaluation**: every enabled route with a target URL and a compiled filter function runs its filter against the payload
-2. **Matching routes**: each route whose filter returns a truthy value gets its own delivery
-3. **Payload transformation**: a route with a map function delivers what the map returns instead of the original payload
+1. **Filter evaluation**: every enabled route with a target URL and a filter (an event filter or a compiled filter function) checks the payload against it
+2. **Matching routes**: each route whose filter matches gets its own delivery
+3. **Payload transformation**: a route with a map function delivers what the map returns instead of the original payload, and a route whose event filter lists `fields` delivers only those fields
 4. **Default delivery**: independently of all of that, the event is also delivered to the account's own webhook URL if it has one, otherwise to the global webhook URL
 
-A route needs all three of an enabled flag, a target URL and a filter function. A route without a filter function never fires, even when it is enabled and has a URL, and the account page's routing card flags such a route rather than listing it as delivering.
+A route needs all three of an enabled flag, a target URL and a filter. A route with neither an event filter nor a filter function never fires, even when it is enabled and has a URL, and the account page's routing card flags such a route rather than listing it as delivering.
+
+A route bound to an account (`account` on the route, since v2.92.0) delivers only that account's events, whatever its filter says. The binding is checked when the event is queued and again before it is delivered.
 
 The `webhookEvents` allowlist governs the default delivery only. Routes decide for themselves in their filter, so a route can deliver an event the allowlist excludes, and `inboxNewOnly` likewise does not apply to routes.
 
@@ -124,6 +129,28 @@ flowchart TB
         H -->|No| J[Deliver to<br/>Global URL]
     end
 ```
+
+### Event Filter
+
+Since v2.92.0 a route can select its events with plain data instead of code. EmailEngine evaluates it itself, without running a script, which is why it is the only form a [restricted credential](#restricted-credentials) may write and the default in the admin form.
+
+```json
+{
+  "events": ["messageNew"],
+  "accounts": ["sales-inbox"],
+  "paths": ["\\Inbox"],
+  "fields": ["account", "data.id", "data.subject", "data.from"]
+}
+```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `events` | yes | Event names, such as `messageNew` or `messageBounce`, or `["*"]` for every event, including event types added in later versions. Up to 64 |
+| `accounts` | no | Only events of these account IDs. Up to 100 |
+| `paths` | no | Only events about these folders. A folder path (`INBOX` matches whatever case the server uses) or a special-use flag such as `\Inbox`, `\Sent` or `\Junk`, which also matches a Gmail message by its labels. An event that is not about a folder, such as an account or sending event, never matches a route that lists `paths`. Up to 50 |
+| `fields` | no | Deliver only these payload fields: top-level names such as `account` or `date`, or `data.` paths up to three levels deep, such as `data.subject` or `data.text.plain`. `event` is always included, and a field an event does not have is left out. Up to 50. Omit to deliver the whole payload |
+
+Every condition that is set has to match. There are no regular expressions and no expressions; for anything the event filter cannot express, use a filter function. A route bound to an account can name only that account in `accounts`.
 
 ### Filter Function
 
@@ -435,7 +462,7 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
 
 ### Creating a New Route
 
-1. Navigate to **Webhook Routes** in the sidebar (under Integrations)
+1. Navigate to **Webhook Routes** in the sidebar (under Integrations). Since v2.92.0 the list shows each route's target host and the account it is bound to
 
 ![Webhook Routes List](/img/screenshots/webhooks/webhook-routes-list-empty.png)
 
@@ -445,14 +472,17 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
 
    - **Name**: A descriptive name for the route (e.g., "Notify Slack on Inbox Messages")
    - **Description**: Optional description of what this route does
-   - **Target URL**: The webhook endpoint URL that will receive matching events
+   - **Target URL**: The webhook endpoint URL that will receive matching events. A route without a target URL sends nothing
    - **Enable this webhook route**: Check to activate the route
 
 ![New Webhook Route Form](/img/screenshots/webhooks/webhook-route-new-form.png)
 
-4. Configure the **Filter Function**:
+4. Under **Which events to send**, choose how the route picks events. Since v2.92.0 the form offers two tabs:
 
-   The filter function determines which webhooks are forwarded to this route. Write JavaScript code that returns `true` to send the webhook or `false` to skip it.
+   - **Event filter** (the default): tick the events to send, or **All events**, and optionally list accounts, folders and payload fields, one per line. These are the fields of the [event filter](#event-filter)
+   - **Advanced: scripts**: the filter and map functions below. Scripts run inside EmailEngine with full server privileges, and access tokens other than unrestricted API tokens cannot create or change a route that uses them
+
+   With scripts, write a filter function in JavaScript that returns `true` to send the webhook or `false` to skip it.
 
    ```javascript
    // Example: Only forward new messages in INBOX
@@ -464,7 +494,7 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
 
 ![Filter Function Editor](/img/screenshots/webhooks/webhook-route-filter-function.png)
 
-5. Configure the **Map Function** (optional):
+5. With scripts, configure the **Map Function** (optional):
 
    The mapping function replaces the request body with whatever it returns. Leave it empty to send the standard payload unchanged.
 
@@ -476,7 +506,9 @@ After creating a route, you can view its details including:
 
 - Trigger count (how many times the route has been activated)
 - Current status (Enabled/Disabled)
-- Filter and mapping function code
+- The account the route is bound to, if any
+- **Created by** and **Last changed by**: the admin interface, or the access token that wrote the route through the API (since v2.92.0). A route keeps working after that token is revoked
+- The event filter, or the filter and mapping function code
 - Error log: the 20 most recent filter and map failures, each with the payload it ran against
 
 ![Webhook Route Detail](/img/screenshots/webhooks/webhook-route-detail.png)
@@ -513,16 +545,70 @@ You can add custom HTTP headers to webhook requests for authentication or identi
 Deleting a route is permanent and cannot be undone. Any webhooks that would have matched this route will no longer be delivered to its target URL.
 :::
 
-## Viewing Routes via API
+## Creating Routes Through the API {#creating-routes-through-the-api}
 
-You can retrieve webhook route information programmatically using the EmailEngine API:
+Since v2.92.0 routes can be created, changed, tested and deleted over the API, and with the matching [MCP tools](/docs/mcp/tools#management-tools-mcp-manage-scope). Before that release the API could only read them.
 
-- **List routes** - `GET /v1/webhookRoutes` - Retrieve all configured webhook routes
-- **Get route details** - `GET /v1/webhookRoutes/webhookRoute/{webhookRoute}` - Get a specific route with filter and mapping functions
+| Operation | Endpoint |
+|-----------|----------|
+| List routes | [`GET /v1/webhookRoutes`](/docs/api/get-v-1-webhookroutes) |
+| Read one route | [`GET /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/get-v-1-webhookroutes-webhookroute-webhookroute) |
+| Create a route | [`POST /v1/webhookRoutes`](/docs/api/post-v-1-webhookroutes) |
+| Change a route | [`PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/put-v-1-webhookroutes-webhookroute-webhookroute) |
+| Send a test event | [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test) |
+| Delete a route | [`DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}`](/docs/api/delete-v-1-webhookroutes-webhookroute-webhookroute) |
 
-:::info[Web UI Required for Route Management]
-Creating, updating, and deleting webhook routes is only available through the Web UI. The API provides read-only access to route information.
-:::
+```bash
+curl -X POST "https://emailengine.example.com/v1/webhookRoutes" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Bounces to the CRM",
+    "targetUrl": "https://hooks.example.com/bounces",
+    "filter": { "events": ["messageBounce", "messageFailed"] }
+  }'
+```
+
+A request carries either `filter` (the [event filter](#event-filter)) or `content` (`fn` and `map` scripts), never both. The [Webhooks API](/docs/api-reference/webhooks-api#4-create-webhook-route) page has the fields and responses of each endpoint.
+
+Writing a route needs the `webhook-routes` permission group: `write` to create, change and test, `destructive` to delete. It is a group of its own, separate from `webhook`, which only reads routes, and it has to be named by a token's `permissions` record; no token minted before v2.92.0 gained it. An unrestricted API token reaches it as it reaches everything. Over MCP only the Administer management level carries it.
+
+Every route records who created it and who last changed it (`createdBy`, `updatedBy`): an access token id, or `admin` for the admin interface. The token's detail page in the admin interface lists the routes it created, and a route outlives the token that created it.
+
+### Restricted Credentials {#restricted-credentials}
+
+Scripts run inside EmailEngine with full server privileges, so only the admin interface and an unrestricted API token (no `permissions` record, no account binding, no MCP scope) may write them. Every other token, including every MCP token, is a restricted writer. A restricted writer:
+
+- writes the event filter only. Sending `content` is refused with `ScriptsNotAllowed`, and changing a route that runs scripts with `ScriptedRouteLocked`. Deleting such a route is allowed with the `destructive` grant
+- may target only an `https` URL whose host is listed in the [`webhookRouteTargetHosts`](#allowed-target-hosts) setting (`TargetHostNotAllowed`). With the list empty, which is the default, restricted tokens cannot create or retarget routes at all
+- cannot target the EmailEngine instance itself: the host of the service URL, the API listener's own host and port, or a loopback address on the API port (`SelfTarget`)
+- is checked against the allowlist again when it enables a route, changes its filter or moves its account binding without changing the target, since the route then delivers to the stored target
+- loses the route's stored custom headers when it changes the target URL without sending `customHeaders` again, so a credential meant for one receiver never follows the route to another
+- may hold at most 50 routes per account-bound token, and all restricted writers together at most 500 routes on the instance (`RouteLimitReached`)
+
+Deliveries to a target a restricted writer set never follow redirects, whatever the [egress policy](/docs/configuration/environment-variables#webhook-delivery) says, because a redirect would hand the delivery to a host nobody listed. The egress policy itself applies to every route. These refusals answer `403` with the code in the body.
+
+### Account-Bound Routes
+
+A token bound to one account manages only routes bound to that account. A route it creates is bound to its account whether or not the request names it (naming another account is refused with `AccountMismatch`); it lists, reads, changes, tests and deletes only routes bound to its account, and any other route answers 404. A bound route delivers that account's events only, whatever its filter says.
+
+### Allowed Target Hosts {#allowed-target-hosts}
+
+`webhookRouteTargetHosts` (since v2.92.0) lists the hosts restricted writers may point a route at. Set it under **Configuration** > **Webhooks** > **Webhook routes from access tokens**, one host per line, or with [`POST /v1/settings`](/docs/api/post-v-1-settings) using an unrestricted token:
+
+```json
+{
+  "webhookRouteTargetHosts": ["hooks.example.com", "*.example.net", "crm.example.org:8443"]
+}
+```
+
+| Entry | Allows |
+|-------|--------|
+| `hooks.example.com` | That host on port 443 |
+| `crm.example.org:8443` | That host on port 8443 only |
+| `*.example.net` | Every subdomain of `example.net` on port 443, not `example.net` itself |
+
+Hosts are compared after the same normalization a URL parser applies (lower case, punycode for international names). Up to 100 entries. The setting is privileged: a narrowed token can neither read nor change it, so a restricted writer cannot add its own host. It does not limit the admin interface or unrestricted tokens.
 
 ## Practical Examples
 
@@ -824,5 +910,4 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 - [Webhooks Overview](/docs/webhooks/overview) - Delivery, retries, headers and signing for every webhook
 - [Webhook events reference](/docs/reference/webhook-events) - Which events exist and what each one reports
 - [Pre-processing functions](/docs/webhooks/pre-processing) - The same scripting environment applied to other parts of EmailEngine
-- [List webhook routes API](/docs/api/get-v-1-webhookroutes) - Reading the configured routes programmatically
-- [Webhooks API](/docs/api-reference/webhooks-api) - Managing the webhook configuration over the API
+- [Webhooks API](/docs/api-reference/webhooks-api) - Managing the webhook configuration and creating routes over the API

@@ -77,7 +77,9 @@ The password is one of:
 - The global password set in `smtpServerPassword`, which unlocks any account ID
 - An [access token](/docs/api-reference/access-tokens) that carries the `smtp` scope. A token bound to an account is accepted for that account only; a token with restricted permissions must include the SMTP surface
 
-A token without the `smtp` scope is refused with `Access denied, invalid scope`.
+A token without the `smtp` scope is refused with `Access denied, invalid scope`. A [reply-only](/docs/api-reference/access-tokens#reply-only) token is refused with `Access denied, this token can only send replies through the API` (since v2.92.0), because an SMTP submission names its own recipients.
+
+A token with a [send limit](/docs/api-reference/access-tokens#send-limit) (since v2.92.0) has every accepted message counted against it. A message over the limit is refused with `451` and the limit's message, a temporary failure the client retries later. Sessions authenticated with the global password are not counted.
 
 Failed logins are budgeted (v2.79.9 and later). After 20 refused logins for one username from one client address within 5 minutes, further attempts for that pair are answered with `454 Too many failed authentication attempts, try again later` until the window passes. A second budget of 100 refused logins per client address, whatever the username, covers attempts whose password is not shaped like an access token, so guessing the global password across account IDs runs out at the same point. Accepted logins do not count.
 

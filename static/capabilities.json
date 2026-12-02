@@ -38,15 +38,15 @@
       "description": "Read, search, update, and delete email messages",
       "features": ["list", "search", "read", "thread", "compact-listing", "update-flags", "move", "delete", "download-attachments"],
       "endpoints": [
-        {"method": "GET", "path": "/v1/account/{account}/messages", "description": "List messages in mailbox. compact=true returns each entry in a short form (since 2.91.6). \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder; other IMAP accounts answer 404 AllMailNotAvailable"},
+        {"method": "GET", "path": "/v1/account/{account}/messages", "description": "List messages in mailbox. compact=true returns each entry in a short form (since 2.92.0). \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder; other IMAP accounts answer 404 AllMailNotAvailable"},
         {"method": "GET", "path": "/v1/account/{account}/message/{message}", "description": "Get message details, including isBounce and relatedMessageId for a delivery failure report in the Inbox. Pass textType=* for bodies; webSafeHtml=true returns sanitized HTML ready to display, with inline images embedded (pass embedAttachedImages=false to keep the cid: references instead) and quoted thread history wrapped in <details class=\"ee-collapsed-thread\">"},
         {"method": "GET", "path": "/v1/account/{account}/message/{message}/source", "description": "Get raw RFC822 source"},
         {"method": "PUT", "path": "/v1/account/{account}/message/{message}", "description": "Update flags/labels"},
         {"method": "DELETE", "path": "/v1/account/{account}/message/{message}", "description": "Delete message"},
         {"method": "PUT", "path": "/v1/account/{account}/message/{message}/move", "description": "Move to mailbox"},
         {"method": "POST", "path": "/v1/account/{account}/message", "description": "Upload message"},
-        {"method": "POST", "path": "/v1/account/{account}/search", "description": "Search messages in one folder (path query parameter required; \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder, other IMAP accounts answer 404 AllMailNotAvailable). compact=true returns each entry in a short form (since 2.91.6)"},
-        {"method": "GET", "path": "/v1/account/{account}/thread/{thread}", "description": "Messages of one conversation by threadId, oldest first, without bodies. Searches \\All where the account has it, otherwise Inbox and Sent of an IMAP account. Query: path (one folder only), limit (1-100, default 100), compact. Since 2.91.6"},
+        {"method": "POST", "path": "/v1/account/{account}/search", "description": "Search messages in one folder (path query parameter required; \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder, other IMAP accounts answer 404 AllMailNotAvailable). compact=true returns each entry in a short form (since 2.92.0)"},
+        {"method": "GET", "path": "/v1/account/{account}/thread/{thread}", "description": "Messages of one conversation by threadId, oldest first, without bodies. Searches \\All where the account has it, otherwise Inbox and Sent of an IMAP account. Query: path (one folder only), limit (1-100, default 100), compact. Since 2.92.0"},
         {"method": "GET", "path": "/v1/account/{account}/text/{text}", "description": "Get text part"},
         {"method": "GET", "path": "/v1/account/{account}/attachment/{attachment}", "description": "Download attachment"}
       ]
@@ -127,7 +127,11 @@
       "description": "Real-time notifications for email events",
       "endpoints": [
         {"method": "GET", "path": "/v1/webhookRoutes", "description": "List webhook routes"},
-        {"method": "GET", "path": "/v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Get a webhook route. Webhook routes are read-only via the API; create and edit them in the EmailEngine dashboard"},
+        {"method": "GET", "path": "/v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Get a webhook route: the code-free filter or the content scripts, the account it is bound to, and createdBy/updatedBy (token id or admin). Secrets are masked"},
+        {"method": "POST", "path": "/v1/webhookRoutes", "description": "Create a webhook route: name, targetUrl, and either filter (events required; accounts, paths, fields optional) or content scripts (fn, map). Needs write on webhook-routes. Only an unrestricted API token may send content; other tokens target only https hosts listed in webhookRouteTargetHosts. Since 2.92.0"},
+        {"method": "PUT", "path": "/v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Change a webhook route; only the fields sent change, filter or content replaces the whole selection. A restricted token moving the target without customHeaders drops the stored headers. Since 2.92.0"},
+        {"method": "POST", "path": "/v1/webhookRoutes/webhookRoute/{webhookRoute}/test", "description": "Post a signed test event to the route's target and report success, statusCode and error. Since 2.92.0"},
+        {"method": "DELETE", "path": "/v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Delete a webhook route; its queued deliveries are dropped. Needs destructive on webhook-routes. Since 2.92.0"},
         {"method": "POST", "path": "/v1/webhooks/test", "description": "Send a signed test event to the global webhook target, or to a route's target with webhookRoute, and report whether it was accepted. Since 2.86.0"},
         {"method": "GET", "path": "/v1/webhooks/failed", "description": "List webhook deliveries that failed for good, most recent first; account filters. Since 2.86.0"},
         {"method": "POST", "path": "/v1/webhooks/failed/{delivery}/retry", "description": "Queue a failed delivery again with a fresh set of attempts, same target and payload. 409 NotFailed otherwise. Since 2.86.0"},
@@ -138,8 +142,9 @@
       ],
       "configurationViaSettings": {
         "endpoint": "POST /v1/settings",
-        "parameters": ["webhooks", "webhooksEnabled", "webhookEvents"]
-      }
+        "parameters": ["webhooks", "webhooksEnabled", "webhookEvents", "webhookRouteTargetHosts"]
+      },
+      "routeWriteRules": "Since 2.92.0. Restricted writers (a permissions record, an account binding or an MCP scope) write the code-free filter only (403 ScriptsNotAllowed, ScriptedRouteLocked), target only https hosts in the privileged webhookRouteTargetHosts setting, empty by default (403 TargetHostNotAllowed), never the instance itself (403 SelfTarget), and hold at most 50 routes per account-bound token and 500 restricted routes per instance (403 RouteLimitReached). Their targets never follow redirects. An account-bound token's routes are bound to its account and deliver only its events"
     },
     "oauth2Apps": {
       "description": "Configure OAuth2 applications for Gmail, Outlook, and Mail.ru",
@@ -167,11 +172,12 @@
       "description": "Create and manage API access tokens",
       "endpoints": [
         {"method": "GET", "path": "/v1/tokens", "description": "List tokens (each includes id, the SHA-256 hash identifying the token). Add ?account={account} to list one account's tokens"},
-        {"method": "POST", "path": "/v1/tokens", "description": "Create token. Needs an account binding or a permissions record (actions and groups allowlists, or a grants pair list), and cannot be less restricted than the calling token (403 MintWidensRestrictions)"},
+        {"method": "POST", "path": "/v1/tokens", "description": "Create token. Needs an account binding or a permissions record (actions and groups allowlists, or a grants pair list), and cannot be less restricted than the calling token (403 MintWidensRestrictions), send restrictions included. restrictions takes addresses, referrers, rateLimit and, since 2.92.0, replyOnly and sendRateLimit {maxMessages, timeWindow}. replyOnly with the smtp scope is refused (400)"},
         {"method": "GET", "path": "/v1/tokens/{token}", "description": "Get one token's record (never the token value)"},
         {"method": "GET", "path": "/v1/tokens/{token}/log", "description": "Read the token's audit log, when the tokenAuditLog setting is on"},
         {"method": "DELETE", "path": "/v1/tokens/{token}", "description": "Delete token (accepts the token value or its id hash)"}
-      ]
+      ],
+      "sendRestrictions": "Since 2.92.0, enforced on every sending route (submit, draft submit, delivery test) and so on the MCP send tools. replyOnly: only reference.message with action reply or reply-all, no to, cc, bcc, replyTo, envelope, headers, attachments, mailMerge, template or raw; draft submit and delivery tests refused (403 ReplyOnly with field); no SMTP login. sendRateLimit: counted per message (mail merge per entry, dryRun none), 429 SendRateLimited with ttl and Retry-After, 451 on the SMTP server"
     },
     "blocklists": {
       "description": "Manage email address blocklists",
@@ -249,15 +255,18 @@
         {"level": "none", "description": "No management tools"},
         {"level": "observe", "description": "Default. Read accounts, settings, queues, OAuth2 applications, gateways, tokens, logs and statistics. Cannot change anything", "grants": "read on account, settings, oauth2, license, token, gateway, webhook, blocklist, template, outbox, diagnostics, logs, webhook-deliveries"},
         {"level": "operate", "description": "Observe, plus reconnect, resume, add and test accounts, change settings, retry or expedite queued messages and failed webhook deliveries, manage OAuth2 applications, gateways and templates", "grants": "observe plus read on provisioning and write on account, settings, oauth2, license, provisioning, blocklist, template, outbox, webhook-deliveries"},
-        {"level": "administer", "description": "Operate, plus delete accounts, applications, gateways and templates, revoke tokens, flush accounts and cancel queued messages", "grants": "every pair of the mcp-manage table"}
+        {"level": "administer", "description": "Operate, plus delete accounts, applications, gateways and templates, revoke tokens, flush accounts, cancel queued messages and, since 2.92.0, create, change, test and delete webhook routes", "grants": "every pair of the mcp-manage table, including write and destructive on webhook-routes, which a token without a permissions record never reaches"}
       ]},
       {"section": "mail", "scope": "mcp", "default": "none", "levels": [
         {"level": "none", "description": "Default. No mail tools"},
         {"level": "read", "description": "List, search and read mail", "grants": "read on account, mailbox, message, outbox, template"},
+        {"level": "drafts", "description": "Read, organize and save drafts, create and rename folders. Cannot send or delete. Since 2.92.0", "grants": "read plus write on mailbox and message"},
         {"level": "mail", "description": "Read, organize, draft and send, create and rename folders. No delete tools", "grants": "read plus write on mailbox and message and send on submit"},
         {"level": "full", "description": "Every mail tool, including deleting messages and folders", "grants": "every pair of the mcp table"}
       ]}
     ],
+    "sendSafeguards": "Since 2.92.0 the minting pages offer replyOnly and sendRateLimit (default 20 per hour) beside a level that can send, and the server instructions name them for a credential that has them",
+    "sendConfirmation": "Since 2.92.0, 2026-07-28 revision only: a tools/call of a sending tool whose _meta declares form elicitation (io.modelcontextprotocol/clientCapabilities.elicitation) answers resultType input_required with an elicitation/create form under confirm_send and a signed requestState (token, tool, argument digest, 10 minute expiry, single use). The retry with inputResponses.confirm_send {action: accept, content: {confirm: true}} sends; any other answer ends the call with an isError result. A send the token's restrictions would refuse is refused before asking",
     "accessLevelRecord": "A minted MCP token always carries permissions.grants listing the exact (action, group) pairs of the approved levels, never an absent record, so a consent given today does not grow to include a tool shipped later. No level mints tokens, reads a stored credential or an account's live OAuth2 access token, removes the license, exports a mailbox or subscribes to the change stream",
     "methods": ["initialize", "server/discover", "ping", "tools/list", "tools/call", "resources/list", "resources/read", "resources/templates/list", "prompts/list", "prompts/get", "subscriptions/listen"],
     "toolSchemas": "Narrower than the endpoints they wrap: operator-level fields are hidden, rendering options are pinned by the server, the settings tools leave out the privileged keys, and paged listings cap pageSize at 100. tools/list advertises only the tools the credential can call. A token bound to one account gets tools with no account argument - the binding is applied on dispatch - and loses every tool that takes none",
@@ -269,9 +278,9 @@
       {"name": "create_mailbox", "scope": ["mcp"], "behavior": "write", "wraps": "POST /v1/account/{account}/mailbox", "description": "Create a folder"},
       {"name": "update_mailbox", "scope": ["mcp"], "behavior": "write", "wraps": "PUT /v1/account/{account}/mailbox", "description": "Rename or move a folder, or change its subscription"},
       {"name": "delete_mailbox", "scope": ["mcp"], "behavior": "destructive", "wraps": "DELETE /v1/account/{account}/mailbox", "description": "Delete a folder"},
-      {"name": "list_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/messages", "description": "Messages in one folder, newest first, paged, in the short (compact) form since 2.91.6"},
-      {"name": "search_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "POST /v1/account/{account}/search", "description": "Structured search inside one folder, or the whole account with \\All where it exists, in the short (compact) form since 2.91.6"},
-      {"name": "get_thread", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/thread/{thread}", "description": "Every message of one conversation, oldest first, in the short form. Since 2.91.6"},
+      {"name": "list_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/messages", "description": "Messages in one folder, newest first, paged, in the short (compact) form since 2.92.0"},
+      {"name": "search_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "POST /v1/account/{account}/search", "description": "Structured search inside one folder, or the whole account with \\All where it exists, in the short (compact) form since 2.92.0"},
+      {"name": "get_thread", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/thread/{thread}", "description": "Every message of one conversation, oldest first, in the short form. Since 2.92.0"},
       {"name": "get_message", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/message/{message}", "description": "Envelope, flags, attachment list and the body inline as sanitized web-safe HTML"},
       {"name": "get_message_text", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/text/{text}", "description": "The rest of a body that did not fit in get_message, as sanitized web-safe HTML"},
       {"name": "get_message_source", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/message/{message}/source", "description": "Raw RFC 822 source as a base64 resource, up to 1 MB. Since 2.86.0"},
@@ -336,7 +345,11 @@
       {"name": "remove_from_blocklist", "scope": ["mcp-manage"], "behavior": "destructive", "wraps": "DELETE /v1/blocklist/{listId}", "description": "Remove an address from a suppression list"},
       {"name": "delete_blocklist", "scope": ["mcp-manage"], "behavior": "destructive", "wraps": "DELETE /v1/blocklists/{listId}", "description": "Delete a whole suppression list. Since 2.86.0"},
       {"name": "list_webhook_routes", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/webhookRoutes", "description": "Webhook routes"},
-      {"name": "get_webhook_route", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "One webhook route with its filter and map functions"},
+      {"name": "get_webhook_route", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "One webhook route with its code-free filter or its filter and map functions"},
+      {"name": "create_webhook_route", "scope": ["mcp-manage"], "behavior": "write, open-world", "wraps": "POST /v1/webhookRoutes", "description": "Create a route with the code-free filter (no content scripts). Administer level only. Since 2.92.0"},
+      {"name": "update_webhook_route", "scope": ["mcp-manage"], "behavior": "write, open-world", "wraps": "PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Change a route's name, target, enabled state, binding or filter. Administer level only. Since 2.92.0"},
+      {"name": "test_webhook_route", "scope": ["mcp-manage"], "behavior": "write, open-world", "wraps": "POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test", "description": "Post a signed test event to the route's target. Administer level only. Since 2.92.0"},
+      {"name": "delete_webhook_route", "scope": ["mcp-manage"], "behavior": "destructive", "wraps": "DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}", "description": "Delete a route. Administer level only. Since 2.92.0"},
       {"name": "list_failed_webhooks", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/webhooks/failed", "description": "Webhook deliveries that failed for good, most recent first. Since 2.86.0"},
       {"name": "retry_failed_webhook", "scope": ["mcp-manage"], "behavior": "write", "wraps": "POST /v1/webhooks/failed/{delivery}/retry", "description": "Send a failed delivery again with a fresh set of attempts. Since 2.86.0"},
       {"name": "remove_failed_webhook", "scope": ["mcp-manage"], "behavior": "destructive", "wraps": "DELETE /v1/webhooks/failed/{delivery}", "description": "Remove a failed delivery. Since 2.86.0"},
@@ -345,11 +358,11 @@
       {"name": "check_delivery_test", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/delivery-test/check/{deliveryTest}", "description": "Result of a delivery test started by create_delivery_test or over the REST API"}
     ],
     "builtinTools": [
-      {"name": "search_docs", "scope": "every credential", "behavior": "read-only", "description": "Keyword search over the agent documentation the endpoint serves; returns up to five sections with their emailengine://docs/ URIs. Wraps no route. Since 2.91.6"}
+      {"name": "search_docs", "scope": "every credential", "behavior": "read-only", "description": "Keyword search over the agent documentation the endpoint serves; returns up to five sections with their emailengine://docs/ URIs. Wraps no route. Since 2.92.0"}
     ],
     "resources": {"uriTemplate": "emailengine://account/{account}", "description": "Each connected account the credential can see, readable as JSON", "maxListed": 500},
-    "docResources": {"uriTemplate": "emailengine://docs/{slug}", "slugs": ["getting-started", "search", "sending", "webhooks", "backends", "errors"], "mimeType": "text/markdown", "description": "Documentation written for agents, listed after the account resources and offered to every credential. A failed tool result ends with a pointer to the matching document. Since 2.91.6"},
-    "prompts": {"description": "Workflows offered by prompts/list and prompts/get, each only to a credential offered every tool it needs; a credential bound to one account gets no account argument. Since 2.91.6", "items": [
+    "docResources": {"uriTemplate": "emailengine://docs/{slug}", "slugs": ["getting-started", "search", "sending", "webhooks", "webhook-routes", "backends", "errors"], "mimeType": "text/markdown", "description": "Documentation written for agents, listed after the account resources and offered to every credential. A failed tool result ends with a pointer to the matching document. Since 2.92.0"},
+    "prompts": {"description": "Workflows offered by prompts/list and prompts/get, each only to a credential offered every tool it needs; a credential bound to one account gets no account argument. Since 2.92.0", "items": [
       {"name": "triage-inbox", "arguments": ["account", "folder"], "requires": ["list_mailboxes", "list_messages", "get_message"]},
       {"name": "draft-reply", "arguments": ["account", "message (required)", "points"], "requires": ["search_messages", "get_message", "create_draft"]},
       {"name": "diagnose-account", "arguments": ["account"], "requires": ["get_account", "get_account_logs"]},
@@ -421,7 +434,7 @@
   "errorCodes": [
     {"code": "MessageNotFound", "status": 404, "retryable": false, "description": "Message does not exist"},
     {"code": "FolderNotFound", "status": 404, "retryable": false, "description": "Mailbox path does not exist"},
-    {"code": "AllMailNotAvailable", "status": 404, "retryable": false, "description": "\\All listed or searched on an IMAP account without an All Mail folder; read one folder at a time. Since 2.91.6"},
+    {"code": "AllMailNotAvailable", "status": 404, "retryable": false, "description": "\\All listed or searched on an IMAP account without an All Mail folder; read one folder at a time. Since 2.92.0"},
     {"code": "NotFound", "status": 404, "retryable": false, "description": "Template, webhook route, OAuth2 app or gateway does not exist"},
     {"code": "SMTPUnavailable", "status": 404, "retryable": false, "description": "The account has no SMTP or OAuth2 configuration to send with"},
     {"code": "AccountAlreadyExists", "status": 400, "retryable": false, "description": "The OAuth2 user is already bound to another account under the same OAuth2 application (re-registering an account ID is an update, not an error)"},
@@ -431,6 +444,15 @@
     {"code": "ContentGone", "status": 409, "retryable": false, "description": "Retrying a failed queued email whose content is no longer kept. Submit it again"},
     {"code": "RevocationNotConfirmed", "status": 502, "retryable": true, "description": "DELETE /v1/account/{account}?revoke=required: the provider did not confirm the revocation and the account is kept. 409, not retryable, when no revocation could be attempted, such as for a Microsoft account"},
     {"code": "MintWidensRestrictions", "status": 403, "retryable": false, "description": "POST /v1/tokens would create a token less restricted than the calling token"},
+    {"code": "ReplyOnly", "status": 403, "retryable": false, "description": "A reply-only token sent something other than a plain reply; field names what to drop. Since 2.92.0"},
+    {"code": "SendRateLimited", "status": 429, "retryable": true, "description": "The token's send limit is used up; nothing was queued. Retry after ttl seconds. Since 2.92.0"},
+    {"code": "ScriptsNotAllowed", "status": 403, "retryable": false, "description": "A restricted token sent webhook route scripts (content). Since 2.92.0"},
+    {"code": "ScriptedRouteLocked", "status": 403, "retryable": false, "description": "A restricted token tried to change a webhook route that runs scripts. Since 2.92.0"},
+    {"code": "TargetHostNotAllowed", "status": 403, "retryable": false, "description": "A restricted token aimed a webhook route at a host webhookRouteTargetHosts does not list, or at a non-https URL. Since 2.92.0"},
+    {"code": "SelfTarget", "status": 403, "retryable": false, "description": "A restricted token aimed a webhook route at this EmailEngine instance. Since 2.92.0"},
+    {"code": "RouteLimitReached", "status": 403, "retryable": false, "description": "A restricted token would hold more webhook routes than allowed (50 per account-bound token, 500 restricted routes per instance). Since 2.92.0"},
+    {"code": "AccountMismatch", "status": 403, "retryable": false, "description": "An account-bound token named another account on a webhook route. Since 2.92.0"},
+    {"code": "FilterAccountMismatch", "status": 400, "retryable": false, "description": "A webhook route bound to one account names other accounts in filter.accounts. Since 2.92.0"},
     {"code": "NotYetConnected", "status": 503, "retryable": true, "description": "The account has not connected yet"},
     {"code": "AuthenticationFails", "status": 503, "retryable": false, "description": "The account's credentials are rejected; re-authorize"},
     {"code": "ConnectionError", "status": 503, "retryable": true, "description": "The mail server cannot be reached"},
