@@ -108,7 +108,7 @@
   },
   "info": {
     "title": "EmailEngine API",
-    "version": "2.88.0",
+    "version": "2.91.5",
     "contact": {
       "name": "EmailEngine Support",
       "url": "https://emailengine.app/support",
@@ -949,13 +949,13 @@
           },
           "locale": {
             "type": "string",
-            "description": "Optional locale",
+            "description": "Language of the text EmailEngine adds to messages sent from this account, such as the \"On ... wrote:\" line of an inline reply. A language tag like \"sv\"; a submit request can override it with its own `locale`",
             "example": "fr",
             "maxLength": 100
           },
           "tz": {
             "type": "string",
-            "description": "Optional timezone",
+            "description": "Time zone of the dates EmailEngine writes into messages sent from this account. A submit request can override it with its own `tz`",
             "example": "Europe/Tallinn",
             "maxLength": 100
           }
@@ -2104,13 +2104,13 @@
           },
           "locale": {
             "type": "string",
-            "description": "Optional locale",
+            "description": "Language of the text EmailEngine adds to messages sent from this account, such as the \"On ... wrote:\" line of an inline reply. A language tag like \"sv\"; a submit request can override it with its own `locale`",
             "example": "fr",
             "maxLength": 100
           },
           "tz": {
             "type": "string",
-            "description": "Optional timezone",
+            "description": "Time zone of the dates EmailEngine writes into messages sent from this account. A submit request can override it with its own `tz`",
             "example": "Europe/Tallinn",
             "maxLength": 100
           },
@@ -2824,13 +2824,13 @@
           },
           "locale": {
             "type": "string",
-            "description": "Optional locale",
+            "description": "Language of the text EmailEngine adds to messages sent from this account, such as the \"On ... wrote:\" line of an inline reply. A language tag like \"sv\"; a submit request can override it with its own `locale`",
             "example": "fr",
             "maxLength": 100
           },
           "tz": {
             "type": "string",
-            "description": "Optional timezone",
+            "description": "Time zone of the dates EmailEngine writes into messages sent from this account. A submit request can override it with its own `tz`",
             "example": "Europe/Tallinn",
             "maxLength": 100
           }
@@ -4097,8 +4097,13 @@
           },
           "encodedSize": {
             "type": "integer",
-            "description": "Size of the attachment as stored in the email (base64 encoded). The actual decoded file size is approximately 75% of this value.",
+            "description": "Size of the attachment as the mail server reports it. For IMAP accounts this is the encoded size of the MIME part (for base64 about 4/3 of the file); the Gmail API and MS Graph report the file size. Use `size` for the file size.",
             "example": 48
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size of the attachment file in bytes, as an estimate. For IMAP accounts it is computed from the encoded size, assuming base64 in 76 character lines, and is an upper bound for quoted-printable. MS Graph reports the size of the attachment item, which can be a little larger than the file",
+            "example": 36
           },
           "embedded": {
             "type": "boolean",
@@ -7055,13 +7060,13 @@
           },
           "locale": {
             "type": "string",
-            "description": "Optional locale",
+            "description": "Language of the text EmailEngine adds to the message, such as the \"On ... wrote:\" line and the forwarded message headers of `reference.inline`. A language tag like \"sv\" or \"pt-BR\"; only the language part is used, and a language without a translation is written in English. Defaults to the locale of the account, then to the locale setting of the instance",
             "example": "fr",
             "maxLength": 100
           },
           "tz": {
             "type": "string",
-            "description": "Optional timezone",
+            "description": "Time zone of the dates EmailEngine writes into the message, such as the date of the quoted message with `reference.inline`. Defaults to the time zone of the account, then to the timezone setting of the instance",
             "example": "Europe/Tallinn",
             "maxLength": 100
           },
@@ -7378,6 +7383,30 @@
             "type": "boolean",
             "description": "Whether the returned text was capped by maxBytes. On an IMAP account the cap also decides how much is downloaded; on a Gmail API or MS Graph account the provider returns the whole text in one response and the cap decides how much of it is passed on",
             "example": false
+          }
+        }
+      },
+      "ThreadMessages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MessageListEntry"
+        }
+      },
+      "MessageThread": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "description": "Thread identifier for email conversations (when supported by the email server)",
+            "example": "1694936993596975454"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many messages of the conversation were found",
+            "example": 4
+          },
+          "messages": {
+            "$ref": "#/components/schemas/ThreadMessages"
           }
         }
       },
@@ -7988,6 +8017,15 @@
           }
         }
       },
+      "DiscoveredOAuth2Provider": {
+        "type": "string",
+        "description": "OAuth2 provider the mailbox signs in with, when the address or its domain identifies one: `gmail` for Gmail and Google Workspace, `outlook` for Outlook.com and Microsoft 365. Matches the `provider` of an OAuth2 application (see `GET /v1/oauth2`), so a setup flow can offer that sign-in instead of asking for a password. Absent when unknown.",
+        "example": "outlook",
+        "enum": [
+          "gmail",
+          "outlook"
+        ]
+      },
       "DiscoveredEmailSettings": {
         "type": "object",
         "properties": {
@@ -8019,6 +8057,9 @@
           },
           "appPassword": {
             "$ref": "#/components/schemas/DiscoveredAppPasswordInfo"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/DiscoveredOAuth2Provider"
           },
           "_source": {
             "type": "string",
@@ -12300,7 +12341,7 @@
           "version": {
             "type": "string",
             "description": "EmailEngine version number",
-            "example": "2.88.0"
+            "example": "2.91.5"
           },
           "license": {
             "type": "string",
@@ -17098,10 +17139,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
               "example": "INBOX"
             },
-            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
             "required": true
           },
           {
@@ -17146,6 +17187,16 @@
               "maximum": 1000
             },
             "description": "How many entries per page"
+          },
+          {
+            "name": "compact",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message",
+              "default": false
+            },
+            "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message"
           }
         ],
         "tags": [
@@ -17273,10 +17324,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
               "example": "INBOX"
             },
-            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
             "required": true
           }
         ],
@@ -17419,10 +17470,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
               "example": "INBOX"
             },
-            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
             "required": true
           },
           {
@@ -17576,10 +17627,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
               "example": "INBOX"
             },
-            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
             "required": true
           }
         ],
@@ -18703,7 +18754,7 @@
       "post": {
         "summary": "Search for messages",
         "operationId": "postV1AccountAccountSearch",
-        "description": "Filter messages from a mailbox folder by search options. Search is performed against a specific folder and not for the entire account.",
+        "description": "Filter messages from a mailbox folder by search options. Search is performed against one folder; the special path \"\\All\" searches the whole account where the account supports it (see `path`).",
         "parameters": [
           {
             "name": "x-ee-timeout",
@@ -18737,10 +18788,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+              "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
               "example": "INBOX"
             },
-            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". Special value \"\\All\" is available for Gmail IMAP, Gmail API, MS Graph API accounts.",
+            "description": "Mailbox folder path. Can use special use labels like \"\\Sent\". The special value \"\\All\" covers the whole account: every Gmail API and MS Graph API account, and IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.",
             "required": true
           },
           {
@@ -18797,6 +18848,16 @@
               }
             },
             "description": "MS Graph only. Use the $search parameter for search queries instead of $filter"
+          },
+          {
+            "name": "compact",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message",
+              "default": false
+            },
+            "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message"
           }
         ],
         "tags": [
@@ -19490,6 +19551,176 @@
         "x-ee-group": "message"
       }
     },
+    "/v1/account/{account}/thread/{thread}": {
+      "get": {
+        "summary": "Get a conversation",
+        "operationId": "getV1AccountAccountThreadThread",
+        "description": "Lists the messages of one conversation, oldest first, by the `threadId` that message listings report. The whole account is searched where it has a whole-account view (Gmail API, MS Graph API, IMAP with an All Mail folder); other IMAP accounts are searched in their Inbox and Sent folders. Each entry carries the envelope, flags and labels, not the message body.",
+        "parameters": [
+          {
+            "name": "x-ee-timeout",
+            "in": "header",
+            "schema": {
+              "type": "integer",
+              "description": "Request timeout in milliseconds. Raises the command timeout above the EENGINE_TIMEOUT default for a long-running request; a value below the default has no effect",
+              "example": 30000,
+              "minimum": 0,
+              "maximum": 7200000
+            },
+            "description": "Request timeout in milliseconds. Raises the command timeout above the EENGINE_TIMEOUT default for a long-running request; a value below the default has no effect"
+          },
+          {
+            "name": "account",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "description": "Unique identifier for the email account",
+              "example": "user123",
+              "maxLength": 256,
+              "x-convert": {
+                "trim": true
+              }
+            },
+            "description": "Unique identifier for the email account",
+            "required": true
+          },
+          {
+            "name": "thread",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "description": "Thread identifier for email conversations (when supported by the email server)",
+              "example": "1694936993596975454",
+              "maxLength": 256,
+              "pattern": "^(?!\\.{1,2}$)[^\\s/\\\\?#%\\u0000-\\u001f\\u007f]+$"
+            },
+            "description": "Thread identifier for email conversations (when supported by the email server)",
+            "required": true
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Search only this folder. Omit to search the whole account",
+              "example": "INBOX"
+            },
+            "description": "Search only this folder. Omit to search the whole account"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "description": "How many messages to return at most, the oldest first",
+              "example": 50,
+              "default": 100,
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "How many messages to return at most, the oldest first"
+          },
+          {
+            "name": "compact",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message",
+              "default": false
+            },
+            "description": "Return each message in a short form: id, emailId, threadId, path, date, subject, from, the first recipients, flags, labels, preview and the attachment ids and names. Smaller pages for clients that only need to pick a message"
+          }
+        ],
+        "tags": [
+          "Message"
+        ],
+        "responses": {
+          "200": {
+            "description": "Returns the messages of the conversation, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageThread"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input - the path parameters, query arguments, or request payload did not pass validation. Also returned when the email server refused the request, in which case the response carries a code and the server response instead of a field list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed - the access token is missing, invalid, or was not accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied - the access token does not grant permission for this operation (token scope, account, or IP address restriction)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessDeniedErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found - the requested entity (account, message, mailbox, etc.) does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded - too many requests were made with this access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error - an unexpected error occurred while processing the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable - the worker processing this account is not available, try again later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-ee-impact": "readonly",
+        "x-ee-action": "read",
+        "x-ee-group": "message"
+      }
+    },
     "/v1/account/{account}/webhooks/failed": {
       "get": {
         "summary": "List failed webhook deliveries of an account",
@@ -19938,35 +20169,43 @@
             "name": "state",
             "in": "query",
             "schema": {
-              "type": "string",
-              "description": "Filter accounts by state",
-              "example": "connected",
-              "x-meta": {
-                "enumDescriptions": {
-                  "init": "The account was just registered and has not connected yet",
-                  "connecting": "Connecting to the mail server or authorizing with the provider",
-                  "syncing": "Connected and performing the initial or a periodic mailbox sync",
-                  "connected": "Connected and watching for changes. This is the healthy steady state",
-                  "disconnected": "The connection dropped and EmailEngine is retrying with backoff",
-                  "paused": "Syncing was paused through the API. No connection is maintained",
-                  "authenticationError": "The credentials were rejected. Requires re-authentication before syncing resumes",
-                  "connectError": "The server could not be reached, the TLS handshake failed, or - for an MS Graph account - its change subscription could not be created or renewed, which leaves the account with no way to learn about new mail. Retried with backoff",
-                  "unset": "The account is not syncing: either no IMAP or OAuth2 configuration is set, or syncing was switched off - by the operator, or automatically after repeated authentication failures"
-                }
+              "type": "array",
+              "description": "Filter accounts by state. Repeat the parameter to list accounts in any of several states",
+              "x-constraint": {
+                "single": true
               },
-              "enum": [
-                "init",
-                "unset",
-                "connected",
-                "connecting",
-                "syncing",
-                "authenticationError",
-                "connectError",
-                "disconnected",
-                "paused"
-              ]
+              "items": {
+                "type": "string",
+                "example": "connected",
+                "x-meta": {
+                  "enumDescriptions": {
+                    "init": "The account was just registered and has not connected yet",
+                    "connecting": "Connecting to the mail server or authorizing with the provider",
+                    "syncing": "Connected and performing the initial or a periodic mailbox sync",
+                    "connected": "Connected and watching for changes. This is the healthy steady state",
+                    "disconnected": "The connection dropped and EmailEngine is retrying with backoff",
+                    "paused": "Syncing was paused through the API. No connection is maintained",
+                    "authenticationError": "The credentials were rejected. Requires re-authentication before syncing resumes",
+                    "connectError": "The server could not be reached, the TLS handshake failed, or - for an MS Graph account - its change subscription could not be created or renewed, which leaves the account with no way to learn about new mail. Retried with backoff",
+                    "unset": "The account is not syncing: either no IMAP or OAuth2 configuration is set, or syncing was switched off - by the operator, or automatically after repeated authentication failures"
+                  }
+                },
+                "enum": [
+                  "init",
+                  "unset",
+                  "connected",
+                  "connecting",
+                  "syncing",
+                  "authenticationError",
+                  "connectError",
+                  "disconnected",
+                  "paused"
+                ]
+              }
             },
-            "description": "Filter accounts by state"
+            "description": "Filter accounts by state. Repeat the parameter to list accounts in any of several states",
+            "style": "form",
+            "explode": true
           },
           {
             "name": "query",
@@ -19977,6 +20216,60 @@
               "example": "user@example.com"
             },
             "description": "Filter accounts by string match"
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Filter accounts by email domain. Matches the domain and its subdomains, so \"example.com\" also lists \"eu.example.com\"",
+              "example": "example.com",
+              "maxLength": 255,
+              "pattern": "^[^\\s@/]+$",
+              "x-convert": {
+                "case": "lower",
+                "trim": true
+              }
+            },
+            "description": "Filter accounts by email domain. Matches the domain and its subdomains, so \"example.com\" also lists \"eu.example.com\""
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "description": "Filter accounts by kind. Repeat the parameter to list several kinds",
+              "example": [
+                "imap"
+              ],
+              "x-constraint": {
+                "single": true
+              },
+              "items": {
+                "type": "string",
+                "x-meta": {
+                  "enumDescriptions": {
+                    "imap": "Accounts that sign in to an IMAP server with their own settings, not through an OAuth2 app",
+                    "sending": "SMTP-only accounts, and IMAP accounts whose syncing the operator switched off",
+                    "gmail": "Accounts of a Gmail OAuth2 app, service-account apps included, over IMAP or the Gmail API",
+                    "outlook": "Accounts of a Microsoft OAuth2 app, application-permission apps included, over IMAP or Microsoft Graph",
+                    "mailRu": "Accounts of a Mail.ru OAuth2 app",
+                    "delegated": "Accounts that read a shared mailbox with the credentials of another account"
+                  }
+                },
+                "enum": [
+                  "imap",
+                  "sending",
+                  "gmail",
+                  "outlook",
+                  "mailRu",
+                  "delegated"
+                ]
+              }
+            },
+            "description": "Filter accounts by kind. Repeat the parameter to list several kinds",
+            "style": "form",
+            "explode": true
           }
         ],
         "tags": [

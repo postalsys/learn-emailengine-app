@@ -36,16 +36,17 @@
     },
     "messageOperations": {
       "description": "Read, search, update, and delete email messages",
-      "features": ["list", "search", "read", "update-flags", "move", "delete", "download-attachments"],
+      "features": ["list", "search", "read", "thread", "compact-listing", "update-flags", "move", "delete", "download-attachments"],
       "endpoints": [
-        {"method": "GET", "path": "/v1/account/{account}/messages", "description": "List messages in mailbox"},
+        {"method": "GET", "path": "/v1/account/{account}/messages", "description": "List messages in mailbox. compact=true returns each entry in a short form (since 2.91.6). \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder; other IMAP accounts answer 404 AllMailNotAvailable"},
         {"method": "GET", "path": "/v1/account/{account}/message/{message}", "description": "Get message details, including isBounce and relatedMessageId for a delivery failure report in the Inbox. Pass textType=* for bodies; webSafeHtml=true returns sanitized HTML ready to display, with inline images embedded (pass embedAttachedImages=false to keep the cid: references instead) and quoted thread history wrapped in <details class=\"ee-collapsed-thread\">"},
         {"method": "GET", "path": "/v1/account/{account}/message/{message}/source", "description": "Get raw RFC822 source"},
         {"method": "PUT", "path": "/v1/account/{account}/message/{message}", "description": "Update flags/labels"},
         {"method": "DELETE", "path": "/v1/account/{account}/message/{message}", "description": "Delete message"},
         {"method": "PUT", "path": "/v1/account/{account}/message/{message}/move", "description": "Move to mailbox"},
         {"method": "POST", "path": "/v1/account/{account}/message", "description": "Upload message"},
-        {"method": "POST", "path": "/v1/account/{account}/search", "description": "Search messages in one folder (path query parameter required; \\All covers everything on Gmail and MS Graph accounts)"},
+        {"method": "POST", "path": "/v1/account/{account}/search", "description": "Search messages in one folder (path query parameter required; \\All covers the whole account on Gmail API and MS Graph accounts and on IMAP accounts with an All Mail folder, other IMAP accounts answer 404 AllMailNotAvailable). compact=true returns each entry in a short form (since 2.91.6)"},
+        {"method": "GET", "path": "/v1/account/{account}/thread/{thread}", "description": "Messages of one conversation by threadId, oldest first, without bodies. Searches \\All where the account has it, otherwise Inbox and Sent of an IMAP account. Query: path (one folder only), limit (1-100, default 100), compact. Since 2.91.6"},
         {"method": "GET", "path": "/v1/account/{account}/text/{text}", "description": "Get text part"},
         {"method": "GET", "path": "/v1/account/{account}/attachment/{attachment}", "description": "Download attachment"}
       ]
@@ -258,7 +259,7 @@
       ]}
     ],
     "accessLevelRecord": "A minted MCP token always carries permissions.grants listing the exact (action, group) pairs of the approved levels, never an absent record, so a consent given today does not grow to include a tool shipped later. No level mints tokens, reads a stored credential or an account's live OAuth2 access token, removes the license, exports a mailbox or subscribes to the change stream",
-    "methods": ["initialize", "server/discover", "ping", "tools/list", "tools/call", "resources/list", "resources/read", "resources/templates/list", "subscriptions/listen"],
+    "methods": ["initialize", "server/discover", "ping", "tools/list", "tools/call", "resources/list", "resources/read", "resources/templates/list", "prompts/list", "prompts/get", "subscriptions/listen"],
     "toolSchemas": "Narrower than the endpoints they wrap: operator-level fields are hidden, rendering options are pinned by the server, the settings tools leave out the privileged keys, and paged listings cap pageSize at 100. tools/list advertises only the tools the credential can call. A token bound to one account gets tools with no account argument - the binding is applied on dispatch - and loses every tool that takes none",
     "tools": [
       {"name": "list_accounts", "scope": ["mcp", "mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/accounts", "description": "List accounts on the instance, paged"},
@@ -268,8 +269,9 @@
       {"name": "create_mailbox", "scope": ["mcp"], "behavior": "write", "wraps": "POST /v1/account/{account}/mailbox", "description": "Create a folder"},
       {"name": "update_mailbox", "scope": ["mcp"], "behavior": "write", "wraps": "PUT /v1/account/{account}/mailbox", "description": "Rename or move a folder, or change its subscription"},
       {"name": "delete_mailbox", "scope": ["mcp"], "behavior": "destructive", "wraps": "DELETE /v1/account/{account}/mailbox", "description": "Delete a folder"},
-      {"name": "list_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/messages", "description": "Messages in one folder, newest first, paged"},
-      {"name": "search_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "POST /v1/account/{account}/search", "description": "Structured search inside one folder"},
+      {"name": "list_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/messages", "description": "Messages in one folder, newest first, paged, in the short (compact) form since 2.91.6"},
+      {"name": "search_messages", "scope": ["mcp"], "behavior": "read-only", "wraps": "POST /v1/account/{account}/search", "description": "Structured search inside one folder, or the whole account with \\All where it exists, in the short (compact) form since 2.91.6"},
+      {"name": "get_thread", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/thread/{thread}", "description": "Every message of one conversation, oldest first, in the short form. Since 2.91.6"},
       {"name": "get_message", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/message/{message}", "description": "Envelope, flags, attachment list and the body inline as sanitized web-safe HTML"},
       {"name": "get_message_text", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/text/{text}", "description": "The rest of a body that did not fit in get_message, as sanitized web-safe HTML"},
       {"name": "get_message_source", "scope": ["mcp"], "behavior": "read-only", "wraps": "GET /v1/account/{account}/message/{message}/source", "description": "Raw RFC 822 source as a base64 resource, up to 1 MB. Since 2.86.0"},
@@ -342,7 +344,17 @@
       {"name": "get_pubsub_status", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/pubsub/status", "description": "Gmail Pub/Sub subscription status"},
       {"name": "check_delivery_test", "scope": ["mcp-manage"], "behavior": "read-only", "wraps": "GET /v1/delivery-test/check/{deliveryTest}", "description": "Result of a delivery test started by create_delivery_test or over the REST API"}
     ],
+    "builtinTools": [
+      {"name": "search_docs", "scope": "every credential", "behavior": "read-only", "description": "Keyword search over the agent documentation the endpoint serves; returns up to five sections with their emailengine://docs/ URIs. Wraps no route. Since 2.91.6"}
+    ],
     "resources": {"uriTemplate": "emailengine://account/{account}", "description": "Each connected account the credential can see, readable as JSON", "maxListed": 500},
+    "docResources": {"uriTemplate": "emailengine://docs/{slug}", "slugs": ["getting-started", "search", "sending", "webhooks", "backends", "errors"], "mimeType": "text/markdown", "description": "Documentation written for agents, listed after the account resources and offered to every credential. A failed tool result ends with a pointer to the matching document. Since 2.91.6"},
+    "prompts": {"description": "Workflows offered by prompts/list and prompts/get, each only to a credential offered every tool it needs; a credential bound to one account gets no account argument. Since 2.91.6", "items": [
+      {"name": "triage-inbox", "arguments": ["account", "folder"], "requires": ["list_mailboxes", "list_messages", "get_message"]},
+      {"name": "draft-reply", "arguments": ["account", "message (required)", "points"], "requires": ["search_messages", "get_message", "create_draft"]},
+      {"name": "diagnose-account", "arguments": ["account"], "requires": ["get_account", "get_account_logs"]},
+      {"name": "add-mailbox", "arguments": ["email"], "requires": ["create_account_setup_link"]}
+    ]},
     "limits": {"toolResultBytes": 131072, "messageBodyCharacters": 32768, "messageTextCharacters": 65536, "listingPageSize": 100, "inlineAttachmentBytes": 1048576, "resourceSubscriptionsPerRequest": 20, "listenStreamsPerCredential": 4},
     "oauth": {
       "protectedResourceMetadata": "/.well-known/oauth-protected-resource/mcp",
@@ -409,6 +421,7 @@
   "errorCodes": [
     {"code": "MessageNotFound", "status": 404, "retryable": false, "description": "Message does not exist"},
     {"code": "FolderNotFound", "status": 404, "retryable": false, "description": "Mailbox path does not exist"},
+    {"code": "AllMailNotAvailable", "status": 404, "retryable": false, "description": "\\All listed or searched on an IMAP account without an All Mail folder; read one folder at a time. Since 2.91.6"},
     {"code": "NotFound", "status": 404, "retryable": false, "description": "Template, webhook route, OAuth2 app or gateway does not exist"},
     {"code": "SMTPUnavailable", "status": 404, "retryable": false, "description": "The account has no SMTP or OAuth2 configuration to send with"},
     {"code": "AccountAlreadyExists", "status": 400, "retryable": false, "description": "The OAuth2 user is already bound to another account under the same OAuth2 application (re-registering an account ID is an update, not an error)"},

@@ -6,11 +6,60 @@ description: How to find and retrieve all messages in an email thread
 
 # Searching Thread Messages
 
-Once you have a thread ID, you can search for every message that carries it. Whether that takes one request or one per folder depends on the backend.
+Once you have a thread ID, you can fetch every message that carries it. Since v2.91.6 one request to the conversation endpoint does it on every backend that assigns thread IDs; the search-based approaches below remain for older versions and for cases the endpoint does not cover.
+
+## Get a Whole Conversation
+
+[`GET /v1/account/{account}/thread/{thread}`](/docs/api/get-v-1-account-account-thread-thread) returns the messages of one conversation, oldest first, by the `threadId` a listing, a search or a webhook reported:
+
+```bash
+curl "https://emailengine.example.com/v1/account/example/thread/1759349012996310407?compact=true" \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "threadId": "1759349012996310407",
+  "total": 2,
+  "messages": [
+    {
+      "id": "AAAAKAAACKM",
+      "path": "INBOX",
+      "threadId": "1759349012996310407",
+      "date": "2025-10-10T14:30:00.000Z",
+      "subject": "Project discussion",
+      "from": { "name": "Colleague", "address": "colleague@example.com" }
+    },
+    {
+      "id": "AAAAKAAACKN",
+      "path": "[Gmail]/Sent Mail",
+      "threadId": "1759349012996310407",
+      "date": "2025-10-10T15:45:00.000Z",
+      "subject": "Re: Project discussion",
+      "from": { "name": "Me", "address": "me@example.com" }
+    }
+  ]
+}
+```
+
+| Query parameter | Type | Default | Meaning |
+|-----------------|------|---------|---------|
+| `path` | string | none | Search only this folder. Omitted, the endpoint chooses the folders as described below |
+| `limit` | integer, 1 to 100 | 100 | How many messages to return at most |
+| `compact` | boolean | `false` | Return each message in the [short form](/docs/api-reference/messages-api#compact-entries) |
+
+Which folders are searched when `path` is omitted:
+
+- **Gmail API, Microsoft Graph, and IMAP accounts with an All Mail folder:** `\All`, so the whole account in one search.
+- **Other IMAP accounts:** the Inbox and the Sent folder, where the two sides of a conversation normally are. A message filed in another folder is not found; name that folder with `path` to read it.
+
+A message found in more than one folder is returned once. `total` is the number of distinct messages found, and a conversation longer than `limit` is not returned whole. Entries carry the envelope, flags and labels but no body; fetch the [message details](/docs/api/get-v-1-account-account-message-message) for the messages whose content you need. The endpoint needs the `read` action on the `message` permission group, like the search endpoint, and the MCP tool `get_thread` wraps it.
+
+A `threadId` exists only where the server assigns one (see [Provider support](/docs/sending/threading/provider-support)). On an IMAP server without thread IDs, build the conversation from headers as described [below](#building-threads-manually).
 
 ## Using the `\All` Folder
 
-Gmail and the Microsoft Graph API expose a virtual `\All` folder that covers every message in the account, so one search against it returns the whole thread.
+Gmail and the Microsoft Graph API expose a virtual `\All` folder that covers every message in the account, so one search against it returns the whole thread. An IMAP account has one only when its server marks a folder with the `\All` special use.
 
 ### Supported Providers
 
@@ -19,7 +68,9 @@ Gmail and the Microsoft Graph API expose a virtual `\All` folder that covers eve
 - Microsoft Graph API - Supported
 - Microsoft 365 over IMAP - Not supported
 - Yahoo, AOL, Verizon - Not supported
-- Other IMAP servers - Not supported
+- Other IMAP servers - Only when the server has a folder with the `\All` special use
+
+Since v2.91.6, searching `\All` on an IMAP account without such a folder answers 404 with the code `AllMailNotAvailable`. Earlier versions answered `FolderNotFound`.
 
 ### Search All Folders at Once
 
@@ -312,4 +363,4 @@ The cursor carries the backend it came from as a prefix: `imap_` for IMAP accoun
 - [Provider support](/docs/sending/threading/provider-support) - Which providers support the `\All` folder
 - [Searching messages](/docs/receiving/searching) - The full search term reference
 - [Threading overview](/docs/sending/threading) - Where a `threadId` comes from
-- [Messages API](/docs/api-reference/messages-api) - Paging through a large result set
+- [Messages API](/docs/api-reference/messages-api#conversations) - The conversation endpoint beside the other message endpoints, and paging

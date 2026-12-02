@@ -45,10 +45,11 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | **Resume account** | `PUT /v1/account/{account}/resume` | No body. Lifts the switch-off after repeated authentication failures and reconnects; `409` `NotSwitchedOff` when there is none (since 2.85.0) |
 | **Send email** | `POST /v1/account/{account}/submit` | `to`, `subject`, `text`/`html` |
 | **Send stored draft** | `POST /v1/account/{account}/message/{message}/submit` | optional delivery options |
-| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize` |
+| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize`, `compact` (short entries, since 2.91.6) |
 | **Get message** | `GET /v1/account/{account}/message/{message}` | `textType`, `embedAttachedImages`, `preProcessHtml`, `webSafeHtml` (shorthand for all three; an explicit `embedAttachedImages=false` still overrides it) |
 | **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering) |
-| **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body |
+| **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.91.6) |
+| **Get conversation** | `GET /v1/account/{account}/thread/{thread}` | `threadId` in the path; optional `path`, `limit` (1-100), `compact`. Oldest first (since 2.91.6) |
 | **Update message** | `PUT /v1/account/{account}/message/{message}` | `flags`, `labels`, `seen` |
 | **Delete message** | `DELETE /v1/account/{account}/message/{message}` | - |
 | **Move message** | `PUT /v1/account/{account}/message/{message}/move` | `path` (destination) |
@@ -99,6 +100,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `PUT` | `/v1/account/{account}/message/{message}/move` | Move to another mailbox |
 | `POST` | `/v1/account/{account}/message` | Upload message to mailbox |
 | `POST` | `/v1/account/{account}/search` | Search messages |
+| `GET` | `/v1/account/{account}/thread/{thread}` | Messages of one conversation, oldest first (since 2.91.6) |
 | `GET` | `/v1/account/{account}/text/{text}` | Get message text part |
 | `GET` | `/v1/account/{account}/attachment/{attachment}` | Download attachment |
 
@@ -256,13 +258,16 @@ Not to be confused with the public documentation MCP server at `https://mcp.emai
 | Transport | Streamable HTTP, JSON-RPC 2.0, stateless (no session id) |
 | Protocol revisions | `2026-07-28` (modern, per-request `_meta` plus mirrored headers), `2025-11-25` and `2025-06-18` (legacy `initialize` handshake) |
 | Authentication | `Authorization: Bearer <token>`. Prefer a token with the `mcp` scope (mail tools), the `mcp-manage` scope (instance management tools) or both; either opens this endpoint only and is refused by `/v1` |
-| Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `subscriptions/listen` |
-| Resources | `emailengine://account/{account}` per connected account |
+| Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `subscriptions/listen` |
+| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `backends`, `errors`, since 2.91.6) |
+| Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, each listed only for a credential offered every tool it needs (since 2.91.6) |
 | OAuth | `mcpOAuthEnabled` plus a Service URL adds dynamic client registration and an authorization code + PKCE flow for web connectors |
 
 Every tool call is dispatched as the equivalent REST request with the caller's own credential, so scopes, permission narrowing, account binding, IP and referrer restrictions, rate limits and the audit log all apply unchanged. `tools/list` is filtered per credential, and a token bound to one account gets tools with no `account` argument (the binding is applied on dispatch).
 
-Tool schemas are narrower than the endpoints they wrap: operator-level fields are hidden (`send_message` has no `gateway`, `envelope`, `headers`, `raw`, tracking or `mailMerge`), rendering options are pinned, and every paged listing caps `pageSize` at 100. `get_message` returns the body inline as sanitized web-safe HTML (32768-character budget, `text.hasMore` when longer, quoted history wrapped in `<details class="ee-collapsed-thread">`); `get_message_text` returns the same rendering with a 65536-character budget. A tool result is truncated above 128 KB.
+Every credential is also offered `search_docs` (since 2.91.6), a builtin tool that wraps no route and searches the agent documents above; a failed tool result ends with a pointer to the matching document. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation). The instance's `search_docs` is not the one on the public documentation server.
+
+Tool schemas are narrower than the endpoints they wrap: operator-level fields are hidden (`send_message` has no `gateway`, `envelope`, `headers`, `raw`, tracking or `mailMerge`), rendering options are pinned, and every paged listing caps `pageSize` at 100. `list_messages`, `search_messages` and `get_thread` always return the short `compact=true` entry form. `get_message` returns the body inline as sanitized web-safe HTML (32768-character budget, `text.hasMore` when longer, quoted history wrapped in `<details class="ee-collapsed-thread">`); `get_message_text` returns the same rendering with a 65536-character budget. A tool result is truncated above 128 KB.
 
 ### MCP Tools
 
@@ -281,6 +286,7 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `delete_mailbox` | destructive | `DELETE /v1/account/{account}/mailbox` |
 | `list_messages` | read-only | `GET /v1/account/{account}/messages` |
 | `search_messages` | read-only | `POST /v1/account/{account}/search` |
+| `get_thread` | read-only | `GET /v1/account/{account}/thread/{thread}` (since 2.91.6) |
 | `get_message` | read-only | `GET /v1/account/{account}/message/{message}` (body inline) |
 | `get_message_text` | read-only | `GET /v1/account/{account}/text/{text}` |
 | `get_message_source` | read-only | `GET /v1/account/{account}/message/{message}/source` (since 2.86.0) |
@@ -762,6 +768,7 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 |------|-------------|
 | `MessageNotFound` | 404, message does not exist |
 | `FolderNotFound` | 404, mailbox path does not exist |
+| `AllMailNotAvailable` | 404, `\All` listed or searched on an IMAP account without an All Mail folder; read one folder at a time (since 2.91.6) |
 | `NotFound` | 404, template, webhook route, OAuth2 app or gateway does not exist |
 | `SMTPUnavailable` | 404, the account has no SMTP or OAuth2 configuration to send with |
 | `AccountAlreadyExists` | 400, the OAuth2 user is already bound to another account under the same OAuth2 application (re-registering an account ID is an update, not an error) |

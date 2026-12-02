@@ -210,7 +210,7 @@ So is a missing SMTP gateway (`Gateway "x" was not found`). A missing message, f
 }
 ```
 
-Two more 404 codes come from a submission rather than from the path: `ReferenceNotFound` when the message a reply or forward refers to no longer exists, and `TemplateNotFound` when `template` names a template that does not exist or belongs to another account. `SMTPUnavailable` is also a 404: the account has no SMTP or OAuth2 configuration to send with. On MS Graph accounts, a delete that cannot find the Deleted Items folder answers `TrashNotFound`.
+Two more 404 codes come from a submission rather than from the path: `ReferenceNotFound` when the message a reply or forward refers to no longer exists, and `TemplateNotFound` when `template` names a template that does not exist or belongs to another account. `SMTPUnavailable` is also a 404: the account has no SMTP or OAuth2 configuration to send with. On MS Graph accounts, a delete that cannot find the Deleted Items folder answers `TrashNotFound`. Listing or searching the `\All` path on an IMAP account whose server has no All Mail folder answers `AllMailNotAvailable` (since v2.91.6; earlier releases answered `FolderNotFound`): the account has no whole-account view, and has to be read one folder at a time.
 
 ---
 
@@ -387,6 +387,7 @@ Every `code` the API itself puts in an error body, by status:
 | `AccountNotFound`                                                                                               | 404      | Export endpoints only: the account does not exist                                                                                                   |
 | `MessageNotFound`                                                                                               | 404      | The message ID does not exist in the mailbox                                                                                                        |
 | `FolderNotFound`                                                                                                | 404      | The mailbox path does not exist                                                                                                                     |
+| `AllMailNotAvailable`                                                                                           | 404      | `\All` was listed or searched on an IMAP account whose server has no All Mail folder; read one folder at a time (since v2.91.6)                     |
 | `ReferenceNotFound`                                                                                             | 404      | The message a reply or forward refers to does not exist                                                                                             |
 | `TemplateNotFound`                                                                                              | 404      | A submission names a template that does not exist or belongs to another account                                                                     |
 | `TrashNotFound`                                                                                                 | 404      | MS Graph accounts: the Deleted Items folder cannot be resolved                                                                                      |

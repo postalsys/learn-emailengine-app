@@ -64,7 +64,7 @@ Rules:
 
 - `MCP-Protocol-Version` must equal the version in `_meta`, or the request fails with `-32020`.
 - `Mcp-Method` is required on every request that carries an `id` and must equal `method`. Notifications carry no `id`, skip the routing headers and are answered `202`.
-- `Mcp-Name` is required on `tools/call` (the tool name) and `resources/read` (the resource URI), and must match the body.
+- `Mcp-Name` is required on `tools/call` (the tool name), `resources/read` (the resource URI) and `prompts/get` (the prompt name), and must match the body.
 - Header values that are not plain ASCII use the `=?base64?...?=` encoding the transport defines.
 - Results carry `resultType: "complete"` plus cache hints - see [Caching](#caching).
 
@@ -94,7 +94,7 @@ curl -X POST "https://emailengine.example.com/mcp" \
   "id": 1,
   "result": {
     "protocolVersion": "2025-06-18",
-    "capabilities": { "tools": {}, "resources": { "subscribe": false, "listChanged": false } },
+    "capabilities": { "tools": {}, "resources": { "subscribe": false, "listChanged": false }, "prompts": { "listChanged": false } },
     "serverInfo": { "name": "EmailEngine", "version": "x.y.z" },
     "instructions": "EmailEngine is a self-hosted email sync service. This credential gives access to the email accounts registered on this instance. Call list_accounts first and use the returned account id as the `account` argument of the mail tools. ..."
   }
@@ -103,7 +103,7 @@ curl -X POST "https://emailengine.example.com/mcp" \
 
 No `Mcp-Session-Id` is returned, and none is expected on later requests. Notifications such as `notifications/initialized` are accepted and answered `202`.
 
-The `instructions` string is orientation for the model, written for the credential that is asking. It is built from the tool sets the advertised catalog exercises: a credential holding mail tools is told that message ids come from the listings, that bodies arrive as sanitized HTML with quoted history wrapped in a `<details class="ee-collapsed-thread">` element, and that `send_message` reaches real recipients; one holding management tools is told to start with `get_instance_stats` and `list_accounts`, that settings changes take effect immediately, to confirm with the user before moving where webhooks or notifications are delivered, before changing where an account or gateway connects, and before anything destructive, and to prefer `create_account_setup_link` when adding a mailbox so no password passes through the conversation. A credential holding both hears both, management first.
+The `instructions` string is orientation for the model, written for the credential that is asking. It is built from the tool sets the advertised catalog exercises: a credential holding mail tools is told that message ids come from the listings, that bodies arrive as sanitized HTML with quoted history wrapped in a `<details class="ee-collapsed-thread">` element, and that `send_message` reaches real recipients; one holding management tools is told to start with `get_instance_stats` and `list_accounts`, that settings changes take effect immediately, to confirm with the user before moving where webhooks or notifications are delivered, before changing where an account or gateway connects, and before anything destructive, and to prefer `create_account_setup_link` when adding a mailbox so no password passes through the conversation. A credential holding both hears both, management first. Since v2.91.6 every credential's instructions end with a pointer to the [agent documentation](/docs/mcp/agent-documentation): `search_docs` and the `emailengine://docs/` resources, with `emailengine://docs/getting-started` to read first when unsure and the matching document when a call fails.
 
 The opening sentence depends on the binding. An unbound credential is told to call `list_accounts` and pass the id it returns. An [account-bound](/docs/mcp/access-control#account-binding) one is told which account it holds and that its tools take no `account` argument, because for that credential the argument is not in the schema at all. A credential whose record leaves it only the tools both sets share, or no tools at all, is told so and asked to have the operator widen it.
 
@@ -116,14 +116,16 @@ The opening sentence depends on the binding. An unbound credential is told to ca
 | `ping` | Both | `{}` |
 | `tools/list` | Both | The tools this credential may call |
 | `tools/call` | Both | A tool result: `content`, optional `structuredContent`, optional `isError` |
-| `resources/list` | Both | Connected accounts as resources |
-| `resources/read` | Both | One account resource, as JSON text |
+| `resources/list` | Both | Connected accounts as resources, then the agent documentation |
+| `resources/read` | Both | One account resource, as JSON text, or one document, as Markdown |
+| `prompts/list` | Both | The prompts this credential is offered (since v2.91.6) |
+| `prompts/get` | Both | One prompt rendered with its arguments: `description` and `messages` (since v2.91.6) |
 | `resources/templates/list` | Both | An empty list. No resource templates exist |
 | `subscriptions/listen` | Modern | An SSE stream of notifications |
 
-Anything else is a method-not-found error: `-32601`, delivered as HTTP `404` in the modern era and as a plain JSON-RPC error in the legacy one. `prompts/*` and `completion/*` are not implemented.
+Anything else is a method-not-found error: `-32601`, delivered as HTTP `404` in the modern era and as a plain JSON-RPC error in the legacy one. `completion/*` is not implemented. Before v2.91.6, `prompts/*` was not implemented either.
 
-Capabilities are `tools` and `resources`. Legacy responses spell out `subscribe: false` and `listChanged: false`, because the tool list is fixed for the life of the worker and legacy resource subscriptions are not served.
+Capabilities are `tools`, `resources` and, since v2.91.6, `prompts`. Legacy responses spell out `subscribe: false` and `listChanged: false` for resources and `listChanged: false` for prompts, because the tool list, and with it the prompt list, is fixed for the life of the worker and legacy resource subscriptions are not served. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation) for the documents and prompts themselves.
 
 ### Caching
 
@@ -136,6 +138,7 @@ Modern results carry freshness hints. They are hints, not contracts, and the sco
 | `resources/templates/list` | 300000 | private |
 | `resources/list` | 60000 | private |
 | `resources/read` | 30000 | private |
+| `prompts/list`, `prompts/get` | 300000 | private |
 | `ping`, `tools/call` | not cacheable | - |
 
 ## Error codes
@@ -145,9 +148,9 @@ Modern results carry freshness hints. They are hints, not contracts, and the sco
 | `-32700` | Parse error | Malformed JSON |
 | `-32600` | Invalid request | Not JSON-RPC 2.0, or a batch |
 | `-32601` | Method not found | Unknown method |
-| `-32602` | Invalid params | Missing tool name or resource URI, or an unknown tool name |
+| `-32602` | Invalid params | Missing tool name, resource URI or prompt name, an unknown tool name, or a prompt the credential is not offered, an undeclared or non-string prompt argument, or a missing required one |
 | `-32603` | Internal error | Unexpected server failure |
-| `-32002` | Resource not found | `resources/read` on an unknown account URI |
+| `-32002` | Resource not found | `resources/read` on a URI that is neither an account URI nor one of the documents |
 | `-32020` | Header mismatch | Mirrored headers disagree with the body, or a required one is missing |
 | `-32022` | Unsupported protocol version | `data.supported` lists what this server speaks |
 
@@ -194,7 +197,7 @@ data:{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"_met
 Details worth knowing:
 
 - **Authorization is per URI.** Each subscribed account is checked with the caller's own credential, and one it cannot read is dropped from the acknowledged set rather than failing the request. Compare the acknowledgment with what you asked for.
-- **Only `resourceSubscriptions` is honored.** Other filter fields are omitted from the acknowledgment, which per the specification means "not supported": the tool list is static, and prompts do not exist here.
+- **Only `resourceSubscriptions` is honored.** Other filter fields are omitted from the acknowledgment, which per the specification means "not supported": the tool list is static, and so is the prompt list.
 - **Limits.** Only the first 20 URIs of a request are considered, and one credential may hold at most 4 open streams per API worker.
 - **Authorization is re-checked while the stream is open.** Once a minute each stream asks again, with its own credential, whether it may still read what it subscribed to. A URI the credential can no longer read, or whose account is gone, is dropped from the stream; a revoked credential, or a stream left with nothing it may read, is closed. A transient failure of the check changes nothing.
 - **This is not a message-level feed.** A notification says an account's state changed; it does not carry mail. For "a message arrived" and everything like it, use [webhooks](/docs/webhooks/overview), which is the mature, filterable, retrying delivery path.
@@ -206,7 +209,7 @@ Details worth knowing:
 | `Authorization` | `Bearer <access token>`. Required unless API authentication is disabled instance-wide |
 | `Content-Type` | Must be `application/json` |
 | `MCP-Protocol-Version` | Protocol revision. Mirrors `_meta` in the modern era |
-| `Mcp-Method`, `Mcp-Name` | Modern-era routing mirrors of `method` and the tool name or resource URI |
+| `Mcp-Method`, `Mcp-Name` | Modern-era routing mirrors of `method` and the tool name, resource URI or prompt name |
 | `Accept` | Must admit `text/event-stream` for `subscriptions/listen`. `text/event-stream;q=0` is honored as a refusal |
 | `Origin` | Checked for browser-based clients, see below |
 | `Referer` | Evaluated against a token's referrer restrictions, if it has any |

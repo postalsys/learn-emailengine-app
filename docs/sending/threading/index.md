@@ -152,7 +152,14 @@ A `threadId` is only meaningful within the account it came from. See [Message ID
 
 EmailEngine does not group a listing by thread. Messages in the same thread are listed as separate entries, whatever the backend.
 
-To get the messages of one thread, search with `threadId` in the `search` object. The `path` query parameter is required:
+To get the messages of one thread, ask the [conversation endpoint](/docs/api/get-v-1-account-account-thread-thread) (since v2.91.6) with the `threadId`. It answers the messages oldest first, searching the whole account where the account has an `\All` folder and the Inbox and Sent folders otherwise:
+
+```bash
+curl "https://emailengine.example.com/v1/account/example/thread/1759349012996310407" \
+  -H "Authorization: Bearer <token>"
+```
+
+On older versions, search with `threadId` in the `search` object instead. The `path` query parameter is required:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/search?path=INBOX" \
@@ -165,7 +172,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/search?path=INBO
   }'
 ```
 
-See [Searching threads](/docs/sending/threading/searching-threads) for which folder to search per provider.
+See [Searching threads](/docs/sending/threading/searching-threads) for the endpoint's parameters and for which folder to search per provider.
 
 **Example webhook** (abridged; a real `messageNew` payload carries the full message entry):
 

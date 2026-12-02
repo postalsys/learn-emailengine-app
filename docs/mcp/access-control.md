@@ -122,7 +122,7 @@ The count under the radios on every minting page is the number of tools the resu
 | Instance management: Operate | 45 | 11 |
 | Instance management: Administer | 54 | 15 |
 
-Holding both sections adds the counts minus the seven tools both scopes reach (`list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates`, `get_template`); Administer with Full access is the whole catalog. The numbers move when the tool set does, which is why the pages compute them rather than print them.
+Holding both sections adds the counts minus the seven tools both scopes reach (`list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates`, `get_template`); Administer with Full access is the whole catalog. The numbers move when the tool set does, which is why the pages compute them rather than print them. Since v2.91.6 every count also includes `search_docs`, the documentation search every credential is offered (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)), and the mail levels include `get_thread`.
 
 ## Account binding
 
@@ -132,7 +132,8 @@ Binding a token to an account is the strongest narrowing available, and the one 
 - is not offered any tool that takes no `account` argument - the instance-wide `list_accounts`, `get_outbox` and `get_queued_message`, and most of the management tools - because an instance-wide operation is refused for a bound credential and there is no point advertising a tool that can only answer with a 403
 - gets simpler tools: the `account` argument disappears from every tool that takes one, and EmailEngine fills the binding in when it dispatches the call
 - is told which account it is working with in the connect instructions, instead of being told to call `list_accounts` and pass an id it cannot look up
-- sees exactly one resource under `resources/list`: its own account
+- sees exactly one account resource under `resources/list`, its own, followed by the agent documentation every credential sees
+- is offered the MCP prompts without their `account` argument
 
 A bound management credential is therefore an operator for that one account: it can inspect its state and logs, reconnect, resume, sync, reconfigure or remove it, and nothing instance-wide.
 
@@ -218,6 +219,8 @@ A rate limit is worth setting on agent tokens specifically. A looping agent can 
 ## What a credential sees
 
 `tools/list` is filtered per credential: a tool is advertised only when a held scope's table covers the operation behind it, when the caller's permissions allow it, and when the account binding leaves it callable. A read-only mail token bound to an account is offered eight tools, none of them taking an `account` argument, and nothing that sends, writes or deletes ever appears in its catalog; a token holding only `mcp` is never offered a management tool, however wide its record.
+
+`search_docs` is the exception: it wraps no route and is offered to every credential, whatever its scopes, permissions or binding, because it reads only the documentation that ships with EmailEngine. The MCP prompts follow the catalog: a prompt is listed only when the credential is offered every tool it needs.
 
 This is advertisement, not enforcement - `tools/call` still dispatches whatever is asked, and the injected request is what refuses it. The point is that the agent plans against a menu it can actually use rather than discovering the boundaries by hitting them.
 

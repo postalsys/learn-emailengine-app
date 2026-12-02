@@ -14,6 +14,7 @@ This page is the reference for the message resource: the fields a message carrie
 | --- | --- | --- |
 | [List messages in a folder](/docs/api/get-v-1-account-account-messages) | `GET /v1/account/{account}/messages` | `read` / `message` |
 | [Search for messages](/docs/api/post-v-1-account-account-search) | `POST /v1/account/{account}/search` | `read` / `message` |
+| [Get a conversation](/docs/api/get-v-1-account-account-thread-thread) | `GET /v1/account/{account}/thread/{thread}` | `read` / `message` |
 | [Get message information](/docs/api/get-v-1-account-account-message-message) | `GET /v1/account/{account}/message/{message}` | `read` / `message` |
 | [Retrieve message text](/docs/api/get-v-1-account-account-text-text) | `GET /v1/account/{account}/text/{text}` | `read` / `message` |
 | [Download attachment](/docs/api/get-v-1-account-account-attachment-attachment) | `GET /v1/account/{account}/attachment/{attachment}` | `read` / `message` |
@@ -191,7 +192,7 @@ The [`messageNew`](/docs/webhooks/messagenew) webhook carries `otp` only when th
 
 ### Listing and search
 
-`GET /v1/account/{account}/messages` and `POST /v1/account/{account}/search` take the folder in the `path` query parameter, which is required on both. Special-use names such as `\Sent` resolve to the folder that carries that role, and `\All` selects every message on Gmail and MS Graph accounts. The listing accepts no other filter; an unknown query parameter answers 400. To select by flag, sender, date or any other criterion, use the search endpoint, whose body is a `search` object and whose `path` became required in 2.82.0 when the Document Store, which had allowed an account-wide search, was removed.
+`GET /v1/account/{account}/messages` and `POST /v1/account/{account}/search` take the folder in the `path` query parameter, which is required on both. Special-use names such as `\Sent` resolve to the folder that carries that role, and `\All` selects every message of the account on Gmail API and MS Graph accounts and on IMAP accounts whose server has an All Mail folder (Gmail and some others). On an IMAP account without one, `\All` answers 404 with the code `AllMailNotAvailable` (since v2.91.6), and the account has to be read one folder at a time. The listing accepts no other filter; an unknown query parameter answers 400. To select by flag, sender, date or any other criterion, use the search endpoint, whose body is a `search` object and whose `path` became required in 2.82.0 when the Document Store, which had allowed an account-wide search, was removed.
 
 Both answer the same shape, newest first:
 
@@ -207,6 +208,21 @@ Both answer the same shape, newest first:
 ```
 
 Paging takes `pageSize` (default 20, maximum 1000) and either `cursor`, from `nextPageCursor` or `prevPageCursor`, or a zero-based `page`. `cursor` works on every account type and is the only way to page a Gmail API account, which rejects a `page` above 0 with 400 (`InvalidInput`); when both are sent the cursor wins. `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for MS Graph accounts. On MS Graph, `useOutlookSearch=true` runs the query through Graph's `$search` instead of `$filter`, which reaches more fields but returns at most 1,000 results, in relevance order, with no total.
+
+### Compact entries
+
+Since v2.91.6 the listing and the search endpoint take a `compact` query parameter (boolean, default `false`). With `compact=true` each entry of `messages` is cut down to the fields a reader needs to pick a message: `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, plus `to` limited to its first five addresses and `attachments` limited to the `id`, `filename` and `contentType` of each. A field the full entry does not carry is not added. The paging fields (`total`, `page`, `pages`, the cursors) are unchanged, and so is the shape on every account type, because the short form is cut from the listing EmailEngine has already built.
+
+```bash
+curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX&pageSize=20&compact=true" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+The MCP tools `list_messages`, `search_messages` and `get_thread` always ask for the short form. Use `GET /v1/account/{account}/message/{message}` for everything an entry leaves out.
+
+### Conversations
+
+`GET /v1/account/{account}/thread/{thread}` (since v2.91.6) returns the messages of one conversation, oldest first, by the `threadId` a listing or search reported. Without `path` it searches `\All` where the account has a whole-account view (Gmail API, MS Graph, IMAP with an All Mail folder) and the Inbox and Sent folders of other IMAP accounts, dropping duplicates found in both. `path` restricts the search to one folder, `limit` caps the number of messages returned (1 to 100, default 100) and `compact` works as above. The answer is `{ "threadId": ..., "total": ..., "messages": [...] }`, where each entry has the listing shape, with no message body; `total` is the number of distinct messages found. A conversation longer than `limit` is not returned whole. A `threadId` exists only where the server assigns one; see [Searching Thread Messages](/docs/sending/threading/searching-threads#get-a-whole-conversation).
 
 ### Message details and text
 

@@ -196,6 +196,12 @@ const sidebar: SidebarsConfig = {
           label: "Retrieve message text",
           className: "api-method get",
         },
+        {
+          type: "doc",
+          id: "api/get-v-1-account-account-thread-thread",
+          label: "Get a conversation",
+          className: "api-method get",
+        },
       ],
     },
     {
