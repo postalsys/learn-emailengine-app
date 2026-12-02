@@ -77,7 +77,7 @@ The password is one of:
 - The global password set in `smtpServerPassword`, which unlocks any account ID
 - An [access token](/docs/api-reference/access-tokens) that carries the `smtp` scope. A token bound to an account is accepted for that account only; a token with restricted permissions must include the SMTP surface
 
-A token without the `smtp` scope is refused with `Access denied, invalid scope`. A [reply-only](/docs/api-reference/access-tokens#reply-only) token is refused with `Access denied, this token can only send replies through the API` (since v2.92.0), because an SMTP submission names its own recipients.
+A token without the `smtp` scope is refused with `Access denied, invalid scope`. A [reply-only](/docs/api-reference/access-tokens#reply-only) token is refused with `Access denied, this token can only send replies through the API` (since v2.92.0), because an SMTP submission names its own recipients. The [IMAP proxy](/docs/receiving/imap-proxy-server#login-refusals) refuses such a token the same way.
 
 A token with a [send limit](/docs/api-reference/access-tokens#send-limit) (since v2.92.0) has every accepted message counted against it. A message over the limit is refused with `451` and the limit's message, a temporary failure the client retries later. Sessions authenticated with the global password are not counted.
 

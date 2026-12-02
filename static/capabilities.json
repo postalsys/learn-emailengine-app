@@ -5,6 +5,13 @@
   "version": "2.87.0",
   "documentationUrl": "https://learn.emailengine.app/",
   "openApiSpec": "https://go.emailengine.app/swagger.json",
+  "agentResources": {
+    "documentationUrl": "https://learn.emailengine.app/docs/reference/agent-skill",
+    "agentSkill": {"repository": "https://github.com/postalsys/emailengine-skills", "folder": "emailengine", "install": "Copy the emailengine folder into .claude/skills/ (one project) or ~/.claude/skills/ (every project)", "contents": "SKILL.md plus references/ copied from lib/mcp/docs in the EmailEngine repository"},
+    "llmsTxt": "https://learn.emailengine.app/llms.txt",
+    "llmsFullTxt": "https://learn.emailengine.app/llms-full.txt",
+    "llmContext": "https://learn.emailengine.app/docs/reference/llm-context"
+  },
   "authentication": {
     "type": "bearer",
     "header": "Authorization",
@@ -172,12 +179,12 @@
       "description": "Create and manage API access tokens",
       "endpoints": [
         {"method": "GET", "path": "/v1/tokens", "description": "List tokens (each includes id, the SHA-256 hash identifying the token). Add ?account={account} to list one account's tokens"},
-        {"method": "POST", "path": "/v1/tokens", "description": "Create token. Needs an account binding or a permissions record (actions and groups allowlists, or a grants pair list), and cannot be less restricted than the calling token (403 MintWidensRestrictions), send restrictions included. restrictions takes addresses, referrers, rateLimit and, since 2.92.0, replyOnly and sendRateLimit {maxMessages, timeWindow}. replyOnly with the smtp scope is refused (400)"},
+        {"method": "POST", "path": "/v1/tokens", "description": "Create token. Needs an account binding or a permissions record (actions and groups allowlists, or a grants pair list), and cannot be less restricted than the calling token (403 MintWidensRestrictions), send restrictions included. restrictions takes addresses, referrers, rateLimit and, since 2.92.0, replyOnly and sendRateLimit {maxMessages, timeWindow}. replyOnly with the smtp or imap-proxy scope is refused (400)"},
         {"method": "GET", "path": "/v1/tokens/{token}", "description": "Get one token's record (never the token value)"},
         {"method": "GET", "path": "/v1/tokens/{token}/log", "description": "Read the token's audit log, when the tokenAuditLog setting is on"},
         {"method": "DELETE", "path": "/v1/tokens/{token}", "description": "Delete token (accepts the token value or its id hash)"}
       ],
-      "sendRestrictions": "Since 2.92.0, enforced on every sending route (submit, draft submit, delivery test) and so on the MCP send tools. replyOnly: only reference.message with action reply or reply-all, no to, cc, bcc, replyTo, envelope, headers, attachments, mailMerge, template or raw; draft submit and delivery tests refused (403 ReplyOnly with field); no SMTP login. sendRateLimit: counted per message (mail merge per entry, dryRun none), 429 SendRateLimited with ttl and Retry-After, 451 on the SMTP server"
+      "sendRestrictions": "Since 2.92.0, enforced on every sending route (submit, draft submit, delivery test) and so on the MCP send tools. replyOnly: only reference.message with action reply or reply-all, no to, cc, bcc, replyTo, envelope, headers, attachments, mailMerge, template or raw; draft submit, delivery tests and storing a message (POST /v1/account/{account}/message, MCP create_draft) refused (403 ReplyOnly, with field when a field caused it); no SMTP or IMAP proxy login. sendRateLimit: counted per message (mail merge per entry, dryRun none), 429 SendRateLimited with ttl and Retry-After, 451 on the SMTP server"
     },
     "blocklists": {
       "description": "Manage email address blocklists",
@@ -361,12 +368,13 @@
       {"name": "search_docs", "scope": "every credential", "behavior": "read-only", "description": "Keyword search over the agent documentation the endpoint serves; returns up to five sections with their emailengine://docs/ URIs. Wraps no route. Since 2.92.0"}
     ],
     "resources": {"uriTemplate": "emailengine://account/{account}", "description": "Each connected account the credential can see, readable as JSON", "maxListed": 500},
-    "docResources": {"uriTemplate": "emailengine://docs/{slug}", "slugs": ["getting-started", "search", "sending", "webhooks", "webhook-routes", "backends", "errors"], "mimeType": "text/markdown", "description": "Documentation written for agents, listed after the account resources and offered to every credential. A failed tool result ends with a pointer to the matching document. Since 2.92.0"},
+    "docResources": {"uriTemplate": "emailengine://docs/{slug}", "slugs": ["getting-started", "search", "sending", "webhooks", "webhook-routes", "agent-mailboxes", "backends", "errors"], "mimeType": "text/markdown", "description": "Documentation written for agents, listed after the account resources and offered to every credential. A failed tool result ends with a pointer to the matching document. Since 2.92.0"},
     "prompts": {"description": "Workflows offered by prompts/list and prompts/get, each only to a credential offered every tool it needs; a credential bound to one account gets no account argument. Since 2.92.0", "items": [
       {"name": "triage-inbox", "arguments": ["account", "folder"], "requires": ["list_mailboxes", "list_messages", "get_message"]},
       {"name": "draft-reply", "arguments": ["account", "message (required)", "points"], "requires": ["search_messages", "get_message", "create_draft"]},
       {"name": "diagnose-account", "arguments": ["account"], "requires": ["get_account", "get_account_logs"]},
-      {"name": "add-mailbox", "arguments": ["email"], "requires": ["create_account_setup_link"]}
+      {"name": "add-mailbox", "arguments": ["email"], "requires": ["create_account_setup_link"]},
+      {"name": "wake-on-new-mail", "arguments": ["account", "url (required)", "folder"], "requires": ["create_webhook_route"]}
     ]},
     "limits": {"toolResultBytes": 131072, "messageBodyCharacters": 32768, "messageTextCharacters": 65536, "listingPageSize": 100, "inlineAttachmentBytes": 1048576, "resourceSubscriptionsPerRequest": 20, "listenStreamsPerCredential": 4},
     "oauth": {

@@ -6,7 +6,7 @@ description: Quick reference for AI coding assistants building EmailEngine integ
 
 # EmailEngine AI Agent Reference
 
-This document is designed for AI coding assistants helping developers integrate with the EmailEngine API. It provides a consolidated, machine-parseable overview of all capabilities, endpoints, and patterns.
+This document is designed for AI coding assistants helping developers integrate with the EmailEngine API. It provides a consolidated, machine-parseable overview of all capabilities, endpoints, and patterns. For the other resources written for coding agents (the EmailEngine Agent Skill, `/llms.txt`, `/llms-full.txt` and `/capabilities.json`), see [Resources for Coding Agents](/docs/reference/agent-skill).
 
 ## What EmailEngine Does
 
@@ -220,7 +220,7 @@ Since 2.92.0 webhook routes can be written through the API (before that, only in
 | `GET` | `/v1/tokens/{token}/log` | Read the token's audit log, when the audit log is enabled |
 | `DELETE` | `/v1/tokens/{token}` | Delete token (accepts the token value or its `id` hash) |
 
-Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft submit, delivery test), so to the MCP send tools too. `replyOnly`: a send must be `reference.message` with `action` `reply` or `reply-all` and no `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`; draft submit and delivery tests are refused (403 `ReplyOnly` with `field`); the token cannot log in to the SMTP server or be minted with the `smtp` scope. `sendRateLimit` counts messages (one per mail merge entry, none for `dryRun`), refuses over the limit with 429 `SendRateLimited` plus `ttl` and `Retry-After`, and 451 on the SMTP server. A restricted token can only mint tokens that keep its send restrictions.
+Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft submit, delivery test), so to the MCP send tools too. `replyOnly`: a send must be `reference.message` with `action` `reply` or `reply-all` and no `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`; draft submit, delivery tests and storing a message (`POST /v1/account/{account}/message`, MCP `create_draft`) are refused (403 `ReplyOnly`, with `field` when a field caused it); the token cannot log in to the SMTP server or the IMAP proxy, or be minted with the `smtp` or `imap-proxy` scope. `sendRateLimit` counts messages (one per mail merge entry, none for `dryRun`), refuses over the limit with 429 `SendRateLimited` plus `ttl` and `Retry-After`, and 451 on the SMTP server. A restricted token can only mint tokens that keep its send restrictions.
 
 ### Blocklists
 
@@ -265,8 +265,8 @@ Not to be confused with the public documentation MCP server at `https://mcp.emai
 | Protocol revisions | `2026-07-28` (modern, per-request `_meta` plus mirrored headers), `2025-11-25` and `2025-06-18` (legacy `initialize` handshake) |
 | Authentication | `Authorization: Bearer <token>`. Prefer a token with the `mcp` scope (mail tools), the `mcp-manage` scope (instance management tools) or both; either opens this endpoint only and is refused by `/v1` |
 | Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `subscriptions/listen` |
-| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `backends`, `errors`, since 2.92.0) |
-| Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, each listed only for a credential offered every tool it needs (since 2.92.0) |
+| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `agent-mailboxes`, `backends`, `errors`, since 2.92.0) |
+| Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, `wake-on-new-mail`, each listed only for a credential offered every tool it needs (since 2.92.0) |
 | OAuth | `mcpOAuthEnabled` plus a Service URL adds dynamic client registration and an authorization code + PKCE flow for web connectors |
 
 Every tool call is dispatched as the equivalent REST request with the caller's own credential, so scopes, permission narrowing, account binding, IP and referrer restrictions, rate limits, send restrictions and the audit log all apply unchanged. On the `2026-07-28` revision, a `tools/call` of a sending tool whose `_meta` declares form elicitation first answers `resultType: "input_required"` with an `elicitation/create` form (`confirm_send`) and a signed `requestState`; the client retries with `inputResponses` and the state, and only `accept` with `confirm: true` sends (since 2.92.0). `tools/list` is filtered per credential, and a token bound to one account gets tools with no `account` argument (the binding is applied on dispatch).
@@ -970,4 +970,5 @@ The `POST /v1/account/{account}/search` endpoint searches one folder, named by t
 - [Webhook Events Reference](/docs/reference/webhook-events) - Complete webhook payload docs
 - [Quick Reference](/docs/reference/quick-reference) - Tables for common lookups
 - [MCP for AI Agents](/docs/mcp) - Tool set, access control and protocol details for agent access
+- [Resources for Coding Agents](/docs/reference/agent-skill) - The EmailEngine Agent Skill, `llms.txt` and the other files for coding agents
 - [Machine-Readable Capabilities](/capabilities.json) - JSON capabilities manifest

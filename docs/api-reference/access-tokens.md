@@ -98,7 +98,7 @@ The token value cannot be recovered from the `id`. `DELETE /v1/tokens/{token}` a
 6. Click **Generate a token**
 7. Copy the token (shown only once)
 
-Since v2.92.0 the form starts with only the **API** scope ticked; earlier versions started with **All scopes**. The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**.
+Since v2.92.0 the form starts with only the **API** scope ticked; earlier versions started with **All scopes**. The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**. A token with **Reply-only** and the **IMAP Proxy** scope is refused when the form is submitted.
 
 ![Create token form](/img/screenshots/token-new-form.png)
 _The token form takes a description, an optional account binding and the allowed scopes, and can narrow what the token may do. The generated token value is shown only once_
@@ -184,7 +184,7 @@ A token that is limited to sending replies or has a send limit can likewise only
 - `scopes` (array): Token scopes, default `["api"]`. One or more of `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage`
 - `account` (string): Account ID this token is bound to
 - `permissions` (object): `actions` and `groups` allowlists, or a `grants` pair list, see [Permissions](#permissions)
-- `restrictions` (object): IP, referrer and rate limits, and since v2.92.0 the send restrictions `replyOnly` and `sendRateLimit`, see [Token Restrictions](#token-restrictions). A token with `replyOnly` and the `smtp` scope is refused with `400`, because the SMTP server never admits a reply-only token
+- `restrictions` (object): IP, referrer and rate limits, and since v2.92.0 the send restrictions `replyOnly` and `sendRateLimit`, see [Token Restrictions](#token-restrictions). A token with `replyOnly` and the `smtp` or `imap-proxy` scope (or `*`) is refused with `400`, because neither the SMTP server nor the IMAP proxy admits a reply-only token
 - `metadata` (string): Arbitrary JSON, stored with the token and returned by `GET /v1/tokens/{token}`
 - `expires` (date-time): When the token stops working. Omit for a token that never expires. An expired token is refused and its record is removed the next time it is presented or listed
 
@@ -394,7 +394,7 @@ Each entry names the moment, the client address, the request, and what happened 
 | `action`, `group` | The permission the operation resolved to |
 | `account` | The account the request named, when it named one |
 | `status` | `allowed` or `denied` |
-| `reason` | Why a denied request was refused: `scope`, `account`, `address`, `referrer` or `rateLimit` for a token-level refusal, `action`, `group`, `grant` or `restricted` when the `permissions` record refused it, `malformed` or `unclassified` when the record or the route could not be read, and `username` or `ip` when the SMTP server or the IMAP proxy refused the login, and since v2.92.0 `replyOnly` when the SMTP server refused a reply-only token. `null` when allowed |
+| `reason` | Why a denied request was refused: `scope`, `account`, `address`, `referrer` or `rateLimit` for a token-level refusal, `action`, `group`, `grant` or `restricted` when the `permissions` record refused it, `malformed` or `unclassified` when the record or the route could not be read, and `username` or `ip` when the SMTP server or the IMAP proxy refused the login, and since v2.92.0 `replyOnly` when the SMTP server or the IMAP proxy refused a reply-only token. `null` when allowed |
 
 Retention is bounded per token by [`EENGINE_TOKEN_LOG_ENTRIES`](/docs/configuration/environment-variables#security--access-control), 1000 by default, and [`EENGINE_TOKEN_LOG_AGE`](/docs/configuration/environment-variables#security--access-control), seven days by default, whichever is reached first. The log lives in Redis, so both limits cost memory across every token that has one.
 
@@ -587,7 +587,7 @@ Both are enforced on every API route that sends: [`POST /v1/account/{account}/su
 - leave out `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` and `raw`. Custom headers are refused as a whole, because a header name such as `"Bcc "` is normalized into a real recipient header
 - not set `reference.forwardAttachments` or `reference.ignoreMissing`
 
-`subject`, `text`, `html`, `from`, `reference.inline` and `sendAt` are allowed. Sending a stored draft and starting a delivery test are refused outright, since neither is a reply. A refused request answers `403` with the code `ReplyOnly` and a `field` naming the field to drop:
+`subject`, `text`, `html`, `from`, `reference.inline` and `sendAt` are allowed. Sending a stored draft and starting a delivery test are refused outright, since neither is a reply. Storing a message with [`POST /v1/account/{account}/message`](/docs/api/post-v-1-account-account-message), which the MCP tool `create_draft` wraps, is refused as well: a reply takes its recipients from the message it answers, so a stored message with a `From` and `Cc` of the token's choosing would let a reply-all pick its recipients after all. A refused request answers `403` with the code `ReplyOnly`, and a refused field is named in `field`:
 
 ```json
 {
@@ -599,7 +599,7 @@ Both are enforced on every API route that sends: [`POST /v1/account/{account}/su
 }
 ```
 
-A reply-only token cannot log in to the SMTP interface, because an SMTP submission names its own recipients; the login fails with `Access denied, this token can only send replies through the API`. For the same reason, minting a reply-only token with the `smtp` scope is refused. The IMAP proxy sends nothing and is not affected.
+A reply-only token cannot log in to the [SMTP interface](/docs/sending/smtp-interface), because an SMTP submission names its own recipients, or to the [IMAP proxy](/docs/receiving/imap-proxy-server), because an `APPEND` there stores a message just as the API route does. Either login fails with `Access denied, this token can only send replies through the API`. For the same reason, minting a reply-only token with the `smtp` or `imap-proxy` scope is refused.
 
 #### Send limit
 

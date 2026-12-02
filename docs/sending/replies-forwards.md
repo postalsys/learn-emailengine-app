@@ -157,7 +157,7 @@ You can override any automatically set fields:
 
 Be careful: overriding recipients or subject may break email threading.
 
-A [reply-only](/docs/api-reference/access-tokens#reply-only) access token (since v2.92.0) cannot override the recipients: it may send only a `reply` or `reply-all` to a message that exists, without `to`, `cc`, `bcc`, `replyTo`, custom headers, attachments, `forwardAttachments` or `ignoreMissing`. The subject and body are still its own.
+A [reply-only](/docs/api-reference/access-tokens#reply-only) access token (since v2.92.0) cannot override the recipients: it may send only a `reply` or `reply-all` to a message that exists, without `to`, `cc`, `bcc`, `replyTo`, custom headers, attachments, `forwardAttachments` or `ignoreMissing`. The subject and body are still its own. It cannot store a message to reply to either, since that message's `From` and `Cc` would become the reply's recipients.
 
 ## Forwarding Emails
 

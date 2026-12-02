@@ -15,8 +15,8 @@ EmailEngine ships an MCP server. Point an AI agent at `POST /mcp`, hand it an ac
 To let an agent search this documentation, the API reference and the EmailEngine source while it helps you set up an instance, connect the public [Documentation MCP Server](/docs/mcp/documentation-server) at `https://mcp.emailengine.app`. It needs no token and is separate from the endpoint described on this page. The endpoint on your instance carries a smaller set of its own, the [agent documentation](/docs/mcp/agent-documentation), written for an agent that uses the tools.
 :::
 
-:::info[Beta]
-MCP support shipped in EmailEngine v2.79.2 (2026-08-22) as a labeled beta, and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). The endpoint is off by default, and the tool set may still change between releases. Everything below is stable enough to build on, but pin a version if you need the tool list to be frozen.
+:::info[Release history]
+MCP support shipped in EmailEngine v2.79.2 (2026-08-22), and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). Both were labeled beta until v2.92.0, which dropped the label. The endpoint is still off by default (see [Enable the endpoint](#enable-the-endpoint)), and it is not part of the [OpenAPI document](/docs/api-reference/openapi-spec): the tools describe themselves through `tools/list`.
 :::
 
 ## What an agent can do
@@ -47,7 +47,7 @@ Nothing in either set mints a token or reads a stored credential; see [What an M
 
 Each connected account is also published as an MCP resource (`emailengine://account/{account}`), so clients that browse resources can see what the credential reaches without calling a tool.
 
-Every credential, whatever its scopes, is also offered documentation written for agents, as `emailengine://docs/` resources and through the `search_docs` tool, and the endpoint offers ready-made workflows as MCP prompts (`triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`) to the credentials that hold the tools each one needs. Both arrived in v2.92.0; see [Agent Documentation and Prompts](/docs/mcp/agent-documentation).
+Every credential, whatever its scopes, is also offered documentation written for agents, as `emailengine://docs/` resources and through the `search_docs` tool, and the endpoint offers ready-made workflows as MCP prompts (`triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, `wake-on-new-mail`) to the credentials that hold the tools each one needs. Both arrived in v2.92.0; see [Agent Documentation and Prompts](/docs/mcp/agent-documentation).
 
 See the [Tools Reference](/docs/mcp/tools) for arguments, results and the REST endpoint behind each tool.
 
@@ -178,6 +178,7 @@ If the response lists fewer tools than you expect, that is the per-credential fi
 - [Access Control](/docs/mcp/access-control) - scopes, access levels, account binding and what an agent can never reach
 - [Protocol Reference](/docs/mcp/protocol) - protocol revisions, methods, error codes and the OAuth endpoints, for client developers
 - [Documentation MCP Server](/docs/mcp/documentation-server) - the public server at mcp.emailengine.app for searching the documentation and source code
+- [Resources for Coding Agents](/docs/reference/agent-skill) - the EmailEngine Agent Skill, `llms.txt` and `capabilities.json`, for an agent writing code against EmailEngine
 
 ## See Also
 

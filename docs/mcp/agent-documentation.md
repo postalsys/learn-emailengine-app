@@ -9,8 +9,8 @@ description: The documentation the EmailEngine MCP endpoint serves to agents as 
 
 Besides the tools, the MCP endpoint of every EmailEngine instance serves two things an agent can use to work out what to do: a set of documents written for agents, and a few ready-made workflows offered as MCP prompts. Both were added in EmailEngine v2.92.0.
 
-:::info[Beta]
-MCP support is a labeled beta and off by default; see [Enable the endpoint](/docs/mcp#enable-the-endpoint). The documents and prompts described here may change between releases.
+:::note
+The MCP endpoint is off by default; see [Enable the endpoint](/docs/mcp#enable-the-endpoint). Documents and prompts are added between releases, so `resources/list` and `prompts/list` on the instance are the authority for what it serves.
 :::
 
 ## Agent documentation
@@ -24,6 +24,7 @@ The documents are Markdown files that ship inside EmailEngine, so an instance wi
 | `emailengine://docs/sending` | Sending email | Sending, replying, forwarding, drafting and scheduling, and following a queued message to its outcome |
 | `emailengine://docs/webhooks` | Webhooks | Which events are posted, what a delivery looks like, verifying its signature, retries and routing |
 | `emailengine://docs/webhook-routes` | Webhook routes | Creating, changing, testing and deleting custom webhook routes with the code-free filter, and what restricted credentials can not do (since v2.92.0) |
+| `emailengine://docs/agent-mailboxes` | Agent mailboxes | Giving an agent its own account and a bound token, and waking it on new mail with a webhook route. See [Waking an AI Agent on New Mail](/docs/webhooks/webhook-routing#waking-an-ai-agent-on-new-mail) |
 | `emailengine://docs/backends` | IMAP, Gmail API and Microsoft Graph | What changes for an agent depending on the account's backend |
 | `emailengine://docs/errors` | Errors and what to do about them | The error responses, what each means, and the next step for an agent |
 
@@ -104,8 +105,9 @@ Both servers have a tool named `search_docs`. When both are connected, the clien
 | `draft-reply` | `account`, `message` (required), `points` | `search_messages`, `get_message`, `create_draft` | Find a message, write a reply, and save it with `create_draft` and a `reference` to that message, without calling `send_message` or `send_draft` |
 | `diagnose-account` | `account` | `get_account`, `get_account_logs` | Read the account's state and logs, explain why it is not working, and ask before changing anything |
 | `add-mailbox` | `email` | `create_account_setup_link` | Create a one-time link to the hosted setup form, without asking for a password or calling `create_account` with credentials |
+| `wake-on-new-mail` | `account`, `url` (required), `folder` (default the inbox) | `create_webhook_route` | Confirm the target with the user, then create a webhook route that posts a short notice of each new message in the folder to `url`, with the code-free filter only. See [Waking an AI Agent on New Mail](/docs/webhooks/webhook-routing#waking-an-ai-agent-on-new-mail) |
 
-All arguments are strings. `message` takes a message id or a description such as the sender and subject; `points` is what the reply should say. An empty `account` makes the prompt ask the agent to call `list_accounts` and ask the user which account is meant when there is more than one.
+All arguments are strings. `url` is the https address of the agent runner that receives the notices. `message` takes a message id or a description such as the sender and subject; `points` is what the reply should say. An empty `account` makes the prompt ask the agent to call `list_accounts` and ask the user which account is meant when there is more than one.
 
 ### Which prompts a credential sees
 
@@ -151,7 +153,7 @@ The result has the prompt's `description` and one `user` message with the render
 }
 ```
 
-Argument values are trimmed, cut to 200 characters and inserted as quoted strings. The following answer the JSON-RPC error `-32602` (invalid params): a prompt name the credential is not offered, an argument the prompt does not declare, a value that is not a string, and a missing required argument.
+Argument values are trimmed and inserted as quoted strings. The following answer the JSON-RPC error `-32602` (invalid params): a prompt name the credential is not offered, an argument the prompt does not declare, a value that is not a string, a missing required argument, and a value longer than 200 characters (2,048 for the `url` of `wake-on-new-mail`). A longer value is refused rather than shortened, because a shortened URL or folder name would name a different one.
 
 ## See Also
 

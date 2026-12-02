@@ -34,6 +34,11 @@ const AGENT_RESOURCES = [
     description: 'Condensed API overview for coding assistants: endpoints, webhook events, error codes and common patterns',
   },
   {
+    title: 'EmailEngine Agent Skill',
+    href: 'https://github.com/postalsys/emailengine-skills',
+    description: 'Agent Skill for coding agents: SKILL.md plus the reference documents the MCP endpoint serves, see /docs/reference/agent-skill',
+  },
+  {
     title: 'capabilities.json',
     href: '/capabilities.json',
     description: 'Machine-readable manifest of the endpoints, webhook events, account types, MCP tools and error codes',

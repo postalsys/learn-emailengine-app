@@ -11,8 +11,8 @@ The MCP endpoint exposes two tool sets behind two scopes: the **mail tools**, wh
 
 Tools are not a second implementation of the API. Each one except `search_docs` wraps a route: the tool's input schema is generated from that route's request validation, and calling the tool runs that route in-process with the caller's own credential. Anything the [API Reference](/docs/api-reference) says about an endpoint - identifier formats, provider differences, error conditions - is true of the tool that wraps it.
 
-:::info[Beta]
-The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. v2.92.0 added `get_thread`, `search_docs` and the four webhook route write tools (`create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`), and made the listing tools return messages in a short form. The set may still change between releases; the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
+:::info[Release history]
+The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. v2.92.0 added `get_thread`, `search_docs` and the four webhook route write tools (`create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`), and made the listing tools return messages in a short form; it also dropped the beta label from MCP support. Tools are still added between releases, so the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
 :::
 
 ## The catalog
@@ -417,7 +417,7 @@ The message has to be a draft: in the Drafts folder or flagged `\Draft` on IMAP,
 
 Since v2.92.0 a token can carry two [send restrictions](/docs/api-reference/access-tokens#send-restrictions), and they apply to `send_message`, `send_draft` and `create_delivery_test` exactly as they apply to the REST routes those tools wrap:
 
-- **Reply-only.** `send_message` has to set `reference.message` and `reference.action` to `reply` or `reply-all`, and may not set `to`, `cc`, `bcc`, `replyTo`, `attachments`, `template` or `reference.forwardAttachments`. `send_draft` and `create_delivery_test` are refused. A refusal is a 403 with `"code": "ReplyOnly"` and a `field` naming what to drop.
+- **Reply-only.** `send_message` has to set `reference.message` and `reference.action` to `reply` or `reply-all`, and may not set `to`, `cc`, `bcc`, `replyTo`, `attachments`, `template` or `reference.forwardAttachments`. `send_draft`, `create_delivery_test` and `create_draft` are refused: a stored message could name the recipients of a reply to it, which would let the token choose the recipients after all. Every refusal is a 403 with `"code": "ReplyOnly"`, and one caused by an argument also has a `field` naming what to drop.
 - **Send limit.** At most a set number of messages per time window. Over it the call answers 429 with `"code": "SendRateLimited"` and a `ttl` in seconds, and nothing is queued.
 
 A credential with either restriction is told so in the [server instructions](/docs/mcp/protocol#legacy-requests), so the agent learns the rule before it fails a send.

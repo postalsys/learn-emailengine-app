@@ -11,7 +11,7 @@ There are two ways for a client to authenticate against the MCP endpoint. Which 
 
 | | Static access token | OAuth sign-in |
 |---|---|---|
-| For | Desktop and self-hosted agents: Claude Code, Cursor, editor extensions, your own agent code | Web connectors that run on someone else's servers, for example a claude.ai connector |
+| For | Desktop and self-hosted agents: Claude Code, Cursor, editor extensions, your own agent code | Connectors that run on someone else's servers, for example a Claude Desktop or claude.ai custom connector |
 | You provide | The endpoint URL and a token | The endpoint URL only |
 | Credential created | By you, in the admin interface, the API or the CLI | By the client, after you approve it in the browser |
 | Extra setup | None | `mcpOAuthEnabled` plus a Service URL |
@@ -44,38 +44,79 @@ The line under the radios counts the tools the resulting credential would actual
 Press **Generate connection command**:
 
 ![Generated MCP client configuration](/img/screenshots/mcp-connect-generated.png)
-_The generated JSON configuration and command line, carrying the new token. The token value is shown once_
+_The generated setup, carrying the new token. The token value is shown once_
 
 ### 2. Paste it into the client
 
-**JSON configuration** (Cursor, project-level `.mcp.json` files, most clients configured through a file):
+Since v2.92.0 the result is split into one tab per client: **Claude Code**, **Cursor**, **Claude Desktop** and **Other clients**. The same tabs, with `<access token>` in place of a token, are shown under the generator for setting up a client with a token you already have. Before v2.92.0 the page showed one JSON configuration and one Claude Code command.
 
-```json
-{
-  "mcpServers": {
-    "emailengine": {
-      "type": "http",
-      "url": "https://emailengine.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_ACCESS_TOKEN"
-      }
-    }
-  }
-}
-```
+The examples below use `https://emailengine.example.com/mcp` and `YOUR_ACCESS_TOKEN`; the page fills in your [endpoint address](#4-endpoint-address) and the token.
 
-Some clients name the top-level key `servers` instead of `mcpServers`, and some omit `type`. The three values that matter are the URL, the transport (HTTP, not stdio) and the `Authorization` header.
-
-**Claude Code:**
+**Claude Code.** Run the command in the project directory:
 
 ```bash
 claude mcp add --transport http emailengine https://emailengine.example.com/mcp \
-  --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
+    --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Any other command-line client** registers an HTTP MCP server with a similar command; check the client's own documentation for the flag names.
+It adds the server to the current project, for you only. Add `--scope user` to make it available in every project.
+
+**Cursor.** Save this as `.cursor/mcp.json` in the project, or as `~/.cursor/mcp.json` for every project. If the file already exists, add the `emailengine` entry to its `mcpServers`:
+
+```json
+{
+    "mcpServers": {
+        "emailengine": {
+            "url": "https://emailengine.example.com/mcp",
+            "headers": {
+                "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+            }
+        }
+    }
+}
+```
+
+**Claude Desktop and claude.ai.** These take no access token. They add a remote MCP server as a custom connector (**Settings** > **Connectors** > **Add custom connector**), which signs in with OAuth and connects through Anthropic's servers, so the instance has to be reachable from the internet. Follow [Web connectors](#web-connectors-oauth-sign-in) below.
+
+**Other clients.** The **Other clients** tab has three blocks. The JSON configuration is the shape most JSON-configured clients read, for example a project-level `.mcp.json`:
+
+```json
+{
+    "mcpServers": {
+        "emailengine": {
+            "type": "http",
+            "url": "https://emailengine.example.com/mcp",
+            "headers": {
+                "Authorization": "Bearer YOUR_ACCESS_TOKEN"
+            }
+        }
+    }
+}
+```
+
+Some clients, VS Code among them, name the top-level key `servers` instead of `mcpServers`. For a client configured some other way, these are the three values it needs:
+
+```text
+URL:       https://emailengine.example.com/mcp
+Transport: Streamable HTTP
+Header:    Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+The endpoint speaks Streamable HTTP without sessions, and the token goes in the `Authorization` header of every request. To test the token and the address before configuring anything, send an `initialize` request:
+
+```bash
+curl https://emailengine.example.com/mcp \
+    -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "Accept: application/json, text/event-stream" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
+```
+
+A working token answers with the server name and its instructions.
 
 **Your own agent code.** MCP client libraries exist for the major agent frameworks. Point the client at the same URL with the same header - EmailEngine is a plain Streamable HTTP MCP server, with no vendor-specific handshake. If you are writing the transport yourself, see the [Protocol Reference](/docs/mcp/protocol).
+
+A coding agent that writes code against EmailEngine, rather than working with mail itself, can also load the [EmailEngine Agent Skill](/docs/reference/agent-skill); the page links to it below the generator.
 
 ### 3. Minting the token outside the admin interface
 

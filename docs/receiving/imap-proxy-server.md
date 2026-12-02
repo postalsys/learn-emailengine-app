@@ -203,6 +203,7 @@ curl -X POST https://emailengine.example.com/v1/tokens \
 - `scopes`: Must include `"imap-proxy"` for proxy access
 - `description`: Required token description for identification
 - `restrictions.addresses`: Optional IP restrictions (CIDR notation)
+- `restrictions.replyOnly`: Not allowed with `imap-proxy`; minting such a token is refused with `400` (since v2.92.0)
 
 **Response:**
 
@@ -507,6 +508,7 @@ Every refusal is a tagged `NO` with a response code and one of these texts:
 | `NO [AUTHENTICATIONFAILED] Access denied, invalid scope` | The token does not carry the `imap-proxy` scope |
 | `NO [AUTHENTICATIONFAILED] Access denied, traffic not accepted from this IP` | The token's address restriction does not include the client's address |
 | `NO [AUTHENTICATIONFAILED] Access denied, token permissions do not allow this` | The token carries a `permissions` record that withholds one of the grants an IMAP session needs: read, write and delete on messages, write and delete on mailboxes. The session is checked once at login, so a token narrowed below that is refused outright |
+| `NO [AUTHENTICATIONFAILED] Access denied, this token can only send replies through the API` | The token is [reply-only](/docs/api-reference/access-tokens#reply-only). Since v2.92.0, because an `APPEND` could store a message whose `From` and `Cc` a reply-all would then answer. Minting a reply-only token with the `imap-proxy` scope is refused as well |
 | `NO [AUTHENTICATIONFAILED] Too many failed authentication attempts, try again later` | The [login budget](#connection-and-login-limits) for this client address is spent |
 | `NO [ACCOUNTDISABLED] IMAP is not supported for API-based accounts` | The account syncs through the Gmail API or Microsoft Graph, so there is no IMAP session to relay |
 | `NO [UNAVAILABLE] Invalid response: 503 Service Unavailable` | The text names the failure. The account's credentials come from an [authentication server](/docs/accounts/authentication-server) that is unreachable or answering `408`, `429` or `5xx`. Since v2.80.0 this is answered as a temporary failure rather than as a wrong password, so a mail client retries instead of asking the user to retype the token |
