@@ -141,7 +141,8 @@ Add the following permissions:
 
 - `Mail.ReadWrite` - Read and write mail in all mailboxes
 - `Mail.Send` - Send mail as any user
-- `User.Read.All` - Read all users' profiles (needed for mailbox resolution)
+
+Optionally add `User.Read.All` (read all users' profiles). EmailEngine uses it only to read each mailbox owner's preferred language and set the account locale. Accounts connect without it; EmailEngine then logs a warning naming the permission and tries again at the next reconnect.
 
 :::danger[Application Permissions, Not Delegated]
 Make sure you select **Application permissions**, not **Delegated permissions**. These are in separate tabs when adding permissions. Application permissions apply to the app itself and require admin consent. Delegated permissions apply on behalf of a signed-in user and are used in the delegated access flow.
@@ -431,7 +432,7 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 
 **Principle of Least Privilege:**
 
-- `Mail.ReadWrite`, `Mail.Send`, and `User.Read.All` are the minimum required permissions
+- `Mail.ReadWrite` and `Mail.Send` are the minimum required permissions; `User.Read.All` is optional and only used for locale detection
 - Review permissions periodically and remove any that are no longer needed
 - Consider using separate applications for read-only and read-write access patterns
 - Document why each permission is needed for compliance audits

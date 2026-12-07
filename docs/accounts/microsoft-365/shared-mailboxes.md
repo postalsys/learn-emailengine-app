@@ -150,9 +150,9 @@ Application access does not need them.
 
 | Scope | Purpose |
 |---|---|
-| `User.ReadBasic.All` | Resolve shared mailbox identity |
 | `Mail.ReadWrite.Shared` | Read and write mail in shared mailboxes |
 | `Mail.Send.Shared` | Send mail from shared mailboxes |
+| `User.ReadBasic.All` | Only for a send-only shared mailbox, which confirms access by reading the mailbox's profile. A shared mailbox with read access confirms it on the inbox and does not need this scope |
 
 **Step 2: Add scopes in EmailEngine**
 
@@ -160,10 +160,11 @@ Application access does not need them.
 2. Expand the **Custom scopes** section at the bottom of the form
 3. Add the same scopes to the **Additional scopes** field:
    ```
-   User.ReadBasic.All
    Mail.ReadWrite.Shared
    Mail.Send.Shared
    ```
+
+   Add `User.ReadBasic.All` as well for a send-only shared mailbox.
 4. Click **Update app** to save the changes
 
 **Step 3: Refresh OAuth2 grant**
