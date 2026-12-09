@@ -9,13 +9,15 @@ const config: Config = {
   tagline: 'Unified REST API for IMAP, SMTP, Gmail & Microsoft 365',
   favicon: 'img/favicon.ico',
 
-  // Plausible Analytics, loaded from emailengine.app rather than direct.
+  // Plausible Analytics, loaded from a.emailengine.app rather than direct.
   //
   // EasyPrivacy, which uBlock Origin and AdGuard both enable by default, carries
   // ://plausible.*/js/script. and ://plausible.*/api/event|. Both match on the
   // hostname prefix, so the direct plausible.emailengine.dev URLs load for nobody
-  // running a blocker. emailengine.app proxies them first-party (Caddy handle
-  // blocks in its vhost on srv-04, see ../emailengine-web/CLAUDE.md).
+  // running a blocker. a.emailengine.app proxies them first-party (its Caddy vhost
+  // on srv-04 maps /pv.js and /e to Plausible), the same as the emailengine.app
+  // pages use. emailengine.app itself is on GitHub Pages and has no /a/ routes
+  // any more: pointing here at emailengine.app/a/ silently stops the analytics.
   //
   // This site is a subdomain of emailengine.app, so a blocker treats those
   // requests as first-party: uBlock, AdGuard and EasyList all define third-party
@@ -25,11 +27,11 @@ const config: Config = {
   // learn.emailengine.app, which has no such route.
   scripts: [
     {
-      src: 'https://emailengine.app/a/pv.js',
+      src: 'https://a.emailengine.app/pv.js',
       defer: true,
       // use aggregated domain
       'data-domain': 'emailengine.app',
-      'data-api': 'https://emailengine.app/a/e',
+      'data-api': 'https://a.emailengine.app/e',
     },
     // The docs assistant (the "Ask AI" button). Served by the emailengine-docs-chat service,
     // which renders inside its own shadow root, so no styles leak in either direction.
