@@ -19,6 +19,7 @@ This page is the reference for the message resource: the fields a message carrie
 | [Retrieve message text](/docs/api/get-v-1-account-account-text-text) | `GET /v1/account/{account}/text/{text}` | `read` / `message` |
 | [Download attachment](/docs/api/get-v-1-account-account-attachment-attachment) | `GET /v1/account/{account}/attachment/{attachment}` | `read` / `message` |
 | [Download raw message](/docs/api/get-v-1-account-account-message-message-source) | `GET /v1/account/{account}/message/{message}/source` | `read` / `message` |
+| List meeting invitations in a message | `GET /v1/account/{account}/message/{message}/invitations` | `read` / `message` |
 | [Upload message](/docs/api/post-v-1-account-account-message) | `POST /v1/account/{account}/message` | `write` / `message` |
 | [Update message](/docs/api/put-v-1-account-account-message-message) | `PUT /v1/account/{account}/message/{message}` | `write` / `message` |
 | [Move a message](/docs/api/put-v-1-account-account-message-message-move) | `PUT /v1/account/{account}/message/{message}/move` | `write` / `message` |
@@ -186,7 +187,7 @@ The [`messageNew`](/docs/webhooks/messagenew) webhook carries `otp` only when th
 }
 ```
 
-`encodedSize` is the size as stored in the message, base64 encoded, so the decoded file is roughly three quarters of it. `embedded` marks a part of a `multipart/related` body, `inline` a part meant to be shown in place rather than listed, `encodedInMessage` a part that belongs to an attached `message/rfc822` rather than to the message itself, and `contentId` is what a `cid:` URL in the HTML refers to. `method` is present on iCalendar attachments and carries the calendar method (`REQUEST`, `REPLY`, `CANCEL`). The attachment endpoint returns the decoded file with its own content type, not a JSON wrapper; see [Attachments](/docs/receiving/attachments).
+`encodedSize` is the size as stored in the message, base64 encoded, so the decoded file is roughly three quarters of it. `embedded` marks a part of a `multipart/related` body, `inline` a part meant to be shown in place rather than listed, `encodedInMessage` a part that belongs to an attached `message/rfc822` rather than to the message itself, and `contentId` is what a `cid:` URL in the HTML refers to. `method` is present on iCalendar attachments and carries the calendar method (`REQUEST`, `REPLY`, `CANCEL`); [meeting invitations](#meeting-invitations) reads what such a part says. The attachment endpoint returns the decoded file with its own content type, not a JSON wrapper; see [Attachments](/docs/receiving/attachments).
 
 ## Request and Response Conventions
 
@@ -227,6 +228,10 @@ The MCP tools `list_messages`, `search_messages` and `get_thread` always ask for
 ### Message details and text
 
 `GET /v1/account/{account}/message/{message}` returns no body unless `textType` is `plain`, `html` or `*`. `maxBytes` caps each body and sets `text.hasMore`; `webSafeHtml=true` returns the HTML processed for display, which also turns on `preProcessHtml` and `embedAttachedImages` unless `embedAttachedImages=false` is sent explicitly; `markAsSeen=true` adds the `\Seen` flag while fetching. `GET /v1/account/{account}/text/{text}` takes `textType`, `maxBytes` and `webSafeHtml` with the `text.id` from the message. See [Web-Safe HTML](/docs/receiving/web-safe-html).
+
+### Meeting invitations
+
+`GET /v1/account/{account}/message/{message}/invitations` (since v2.93.0) reads the calendar parts of a message, its `text/calendar` parts and attached `.ics` files, and answers `{ "invitations": [...] }`: per part, the method and every event with its times, organizer and attendees, and which attendee is the account. A message without calendar data answers an empty list. To accept, tentatively accept or decline an invitation, use `POST /v1/account/{account}/message/{message}/rsvp`, which is a send and is described on the [Sending API](/docs/api-reference/sending-api#answering-meeting-invitations). Calendars themselves are covered in [Calendars, Contacts and Tasks](/docs/calendars-contacts).
 
 ### Flags and labels
 

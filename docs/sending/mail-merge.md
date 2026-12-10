@@ -29,6 +29,9 @@ Each `mailMerge` entry accepts these fields:
 | `params` | Values for the Handlebars placeholders in this recipient's copy |
 | `messageId` | A Message-ID for this recipient's copy, instead of a generated one |
 | `sendAt` | When to send this copy. Overrides the message-level `sendAt` |
+| `otp` | A one-time passcode for this copy's `OTP-Token` header. Overrides the message-level `otp` (see [Per-Recipient One-Time Passcodes](#per-recipient-one-time-passcodes)) |
+
+A request carries 1 to 1000 entries; since v2.84.2 a longer list is refused with a validation error, so split a larger audience over several calls.
 
 Because each entry supplies its own addressing and rendering, the message-level `to`, `cc`, `bcc`, `envelope`, `raw`, and `render` fields are rejected when `mailMerge` is present, and a message-level `messageId` is ignored. There is no per-recipient `cc` or `bcc`; a copy goes to its one `to` address.
 

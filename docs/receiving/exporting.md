@@ -75,6 +75,10 @@ With `includeAttachments`, a message larger than 50 MB is skipped entirely and c
 
 The request is refused with `429` and the message `Maximum concurrent exports reached` when the account already has `exportMaxConcurrent` exports running, or the instance has `exportMaxGlobalConcurrent`; see [Export Limits](#export-limits).
 
+### From the Admin Interface
+
+The account page in the admin interface has an **Export** button, which opens the **Export Messages** dialog. It takes a **Start Date**, an **End Date** and an **Include attachments** checkbox, and exports the default folders with both text types and the default text size. While the export runs, the dialog shows its status, phase and progress, and **Download export** fetches the file once it has completed. A badge on the **Export** button shows when the latest export of the account is queued or running.
+
 ## Monitoring Export Progress
 
 Check export status using the [Get Export Status API endpoint](/docs/api/get-v-1-account-account-export-exportid):
@@ -162,7 +166,7 @@ Export jobs are processed by dedicated worker threads. You can tune concurrency 
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `EENGINE_WORKERS_EXPORT` | env | 1 | Export worker threads |
+| `EENGINE_WORKERS_EXPORT` | env | 1 | Export worker threads. Also `--workers.export` or `[workers] export` in the config file |
 | `EENGINE_EXPORT_QC` | env | 1 | Concurrent jobs per worker |
 | `exportMaxConcurrent` | setting | 2 | Max concurrent exports per account |
 | `exportMaxGlobalConcurrent` | setting | 8 | Max concurrent exports system-wide |
@@ -175,9 +179,11 @@ The maximum number of exports that can run simultaneously is:
 MAX_CONCURRENT = EENGINE_WORKERS_EXPORT x EENGINE_EXPORT_QC
 ```
 
-This is further capped by `exportMaxGlobalConcurrent` to prevent system overload.
+Exports accepted beyond that number wait in the queue as `queued` until a worker is free. `exportMaxConcurrent` and `exportMaxGlobalConcurrent` work differently: they are checked when an export is created, and a request over either is refused with `429` rather than queued. Queued and running exports both count toward them.
 
-**Example**: With `EENGINE_WORKERS_EXPORT=2` and `EENGINE_EXPORT_QC=2`, you can have up to 4 concurrent exports. If `exportMaxGlobalConcurrent=8`, the global limit won't be a factor. But if you set `exportMaxGlobalConcurrent=3`, only 3 exports will run concurrently even though the worker configuration allows 4.
+**Example**: With `EENGINE_WORKERS_EXPORT=2` and `EENGINE_EXPORT_QC=2`, up to 4 exports run at once. With `exportMaxGlobalConcurrent=8`, up to 8 can be accepted, 4 running and 4 waiting in the queue. With `exportMaxGlobalConcurrent=3`, the fourth request is refused with `429`, so no more than 3 run even though the workers could take 4.
+
+A license with the `singleWorkers` limit (the Developer plan) runs one export worker with one job at a time, whatever these variables say.
 
 ### What an Export Costs
 
@@ -189,7 +195,7 @@ Every request the export makes to the mail server uses the timeout in `EENGINE_E
 
 EmailEngine fetches messages in batches during export. The batch size can be tuned per email provider to optimize throughput and avoid rate limits.
 
-Configure via the [Settings API](/docs/api/post-v-1-settings):
+Configure them in the **Export settings** card under **Configuration** > **Email processing** in the admin interface, or via the [Settings API](/docs/api/post-v-1-settings):
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -231,7 +237,7 @@ Additional settings control maximum export sizes:
 
 2. **Disk I/O**: Multiple concurrent gzip streams write to `EENGINE_EXPORT_PATH` at the same time.
 
-3. **Email Provider Limits**: On a Gmail API or MS Graph account, a rate-limited batch is retried up to five times with exponential backoff starting at 5 seconds before the messages in it are skipped. On an IMAP account each message fetch that fails on a transient error is retried three times with exponential backoff starting at 2 seconds. Watch for those retries in the logs before raising the provider batch sizes.
+3. **Email Provider Limits**: On a Gmail API or MS Graph account, a rate-limited batch is retried up to five times with exponential backoff starting at 5 seconds before the messages in it are skipped. On an IMAP account a message fetch that fails on a transient error is tried up to three times in all, waiting 2 and then 4 seconds between attempts. Watch for those retries in the logs before raising the provider batch sizes.
 
 4. **Redis**: The index of messages to export lives in Redis for the life of the export and expires with it.
 
@@ -245,13 +251,15 @@ Additional settings control maximum export sizes:
 
 ### Configuration
 
-File storage is configured with environment variables (these options are not available through the settings API or UI):
+File storage and the export worker's timing are configured with environment variables. Only the retention period can also be set as a setting, `exportMaxAge`, which wins over `EENGINE_EXPORT_MAX_AGE` when set:
 
 | Environment Variable | Default | Description |
 |----------------------|---------|-------------|
-| `EENGINE_EXPORT_PATH` | OS temp dir | Directory for export files. Created if missing |
-| `EENGINE_EXPORT_MAX_AGE` | 24 hours | File retention time in milliseconds. Sets `expiresAt` on each export; the record and the file are removed after it |
+| `EENGINE_EXPORT_PATH` | OS temp dir | Directory for export files. Created if missing. Instances sharing a host may share the default directory: a file no export record names is removed only once it is past the retention window |
+| `EENGINE_EXPORT_MAX_AGE` | 24 hours | File retention time in milliseconds. Sets `expiresAt` on each export; the record and the file are removed after it. The `exportMaxAge` setting wins when set |
 | `EENGINE_EXPORT_TIMEOUT` | 5 minutes | Timeout for each request the export makes to the mail server |
+| `EENGINE_EXPORT_LOCK_DURATION` | 2 minutes | The lock of a running export. A worker that dies holding it gives the export up after this long (at least 5 seconds) |
+| `EENGINE_EXPORT_STALLED_INTERVAL` | 1 minute | How often export jobs whose lock lapsed are found and run again |
 
 ### Encryption
 
@@ -358,12 +366,12 @@ For very large exports (millions of messages):
 1. **Use date range filtering** - Split large exports into smaller date ranges
 2. **Monitor progress** - Poll the status endpoint to track completion
 3. **Handle failures gracefully** - Check the `error` field if status is `failed`; delete the failed export and create a new one (exports cannot be resumed)
-4. **Download promptly** - Files expire after the retention period set by `EENGINE_EXPORT_MAX_AGE` (default 24 hours)
+4. **Download promptly** - Files expire after the retention period set by the `exportMaxAge` setting or `EENGINE_EXPORT_MAX_AGE` (default 24 hours)
 
 ### Production Usage
 
 1. **Configure storage path** - Set the `EENGINE_EXPORT_PATH` environment variable to a dedicated volume with sufficient space
-2. **Set appropriate retention** - Adjust the `EENGINE_EXPORT_MAX_AGE` environment variable (in milliseconds) based on your download SLA
+2. **Set appropriate retention** - Adjust the `exportMaxAge` setting or the `EENGINE_EXPORT_MAX_AGE` environment variable (in milliseconds) based on your download SLA
 3. **Monitor disk space** - Large exports can consume significant disk space
 4. **Use webhooks** - Set up webhook handlers for `exportCompleted` and `exportFailed` events instead of polling
 

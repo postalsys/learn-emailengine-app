@@ -17,12 +17,12 @@ The `exportFailed` event fires when the export worker gives up on a job:
 - The account was not connected when the export started, so messages could not be listed
 - A command to the account's worker timed out
 
-Three endings do **not** send it:
+These endings do **not** send it:
 
 - An export cancelled through the [Delete Export API](/docs/api/delete-v-1-account-account-export-exportid) while it was running, and an export whose account was deleted while it ran. Both are stops the caller already knows about, and a deleted account has nothing left to deliver a webhook for
-- An export interrupted by an EmailEngine restart. The next startup marks every export that was still running as `failed` with the error `Export interrupted by application restart` and deletes its file, without a webhook. Poll the [export status](/docs/receiving/exporting#progress-fields) if an `exportCompleted` you were waiting for never arrives
+- An export interrupted by an EmailEngine restart or a crashed export worker. Since v2.87.1, an export whose queue job is still waiting or active is left to the queue: once the lock of the worker that died lapses (about two minutes), the job runs again and rebuilds the export from the start, under the same `exportId`. Only an export whose job is gone is marked `failed`, with the error `Export interrupted by application restart`, and its file deleted, without a webhook. Before v2.87.1 every export still running at startup was failed that way. Poll the [export status](/docs/receiving/exporting#progress-fields) if an `exportCompleted` you were waiting for never arrives
 
-This event is terminal. The export has stopped, will not retry on its own, and cannot be continued from where it failed.
+This event is terminal. The export has stopped, will not retry on its own, and cannot be continued from where it failed. Its record stays readable through the [export status](/docs/receiving/exporting#progress-fields) as `failed` until it expires or is deleted.
 
 ## Payload Schema
 

@@ -13,8 +13,8 @@ This repository contains the **unified Docusaurus documentation site** for Email
 
 **✅ Production Ready** - All documentation has been unified and cleaned up. The site is ready for deployment.
 
-- **139 authored documentation files** covering all EmailEngine features
-- **82 auto-generated API docs** from OpenAPI spec, plus an overview page
+- **148 authored documentation files** covering all EmailEngine features
+- **153 auto-generated API docs** from OpenAPI spec, plus an overview page
 - **~58,000 lines** of authored documentation
 - **Build status:** ✅ Passing (zero warnings after the 2026-10-01 review)
 
@@ -186,33 +186,18 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    **Screenshot Capture Scripts:**
 
    - Location: `scripts/` directory
-   - Tool: Playwright (Chromium browser automation)
+   - Tool: Playwright (Chromium), resolved from the EmailEngine checkout: run with `NODE_PATH=../emailengine/node_modules`
    - Viewport size: **1600x900** (standard resolution for documentation screenshots)
-   - Browser: Chromium in headless mode with `--ignore-certificate-errors` flag
+   - Target: a throwaway EmailEngine from source, never a real install. The usual setup is `NODE_ENV=e2e node server.js` in the EmailEngine checkout (port 7099, Redis db 14), with the admin password and an API token created through `test/e2e/helpers/bootstrap.js` (`ensureAdminSession`, `createApiToken`)
+   - Wait with `waitUntil: 'load'`, never `networkidle`: admin pages hold an SSE connection that never idles
+   - Capture a page taller than the viewport by growing the viewport to the document height, not with `fullPage: true`: the fixed sidebar and sticky top bar are repainted part way down a fullPage image. For an element capture, hide fixed and sticky elements first, through `element.style` (the admin CSP refuses an injected `<style>`)
 
-   **Available Scripts:**
+   **Available Scripts** (run them in this order on a fresh instance):
 
-   - `scripts/capture-screenshots.js` - Basic screenshot capture without authentication
-
-     - Captures 10 main UI pages (dashboard, accounts, settings, webhooks, templates, etc.)
-     - Uses `fullPage: false` for viewport screenshots, `fullPage: true` for scrollable pages
-     - Target URL configured in script (default: `https://localdev.kreata.ee`)
-
-   - `scripts/capture-api-examples.js` - API response and webhook payload screenshots
-
-     - Creates syntax-highlighted code examples for API responses
-     - Makes actual API calls to capture real responses
-     - Renders JSON responses as styled code blocks using highlight.js
-     - GitHub Dark theme for consistent appearance
-
-   - `scripts/capture-collapse-screenshots.sh` - quoted-thread collapse control for `docs/receiving/web-safe-html.md`
-     - Self-contained: boots a throwaway EmailEngine from a local checkout (`EE_REPO`, default `../emailengine`) on the isolated e2e Redis db, then tears it down. Never touches a real install
-     - Stages the conversation it photographs: provisions an Ethereal mailbox, uploads an original message and a Gmail-shaped reply that quotes it as raw RFC822, then opens the reply in the admin message browser
-     - Borrows Playwright, nodemailer and the Ethereal/bootstrap helpers from the EmailEngine checkout, so this repo needs no extra dependencies
-     - Writes `web-safe-html-collapsed.png` and `web-safe-html-expanded.png`
-     - Message bodies are constants at the top of `capture-collapse-screenshots.js` - edit those to photograph a different client's quoting style
-     - `EE_PORT=7098` if something already holds 7099, `EE_HEADED=1` to watch it, `EE_KEEP_RUNNING=1` to leave the instance up
-
+   - `scripts/capture-oauth2-screenshots.js` - `static/img/oauth2-setup/01-06` for `docs/accounts/oauth2-setup.md` and the Outlook page. Needs an instance with no OAuth2 apps (shot 01 is the empty list); creates one Outlook app. `EE_URL`, `EE_PASSWORD`
+   - `scripts/capture-screenshots.js` - the main admin UI and hosted form shots in `static/img/screenshots/` (dashboard, accounts, account page, webhooks, templates, queues, tokens, SMTP server, IMAP proxy, AI, logging, license). Stages its own demo data (`docs-demo-account` on Ethereal, a Gmail stub app, a template, queued messages). Shoots the license page unlicensed, then starts the trial. `EE_URL`, `EE_PASSWORD`, `EE_TOKEN`. Afterwards set `serviceUrl` to `https://emailengine.example.com`, so later shots show no local address
+   - `scripts/capture-extra-screenshots.js` - what the others do not cover: the Gmail app forms (`screenshots/providers/`), the calendars, contacts and tasks pages and settings (`pim-*`, `oauth2-pim-access`), suppression lists, the token audit log, and the inbox placement views (`account-subconnections`, `processing-imap-accounts`). Reuses `docs-demo-account`. The calendar shots need a CalDAV/CardDAV server in `EE_DAV_URL` (`EE_DAV_USER`, `EE_DAV_PASS`); a local Radicale with htpasswd auth is enough
+   - `scripts/capture-webhook-routing.js` - `static/img/screenshots/webhooks/` for the webhook routing pages; creates a demo route and deletes it. `EE_URL`, `EE_PASSWORD`
    - `scripts/capture-mcp-screenshots.js` - the MCP admin screenshots for `docs/mcp/*`
      - Needs `EE_URL` and `EE_PASSWORD` (every shot requires an authenticated admin session: minting a token and approving a client both refuse without one). `EE_ACCOUNT` fills the "limit to one account" fields, default `docs-demo-account`
      - Turns `mcpEnabled` and `mcpOAuthEnabled` ON, mints mcp-scoped tokens and registers a dynamic OAuth client, so point it at a throwaway instance
@@ -220,32 +205,26 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
      - The generated token is redacted in the DOM before the shot, so `mcp-connect-generated.png` never carries a live-looking credential
      - `EE_DISPLAY_URL` (e.g. `https://emailengine.example.com`) replaces the instance's own public URL in the connection snippets, for a throwaway instance whose `serviceUrl` would confuse a reader
      - Writes `mcp-settings`, `mcp-connect-token`, `mcp-connect-generated`, `mcp-connect-oauth`, `mcp-tools-catalog`, `mcp-oauth-consent`, `mcp-token-form` and `mcp-tokens-list`
+   - `scripts/capture-collapse-screenshots.sh` - quoted-thread collapse control for `docs/receiving/web-safe-html.md`
+     - Self-contained: boots a throwaway EmailEngine from a local checkout (`EE_REPO`, default `../emailengine`) on the isolated e2e Redis db (which it flushes, so run it last), then tears it down. Never touches a real install
+     - Stages the conversation it photographs: provisions an Ethereal mailbox, uploads an original message and a Gmail-shaped reply that quotes it as raw RFC822, then opens the reply in the admin message browser
+     - Borrows Playwright, nodemailer and the Ethereal/bootstrap helpers from the EmailEngine checkout, so this repo needs no extra dependencies
+     - Writes `web-safe-html-collapsed.png` and `web-safe-html-expanded.png`
+     - Message bodies are constants at the top of `capture-collapse-screenshots.js` - edit those to photograph a different client's quoting style
+     - `EE_PORT=7098` if something already holds 7099, `EE_HEADED=1` to watch it, `EE_KEEP_RUNNING=1` to leave the instance up
 
-   **Output Directories:**
-
-   - UI screenshots: `static/img/screenshots/`
-   - API examples: `static/img/examples/`
-
-   **Screenshot Timing:**
-
-   - Uses `waitUntil: 'networkidle'` or `'domcontentloaded'` for page load
-   - Adds `waitForTimeout(1000-3000ms)` for dynamic content to render
-   - Longer waits for Bull Board queues (2000ms) due to animation/loading
+   Captured by hand, because they show other products: the Google Cloud console and Microsoft Entra steps (`static/img/external/*.gif`, `static/img/outlook/`), the Render dashboard, the Gmail category tabs and the Grafana dashboard.
 
    **Running Screenshot Capture:**
 
    ```bash
-   # Basic capture (no authentication needed if EENGINE_REQUIRE_API_AUTH=false)
+   export NODE_PATH=../emailengine/node_modules EE_URL=http://127.0.0.1:7099 EE_PASSWORD=... EE_TOKEN=...
+   node scripts/capture-oauth2-screenshots.js
    node scripts/capture-screenshots.js
-
-   # API examples capture
-   node scripts/capture-api-examples.js
-
-   # Quoted-thread collapse control (boots and tears down its own EmailEngine)
+   EE_DAV_URL=http://127.0.0.1:5232/demo/ EE_DAV_USER=demo EE_DAV_PASS=demo node scripts/capture-extra-screenshots.js
+   node scripts/capture-webhook-routing.js
+   node scripts/capture-mcp-screenshots.js
    ./scripts/capture-collapse-screenshots.sh
-
-   # MCP admin screenshots (docs/mcp/*)
-   EE_URL=http://127.0.0.1:7003 EE_PASSWORD=... node scripts/capture-mcp-screenshots.js
    ```
 
    **Testing Resources:**
@@ -435,19 +414,20 @@ docs/
 ├── accounts/                # 18 files - Gmail, Outlook, OAuth2, service accounts, hosted auth
 ├── sending/                 # 17 files - Basic sending, mail merge, threading, templates, SMTP server, gateways, deliverability/
 ├── receiving/               # 13 files - Messages, searching, attachments, web safe HTML, IDs, AI processing, IMAP proxy
+├── calendars-contacts/      # 6 files  - Calendars and events, contacts, tasks, their webhooks, CalDAV/CardDAV accounts
 ├── webhooks/                # 27 files - Overview, routing, pre-processing, per-event payload docs
-├── mcp/                     # 5 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, protocol
+├── mcp/                     # 7 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, protocol
 ├── configuration/           # 11 files - Environment variables, settings reference, CLI, Redis, prepared settings
 ├── api-reference/           # 8 files - Overview, tokens, accounts, messages, sending, webhooks, OpenAPI, error codes
 ├── integrations/            # 4 files - PHP, CRM, low-code
 ├── advanced/                # 4 files  - Operations: performance, logging, monitoring, queues (sidebar label "Operations")
 ├── deployment/              # 11 files - Kubernetes, SystemD, Render, Nginx, TLS, security, admin auth, encryption, compliance, FIPS
-├── reference/               # 4 files - Webhook events, glossary, quick reference, llm-context.md
+├── reference/               # 5 files - Webhook events, glossary, quick reference, llm-context.md, agent skill
 ├── troubleshooting/         # 1 file  - Common problems and fixes
 ├── licensing/               # 1 file  - License and privacy
 ├── comparison/              # 2 files - EmailEngine vs Nylas, vs Unipile
 ├── support/                 # 2 files - Support channels, security FAQ
-└── api/                     # 82 auto-generated OpenAPI docs (DO NOT EDIT)
+└── api/                     # 153 auto-generated OpenAPI docs (DO NOT EDIT)
 
 static/
 ├── capabilities.json        # Machine-readable API capabilities (for AI agents)
@@ -889,10 +869,9 @@ npm run build
 # 2. Test production build
 npm run serve
 
-# 3. Deploy (depends on hosting platform)
-# - Render: Auto-deploy from GitHub
-# - GitHub Pages: npm run deploy
-# - Custom: Upload ./build/ directory
+# 3. Deploy: push to master. .github/workflows/deploy.yml builds the site (npm run build, which
+#    first refreshes sources/swagger.json from go.emailengine.app) and publishes build/ to GitHub
+#    Pages; static/CNAME sets the domain. `npm run deploy` is not used
 ```
 
 ## Key Concepts

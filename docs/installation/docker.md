@@ -16,6 +16,7 @@ EmailEngine provides official Docker images for easy deployment:
 - **Multi-architecture**: `linux/amd64` and `linux/arm64` manifests, each built on a runner of that architecture
 - **Self-contained**: A Node.js 24 Alpine base (since v2.79.9; earlier images ran on Node.js 22), pinned by digest, so each release fixes the Node.js version inside it; v2.87.0 moved it to Node.js 24.22.2 for [CVE-2026-111497](/docs/deployment/security#cve-2026-111497-brotli-decoder) with the application and its production dependencies. npm is removed from the runtime image, so nothing inside the container can install packages. Redis is not included
 - **Preset for containers**: The image sets `EENGINE_HOST=0.0.0.0` so the API listens on the container's interfaces, and `EENGINE_API_PROXY=true` so client addresses are read from `X-Forwarded-For`. It runs as an unprivileged user under `dumb-init`
+- **Built-in health check**: Since v2.87.1 the image declares a `HEALTHCHECK` that runs `node /emailengine/bin/healthcheck.js` every 30 seconds. It requests the liveness endpoint `/health/live` on the API's own port, bind address and TLS setting, so an orchestrator restarts the container only when the process stops answering HTTP. Readiness (workers and Redis) is `/health/ready`
 
 ## Quick Start
 
@@ -86,8 +87,8 @@ The header of the file states its own sizing: 8 GB of memory and 4 cores as the 
 After starting:
 
 - **Web UI & API:** http://localhost:3000
-- **SMTP Server:** localhost:2525. The port is published, but the SMTP submission server is off until enabled: the `.env.production` template in the repository does it through `EENGINE_SETTINGS` (see below), or use **Configuration > SMTP Server** in the admin UI
-- **IMAP Proxy:** localhost:9993. Published the same way, and likewise off until `imapProxyServerEnabled` is set, or **Configuration > IMAP Proxy** turns it on
+- **SMTP Server:** localhost:2525. The port is published, but the SMTP submission server is off until enabled: the `.env.production` template in the repository does it through `EENGINE_SETTINGS` (see below), or use **Configuration > SMTP server** in the admin UI
+- **IMAP Proxy:** localhost:9993. Published the same way, and likewise off until `imapProxyServerEnabled` is set, or **Configuration > IMAP proxy** turns it on
 
 #### Environment Configuration
 
@@ -256,7 +257,7 @@ REDIS_PASSWORD=your-secure-redis-password
 EENGINE_REDIS=redis://:your-secure-redis-password@redis:6379/2
 
 # Version pinning for stability
-EMAILENGINE_VERSION=v2.82.0
+EMAILENGINE_VERSION=v2.95.0
 
 # Bind to all interfaces (if behind reverse proxy)
 EMAILENGINE_API_BIND=0.0.0.0
@@ -274,7 +275,7 @@ RESTART_POLICY=unless-stopped
 ### Security Recommendations
 
 1. **Use Redis password:** Set `REDIS_PASSWORD` for production
-2. **Pin versions:** Specify exact versions (e.g., `EMAILENGINE_VERSION=v2.82.0`)
+2. **Pin versions:** Specify exact versions (e.g., `EMAILENGINE_VERSION=v2.95.0`)
 3. **Bind to localhost:** If using reverse proxy, keep default `127.0.0.1` binding
 4. **Restrict access:** Use firewall rules to limit port access
 5. **Enable TLS:** Use reverse proxy (Nginx/Caddy) with HTTPS
@@ -374,8 +375,8 @@ Every release publishes four tags, and master publishes one:
 
 | Tag | Points at | Use it when |
 |-----|-----------|-------------|
-| `v2.82.0` | One exact release | You want the image to change only when you change it. The safest choice for production |
-| `v2.82` | Newest patch of that minor | You want patch fixes automatically, without minor upgrades |
+| `v2.95.0` | One exact release | You want the image to change only when you change it. The safest choice for production |
+| `v2.95` | Newest patch of that minor | You want patch fixes automatically, without minor upgrades |
 | `v2` | Newest release of the v2 line | You want releases automatically. There is no v3, so this is currently the newest stable build |
 | `latest` | Newest release, same build as `v2` today | Convenience. It will follow a future major version, so avoid pinning production to it |
 | `edge` | Latest commit on master | Testing unreleased changes. Not for production |
@@ -390,7 +391,7 @@ Every release publishes four tags, and master publishes one:
 
 ```bash
 docker pull postalsys/emailengine:v2
-docker pull postalsys/emailengine:v2.82.0
+docker pull postalsys/emailengine:v2.95.0
 ```
 
 **GitHub Container Registry (alternative):**
@@ -448,7 +449,7 @@ docker images
 docker pull postalsys/emailengine:v2
 
 # Pull specific version
-docker pull postalsys/emailengine:v2.82.0
+docker pull postalsys/emailengine:v2.95.0
 
 # Remove image
 docker rmi postalsys/emailengine:v2
@@ -511,12 +512,12 @@ docker run -d \
 
 ```bash
 # Use specific version tag
-docker pull postalsys/emailengine:v2.82.0
+docker pull postalsys/emailengine:v2.95.0
 
 # In docker-compose.yml
 services:
   emailengine:
-    image: postalsys/emailengine:v2.82.0
+    image: postalsys/emailengine:v2.95.0
 ```
 
 ## Environment Variables

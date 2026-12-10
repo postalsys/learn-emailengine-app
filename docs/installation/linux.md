@@ -14,7 +14,7 @@ EmailEngine can be installed on Linux using three methods:
 
 1. **Automated Installer** (Ubuntu/Debian) - A script for fresh, public-facing servers
 2. **Binary Installation** - Standalone x86_64 executable (any distribution)
-3. **Source Installation** - Run from source for production (requires Node.js 22.19+, recommended 24+)
+3. **Source Installation** - Run from source for production (Node.js 22.19.0 or newer to start; supported range 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer)
 
 ### System Requirements
 
@@ -23,7 +23,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 ### Required Software
 
 - **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled; Redis Cluster and Amazon MemoryDB are not supported, and Amazon ElastiCache needs a replica with Multi-AZ failover. See [Redis Version](/docs/configuration/redis#redis-version) for the versions the queue library accepts
-- **Node.js 22.19+** (only for source installation, recommended 24+)
+- **Node.js** (only for source installation) - 22.19.0 is the oldest release EmailEngine starts on; the supported range is 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer
 - **OpenSSL** (for generating secrets)
 
 ### Privileges
@@ -49,7 +49,7 @@ A script that installs and wires up everything a single-server deployment needs.
 - EmailEngine binary at `/opt/emailengine`, running as the `emailengine` system user
 - Redis server from the distribution's package, with a generated password, `maxmemory-policy noeviction`, and RDB snapshots appended to `/etc/redis/redis.conf`
 - Caddy reverse proxy with automatic HTTPS, configured in `/etc/caddy/Caddyfile` with a redirect from port 80, a 100 MB request body limit, and a set of security response headers (HSTS among them)
-- SystemD service at `/etc/systemd/system/emailengine.service`, with `EENGINE_REDIS` (database 8, with the password), `EENGINE_SECRET`, `EENGINE_PORT=3000`, `EENGINE_API_PROXY=true`, `EENGINE_API_PROXY_ADDRESSES=127.0.0.1,::1` (since v2.79.8, so that only Caddy on the same host may set `X-Forwarded-For`), `EENGINE_WORKERS=8`, and `EENGINE_LOG_LEVEL=info` set in the unit. It also sets `EENGINE_INSTALL_SCRIPT=true`, which makes the admin **Upgrade** page show the instructions for this layout
+- SystemD service at `/etc/systemd/system/emailengine.service`. `EENGINE_REDIS` (database 8, with the password) and `EENGINE_SECRET` are in `/etc/emailengine.env`, owned by root with mode `600`, which the unit loads with `EnvironmentFile=` (since v2.84.2; earlier installers wrote them into the world-readable unit file). The unit itself sets `EENGINE_PORT=3000`, `EENGINE_API_PROXY=true`, `EENGINE_API_PROXY_ADDRESSES=127.0.0.1,::1` (since v2.79.8, so that only Caddy on the same host may set `X-Forwarded-For`), `EENGINE_WORKERS=8`, and `EENGINE_LOG_LEVEL=info`. It also sets `EENGINE_INSTALL_SCRIPT=true`, which makes the admin **Upgrade** page show the instructions for this layout
 - Upgrade helper script at `/opt/upgrade-emailengine.sh`
 
 :::note[This layout differs from the manual install below]
@@ -85,7 +85,7 @@ Replace `example.com` with the hostname EmailEngine will be served on. If you om
 
 **Install specific version:**
 ```bash
-sudo ./install.sh example.com 2.82.0
+sudo ./install.sh example.com 2.95.0
 ```
 
 The version is accepted with or without a leading `v`.
@@ -110,7 +110,7 @@ Once complete, open `https://example.com` to create your admin account.
 ### Important Notes
 
 - **Fresh servers only** for new installations: the script overwrites `/etc/caddy/Caddyfile` and appends to `/etc/redis/redis.conf`
-- **Supports upgrades** on existing installations: when `emailengine.service` is already active it reads the existing Redis password and secret from the unit, skips the Redis and unit configuration, and only replaces the binary
+- **Supports upgrades** on existing installations: when `emailengine.service` is already active it skips the Redis, unit and credentials-file steps and only replaces the binary
 - **Public-facing server required** for a new installation, because Caddy provisions the TLS certificate during the run
 
 ### Upgrading
@@ -122,7 +122,7 @@ For servers installed with the automated installer:
 sudo /opt/upgrade-emailengine.sh
 
 # Or re-run installer for specific version
-sudo ./install.sh example.com 2.82.0
+sudo ./install.sh example.com 2.95.0
 ```
 
 `/opt/upgrade-emailengine.sh` downloads the latest release, compares its version with the installed binary, and either reports that nothing changed or swaps the binary and restarts the service. Re-running `install.sh` on an existing installation shows the current and target versions, asks for confirmation, keeps the Redis configuration and the unit file, and replaces the binary.
@@ -163,8 +163,8 @@ Set `maxmemory-policy noeviction` in `/etc/redis/redis.conf` and keep persistenc
 # Download latest binary
 wget https://go.emailengine.app/emailengine.tar.gz
 
-# Or download specific version (e.g., 2.82.0)
-wget https://go.emailengine.app/download/v2.82.0/emailengine.tar.gz
+# Or download specific version (e.g., 2.95.0)
+wget https://go.emailengine.app/download/v2.95.0/emailengine.tar.gz
 
 # Extract
 tar xzf emailengine.tar.gz
@@ -222,8 +222,8 @@ Run the binary under SystemD so it starts at boot and restarts after a crash. Th
 # Download latest
 wget https://go.emailengine.app/emailengine.tar.gz
 
-# Or download specific version (e.g., 2.82.0)
-wget https://go.emailengine.app/download/v2.82.0/emailengine.tar.gz
+# Or download specific version (e.g., 2.95.0)
+wget https://go.emailengine.app/download/v2.95.0/emailengine.tar.gz
 
 # Extract and replace
 tar xzf emailengine.tar.gz

@@ -130,17 +130,19 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-In the admin interface the same switch is **Track Link Clicks** under **Configuration > Email Processing**.
+In the admin interface the same switch is **Track link clicks** in the **Email tracking** card under **Configuration > Email processing**.
 
 ### Which Value Wins
 
 EmailEngine resolves click tracking for each message in this order, taking the first value that is a boolean:
 
 1. `trackClicks` on the submission
-2. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
-3. The `trackClicks` setting
-4. The `trackSentMessages` setting, which covers both opens and clicks and is kept for compatibility
+2. The `trackClicks` setting
+3. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
+4. The `trackSentMessages` setting, which covers both opens and clicks. It is deprecated in favor of `trackOpens` and `trackClicks`
 5. Off
+
+Once the `trackClicks` setting has been saved, as `true` or `false`, it decides for every submission that does not set `trackClicks` itself, and `trackingEnabled` or `X-EE-Tracking-Enabled` no longer changes click tracking.
 
 ## Handling the Event
 
@@ -174,7 +176,7 @@ async function handleTrackClick(event) {
 When click tracking applies to a message, EmailEngine, in each HTML part of the outgoing message:
 
 1. Finds every `<a href="http...">` attribute
-2. Builds a payload naming the account, the Message-ID and the original URL, base64url encodes it as the `data` parameter, and signs it with the instance's `serviceSecret` as the `sig` parameter
+2. Builds a payload naming the account, the Message-ID and the original URL, base64url encodes it as the `data` parameter, and signs it as the `sig` parameter with a tracking key derived from the instance's `serviceSecret` (since v2.84.2; links signed earlier with `serviceSecret` directly are still accepted)
 3. Replaces the `href` with a `/redirect` URL carrying those two parameters
 
 A rewritten link:
@@ -216,7 +218,7 @@ A request that matches is written to the log at debug level and no webhook is se
 ## Related Events
 
 - [trackOpen](/docs/webhooks/trackopen) - Triggered when the tracking pixel of a message is loaded
-- [listUnsubscribe](/docs/webhooks/listunsubscribe) - Triggered when a recipient uses the one-click unsubscribe link
+- [listUnsubscribe](/docs/webhooks/listunsubscribe) - Triggered when a recipient unsubscribes through the list unsubscribe link
 - [messageSent](/docs/webhooks/messagesent) - Carries the `messageId` this event refers back to
 
 ## See Also

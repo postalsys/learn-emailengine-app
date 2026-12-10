@@ -291,7 +291,7 @@ async function listSentMessages(accountId) {
 ```
 
 :::tip[Special-Use Flag Aliases]
-The message endpoints accept `\Inbox`, `\Sent`, `\Drafts`, `\Trash` and `\Junk` as the `path` parameter and resolve the alias to the folder's real path before running the operation. `\All` is accepted for Gmail IMAP, Gmail API and Microsoft Graph accounts and covers every message in the account. `\Archive` and `\Flagged` are not aliases: read the folder's path from the listing, as above.
+The message endpoints accept `\Inbox`, `\Sent`, `\Drafts`, `\Trash` and `\Junk` as the `path` parameter and resolve the alias to the folder's real path before running the operation. `\All` covers every message in the account: every Gmail API and Microsoft Graph account accepts it, and so do IMAP accounts whose server has an All Mail folder (Gmail and some others); any other IMAP account answers 404. `\Archive` and `\Flagged` are not aliases: read the folder's path from the listing, as above.
 :::
 
 ## Creating Mailboxes
@@ -319,7 +319,7 @@ curl -X POST "https://emailengine.example.com/v1/account/example/mailbox" \
 }
 ```
 
-`mailboxId` is included when the server provides one (Gmail API and Graph accounts, and IMAP servers with the OBJECTID extension). `created` is `false` when the folder already existed on a Gmail API or Graph account, or when an IMAP server refuses with a bare `NO`. An IMAP server that attaches a response code to its refusal, `[ALREADYEXISTS]` for an existing folder, gets a 400 instead, with that code in `code` and the server's text in `details.response`. A Gmail API account answers a label name Gmail rejects with a 400 as well, carrying Gmail's error status in `code` and its message in `details.response`.
+`mailboxId` is included when the server provides one (Gmail API and Graph accounts, and IMAP servers with the OBJECTID extension). `created` is `false` when the folder already existed, including an IMAP server's `[ALREADYEXISTS]` refusal, or when an IMAP server refuses with a bare `NO`. An IMAP server that refuses with any other response code gets a 400 instead, with that code in `code` and the server's text in `details.response`. A Gmail API account answers a label name Gmail rejects with a 400 as well, carrying Gmail's error status in `code` and its message in `details.response`.
 
 :::tip[Array Syntax for Subfolders]
 Use array syntax `["Parent", "Child"]` instead of string `"Parent/Child"` when creating nested folders. Different servers use different delimiters (`/` vs `.`), and the array syntax works universally across all IMAP servers.
@@ -353,10 +353,6 @@ async function createFolder(accountId, folderPath) {
   const result = await response.json();
 
   if (!response.ok) {
-    // An IMAP server may refuse an existing folder with a 400 and the code ALREADYEXISTS
-    if (result.code === "ALREADYEXISTS") {
-      return { path: folderPath.join("/"), created: false };
-    }
     throw new Error(result.message);
   }
 
@@ -397,7 +393,7 @@ curl -X PUT "https://emailengine.example.com/v1/account/example/mailbox" \
 }
 ```
 
-Gmail API and Graph accounts also return `mailboxId`. On a Gmail API account only user labels can be renamed; a system label such as `INBOX` or `SENT` comes back with `renamed: false`.
+Gmail API and Graph accounts also return `mailboxId`. On a Gmail API account only user labels can be renamed; a system label such as `INBOX` or `SENT` comes back with `renamed: false`. An IMAP server that refuses the rename answers 400, with the server's response code (or `RenameFailed`) in `code` and its text in `details.response`.
 
 The same endpoint changes the subscription state of an IMAP folder with `"subscribed": true` or `false`. A rename that does not mention `subscribed` subscribes the renamed folder. Only IMAP has a subscription list, so the field is ignored for Gmail API and Graph accounts. Subscription affects which folders a mail client that lists subscribed folders shows; it does not affect what EmailEngine syncs.
 
@@ -446,9 +442,9 @@ curl -X DELETE "https://emailengine.example.com/v1/account/example/mailbox?path=
 
 ### What Delete Does Per Backend
 
-- **IMAP**: EmailEngine issues a DELETE and reports `deleted: false` if the server refuses. INBOX cannot be deleted, and whether a folder with subfolders or messages can be is the server's rule. What happens to the messages inside a deleted folder is also the server's decision; do not rely on them being moved to Trash.
-- **Gmail API**: the folder is a label. Deleting a user label removes that label from its messages; the messages remain in the account. System labels cannot be deleted and come back with `deleted: false`.
-- **Microsoft Graph**: the folder is deleted through the Graph API. A path that does not resolve fails with a 404.
+- **IMAP**: EmailEngine issues a DELETE. A folder that does not exist answers 404 (`NotFound`), and a DELETE the server refuses answers 400 with the server's response code (or `DeleteFailed`) in `code` and its text in `details.response` (since v2.79.8; earlier releases returned `deleted: false`). INBOX cannot be deleted, and whether a folder with subfolders or messages can be is the server's rule. The messages inside a deleted folder are not moved to Trash by EmailEngine; whether the server keeps them anywhere is its own decision.
+- **Gmail API**: the folder is a label. Deleting a user label removes that label from its messages; the messages remain in the account under their other labels. System labels, and a path that matches no label, come back with `deleted: false`. The response carries the label ID in `mailboxId`.
+- **Microsoft Graph**: the folder is deleted through the Graph API, and the response carries its folder ID in `mailboxId`. A path that does not resolve fails with a 404.
 
 When the code has to work everywhere, delete the deepest folders first, so the request never depends on how a server treats subfolders:
 

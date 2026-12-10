@@ -384,6 +384,8 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
 
 `expectedEmail` is set the same way. It restricts which address may be used the next time the account is set up through a [hosted authentication form](/docs/accounts/hosted-authentication#requiring-a-specific-address); send `null` to remove the restriction.
 
+The same endpoint also takes `calendarSync`, `contactSync`, `taskSync` and `dav`, which control calendar, contacts and tasks access for the account. See [Calendars, contacts and tasks](/docs/calendars-contacts).
+
 ### Update IMAP/SMTP Settings
 
 **Update specific IMAP properties (recommended):**
@@ -1064,7 +1066,7 @@ curl -X PUT "https://emailengine.example.com/v1/account/user123" \
   }'
 ```
 
-The merge is recursive, so the stored `auth.user` is kept and only the password changes. A changed `imap` object triggers a reconnect on its own, so no separate reconnect call is needed. If EmailEngine had already [switched the account off](#accounts-switched-off-after-authentication-failures), the partial update keeps `imap.disabled` in place; add `"disabled": false` to the `imap` object to resume syncing with the new password.
+The merge is recursive, so the stored `auth.user` is kept and only the password changes. A changed `imap` object triggers a reconnect on its own, so no separate reconnect call is needed. If EmailEngine had already [switched the account off](#accounts-switched-off-after-authentication-failures), a partial update that changes `imap.auth` lifts the switch-off as well (since v2.79.5). In v2.79.4 it keeps `imap.disabled` in place, so add `"disabled": false` to the `imap` object there.
 
 ## See Also
 

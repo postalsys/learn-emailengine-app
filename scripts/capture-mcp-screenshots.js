@@ -7,11 +7,11 @@
  *
  * Regenerates the admin UI screenshots the MCP pages reference:
  *
- *   mcp-settings.png           Configuration > MCP, Settings tab
+ *   mcp-settings.png           Configuration > MCP, the endpoint card
  *   mcp-connect-token.png      Connect an agent > Desktop and self-hosted agents
  *   mcp-connect-generated.png  the same panel after generating a connection command
  *   mcp-connect-oauth.png      Connect an agent > Web connectors
- *   mcp-tools-catalog.png      the Exposed tools catalog, expanded
+ *   mcp-tools-catalog.png      the tool catalog, expanded
  *   mcp-oauth-consent.png      the OAuth consent prompt at /admin/mcp/authorize
  *   mcp-token-form.png         Access Tokens > new token, with the MCP scope ticked
  *   mcp-tokens-list.png        Access Tokens filtered to the mcp scope
@@ -128,9 +128,36 @@ async function shot(page, file, opts) {
         throw new Error(`No element matching ${opts.element}`);
     }
 
+    // An element capture scrolls the page under the fixed top bar, which would then be painted
+    // across the middle of the image
+    let hideFixed = null;
+    if (opts.element) {
+        // set through the CSSOM: the admin CSP refuses an injected <style> element
+        hideFixed = await page.evaluateHandle(() => {
+            const hidden = [...document.querySelectorAll('body *')].filter(el => ['fixed', 'sticky'].includes(getComputedStyle(el).position));
+            for (const el of hidden) {
+                el.style.visibility = 'hidden';
+            }
+            return hidden;
+        });
+    }
+
     try {
-        await target.screenshot({ path: path.join(OUTPUT_DIR, file) });
+        if (opts.element && opts.maxHeight) {
+            await target.scrollIntoViewIfNeeded();
+            const box = await target.boundingBox();
+            await page.screenshot({
+                path: path.join(OUTPUT_DIR, file),
+                fullPage: true,
+                clip: { x: box.x, y: box.y + (await page.evaluate(() => window.scrollY)), width: box.width, height: Math.min(box.height, opts.maxHeight) }
+            });
+        } else {
+            await target.screenshot({ path: path.join(OUTPUT_DIR, file) });
+        }
     } finally {
+        if (hideFixed) {
+            await hideFixed.evaluate(list => list.forEach(el => (el.style.visibility = '')));
+        }
         if (opts.fullPage) {
             await page.setViewportSize(VIEWPORT);
         }
@@ -264,12 +291,11 @@ async function openDetails(page, summaryText) {
 async function captureConfigPage(page, account) {
     await enableMcp(page);
 
-    // 1. Settings tab
+    // 1. The endpoint card at the top of the page
     await shot(page, 'mcp-settings.png');
 
-    // 2. Connect an agent > Desktop and self-hosted agents
-    await page.click('#mcp-connect-tab');
-    await page.waitForTimeout(400);
+    // 2. Connect an agent > Desktop and self-hosted agents (the default segment)
+    await page.locator('#mcp-connect').scrollIntoViewIfNeeded();
     await page.fill('#mcpGenLabel', 'Claude Code on my laptop');
     if (account) {
         await pickAccount(page, 'mcpGenAccount', account);
@@ -277,27 +303,27 @@ async function captureConfigPage(page, account) {
     // Two sections since 2.80.1: instance management (defaults to Observe) and email
     // access (defaults to none). The docs describe a read-only mail agent.
     await page.check('#mcpGen_mail_read');
-    await shot(page, 'mcp-connect-token.png', { fullPage: true });
+    await shot(page, 'mcp-connect-token.png', { element: '#mcp-connect' });
 
     // 3. the same panel after generating a connection command
     await page.click('#mcpGenSubmit');
     await page.waitForSelector('#mcpGenResult:not(.hidden)', { timeout: 15000 });
     await rewriteText(page, '#mcpGenResult', [['\\b[0-9a-f]{64}\\b', REDACTED_TOKEN]]);
     await showDisplayUrl(page, '#mcpGenResult');
-    // scrolled to the bottom of the panel, where the generated configuration is
-    await shot(page, 'mcp-connect-generated.png', { scrollTo: 100000 });
+    await shot(page, 'mcp-connect-generated.png', { element: '#mcpGenResult' });
 
     // 4. Connect an agent > Web connectors
     await page.click('#mcp-connect-oauth-tab');
     await showDisplayUrl(page, 'body');
-    await shot(page, 'mcp-connect-oauth.png', { scrollTo: 140 });
+    await shot(page, 'mcp-connect-oauth.png', { element: '#mcp-connect' });
 
     // 5. the tool catalog, expanded. Captured as the card alone: the catalog
     // is taller than the viewport, and a full-page shot of the tab would be
     // mostly the generator above it.
-    await openDetails(page, 'Exposed tools');
+    await openDetails(page, 'Tools an agent can be offered');
     await shot(page, 'mcp-tools-catalog.png', {
-        element: 'details:has(summary:text-matches("Exposed tools"))'
+        element: 'details:has(summary:text-matches("Tools an agent can be offered"))',
+        maxHeight: 1400
     });
 }
 

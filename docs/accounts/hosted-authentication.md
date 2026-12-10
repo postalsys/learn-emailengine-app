@@ -6,7 +6,7 @@ description: Use EmailEngine's hosted authentication forms to let users connect 
 
 # Hosted Authentication
 
-EmailEngine's hosted authentication feature provides a user-friendly web interface for connecting email accounts via OAuth2. Instead of manually handling OAuth2 flows in your application, you can redirect users to EmailEngine's authentication forms where they complete the setup process.
+EmailEngine's hosted authentication feature is a web interface for connecting email accounts, either through an OAuth2 sign-in (Gmail, Outlook, Mail.ru) or with an IMAP and SMTP password. Instead of handling OAuth2 flows or server settings in your application, you redirect users to EmailEngine's authentication form, where they complete the setup.
 
 ## Overview
 
@@ -107,7 +107,7 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
 }
 ```
 
-Direct the user to this URL to begin authentication. The URL is single-use and expires 24 hours after it was generated; a second visit, or a visit after expiry, gets an "Invalid or expired account setup URL" error page. Generate a new URL for every attempt.
+Direct the user to this URL to begin authentication. The URL is single-use and expires one day after it was generated (set by the `EENGINE_FORM_TTL` environment variable, default `1d`); a visit after the setup has completed, or after expiry, gets an "Invalid or expired account setup URL" error page. Generate a new URL for every attempt.
 
 ### Request Parameters
 
@@ -117,7 +117,7 @@ Direct the user to this URL to begin authentication. The URL is single-use and e
 | `email` | No | Pre-fill email address on form |
 | `expectedEmail` | No | Restrict the form to a single address - setup is rejected if the user authenticates as someone else |
 | `name` | No | Pre-fill display name on form |
-| `type` | No | Pre-select the account type: `"imap"` or an OAuth2 application ID (skips the selection screen) |
+| `type` | No | Pre-select the account type: `"imap"` or an OAuth2 application ID (skips the selection screen). A link minted with `"imap"` also skips the offer to sign in with Google or Microsoft, see [What Users See](#what-users-see) |
 | `skipServerSettings` | No | Defaults to `true` since v2.81.0: the mail server settings step is skipped when the IMAP and SMTP settings can be both discovered and verified from the address and password the user enters. Send `false` to always show the step. IMAP path only, see [Skipping the Server Settings Step](#skipping-the-server-settings-step) |
 | `delegated` | No | Register the account as a shared mailbox. Microsoft 365 OAuth2 only |
 | `notifyFrom` | No | Only emit webhooks for messages received after this date. Defaults to the moment the account is created. IMAP only |
@@ -530,7 +530,7 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
 
 User will authenticate with their personal account but access the shared mailbox.
 
-[Learn more about shared mailboxes >](/docs/accounts/microsoft-365/outlook-365#shared-mailboxes)
+[Learn more about shared mailboxes >](/docs/accounts/microsoft-365/shared-mailboxes)
 
 ## User Experience
 
@@ -538,23 +538,37 @@ User will authenticate with their personal account but access the shared mailbox
 
 **1. Account Type Selection**
 
-When multiple authentication options are available, users first choose their provider:
+Unless the link carries `type`, users first choose their provider on the "Choose your email account provider" page. It shows a **Standard IMAP** button, then a sign-in button for each OAuth2 application that has **List in the hosted authentication form** checked (see [OAuth2 Setup](/docs/accounts/oauth2-setup#configuration-in-emailengine)):
 
 ![Account type selection form](/img/screenshots/03-account-type-selection.png)
 
-**2. IMAP/SMTP Configuration (if selected)**
+**2. OAuth2 Consent Screen (if an OAuth2 application was chosen)**
 
-For manual IMAP setup, users enter their server credentials:
+Users are redirected to Google, Microsoft or Mail.ru to sign in and grant permissions, then back to EmailEngine, which creates the account. The pages below are part of the IMAP path only.
+
+**3. Email Address and Password (IMAP)**
+
+Users enter their name, email address and password:
 
 ![IMAP/SMTP configuration form](/img/screenshots/04-account-add-form.png)
 
-**3. OAuth2 Consent Screen (if selected)**
+EmailEngine then looks up the server settings for the address (see [Automatic Server Detection](/docs/accounts/imap-smtp)).
 
-For OAuth2 providers, users are redirected to Google or Microsoft to grant permissions.
+**4. Provider Sign-in Offer (IMAP, since v2.91.0)**
 
-**4. Redirect Back**
+When the address belongs to a Google or Microsoft mailbox and a listed OAuth2 application can sign it in, users see a "Sign in with your Google account" or "Sign in with your Microsoft account" page with that application's button, which starts the OAuth2 flow with the address pre-filled. The password typed on the previous page is not carried over. A secondary button continues over IMAP instead: **Use IMAP with an app password** for Google, **Use IMAP with a password** for Microsoft, the latter only meant for mailboxes hosted by another provider. A link minted with `type: "imap"` never shows this page. When no listed application fits, the IMAP flow continues and EmailEngine logs an info line, since only the operator can fix it.
 
-After successful authentication, users are automatically redirected to your application's `redirectUrl`.
+**5. Server Settings (IMAP)**
+
+With the default `skipServerSettings: true`, a page checks the connection with the discovered settings and creates the account when it holds. Otherwise, or when the check fails, users see the IMAP and SMTP server settings form, prefilled with whatever was discovered. See [Skipping the Server Settings Step](#skipping-the-server-settings-step).
+
+**6. Calendar and Contacts App Password (IMAP, since v2.93.0)**
+
+When calendar, contacts or tasks sync is on by default for new accounts and the CalDAV or CardDAV server refuses the mail password, users are asked for an app password for calendars and contacts. They can enter one or choose **Skip calendars and contacts**, which creates the account without calendar, contacts and tasks sync. See [App passwords and the hosted form](/docs/calendars-contacts/caldav-carddav#app-passwords-and-the-hosted-form).
+
+**7. Redirect Back**
+
+After successful authentication, users are redirected to your application's `redirectUrl`.
 
 ### Language and Theme
 
@@ -566,7 +580,7 @@ https://emailengine.example.com/accounts/new?data=eyJ...&locale=fr&theme=dark
 
 **Language (`locale`):**
 
-Displays the form in a specific language instead of relying on browser negotiation. Supported values: `en`, `de`, `fr`, `nl`, `et`, `pl`, `ja`, and since v2.81.0 also `es`, `it`, `sv` and `tr`. The choice is stored in a cookie, so it persists through the multi-step setup flow. Without the argument, EmailEngine negotiates the language from the browser's `Accept-Language` header, falling back to the server-wide default locale.
+Displays the form in a specific language instead of relying on browser negotiation. Supported values: `en`, `de`, `fr`, `nl`, `et`, `pl`, `ja`, since v2.81.0 also `es`, `it`, `sv` and `tr`, and since v2.95.0 also `fi`, `lv` and `lt`. The choice is stored in a cookie, so it persists through the multi-step setup flow. Without the argument, EmailEngine negotiates the language from the browser's `Accept-Language` header, falling back to the server-wide default locale.
 
 [Learn more about translations and language selection >](/docs/configuration/translations)
 
@@ -620,7 +634,7 @@ Since EmailEngine v2.73.0 the hosted pages are framework-free: plain HTML styled
 Since v2.79.9 the hosted pages carry a Content-Security-Policy that allows inline `<style>` and `<script>` blocks and external assets served over `https://`; a stylesheet, font or script referenced over plain `http://` is blocked by the browser.
 :::
 
-**OAuth2 provider settings (configured in Google Cloud Console / Azure AD):**
+**OAuth2 provider settings (configured on the Branding page of the Google Auth Platform in the Google Cloud console, or under Branding & properties of the app registration in Microsoft Entra ID):**
 - App name displayed in consent screen
 - App logo
 - Privacy policy and terms of service links

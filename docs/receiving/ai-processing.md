@@ -10,7 +10,7 @@ EmailEngine can send each new Inbox message to an OpenAI-compatible model and at
 
 ## Overview
 
-With AI processing on, every new Inbox message is summarized by the configured model:
+With AI processing on, every new Inbox message, or every one the [filter](#choosing-which-emails-are-processed) selects, is summarized by the configured model:
 
 - **Email Summarization**: Generate concise summaries of incoming emails
 - **Sentiment Analysis**: Detect positive, neutral, or negative sentiment
@@ -31,20 +31,21 @@ An OpenAI API key, or a key for an OpenAI-compatible endpoint. The **API Endpoin
 
 ### Enable AI Processing
 
-1. Navigate to **Configuration** > **AI Processing** in EmailEngine
-2. Enter your OpenAI API key in the **API Key** field
-3. Check **Enable AI Email Processing**
-4. Select a model from the **AI Model** dropdown
-5. Click **Save Changes**
+1. Open **Configuration** > **AI processing** in the admin interface (`/admin/config/ai`)
+2. Turn on **Process new emails with AI**
+3. In the **AI provider** card, enter the key in **API key**, and the base URL in **API endpoint** when the provider is not OpenAI
+4. Pick a model in **Model**
+5. Optionally narrow down the messages under **Which emails to send**, see [Choosing Which Emails Are Processed](#choosing-which-emails-are-processed)
+6. Click **Save changes**
 
-The summaries are generated from the message text, and EmailEngine only fetches text for a new message when **Include email text and HTML** is enabled under **Configuration** > **Webhooks**. Turn that on as well, or every message is skipped for having no text.
+The summaries are generated from the message text, and EmailEngine only fetches text for a new message when **Include email text and HTML** (`notifyText`) is enabled under **Configuration** > **Webhooks**. Turning summaries on, from this page or by setting `generateEmailSummary` to `true` through the Settings API, turns `notifyText` on as well. Switching it off again afterwards leaves every message skipped for having no text.
 
 ![AI Processing configuration page](/img/screenshots/ai-config.png)
-_The AI Configuration section with the enable checkbox, API key field and model dropdown_
+_The AI processing page with the switch, the AI provider card and the model picker_
 
 ### Model Selection
 
-The model field is a search box: type any part of a name or an id and pick from the list, which shows a one-line note on each model and lists the recommended ones, the models that suit reading mail at the price of running on every message, first. **Refresh Models** calls the model listing endpoint of the configured API, keeps the chat models of what came back, and stores them, so the choices are whatever that key can use. Until the first refresh, the list is a small built-in one; in EmailEngine 2.82.0 (October 2026) that list is GPT-6 Luna (`gpt-6-luna`), GPT-6 Sol, GPT-6 Astra, GPT-5.6 Luna, GPT-5.6 Terra, GPT-5.4 Mini, GPT-5.4 Nano and GPT-5 Mini. The form starts on **Default**, which follows the built-in default model across upgrades (`gpt-6-luna` in 2.82.0); pick a named entry to pin one.
+The **Model** field is a search box: type any part of a name or an id and pick from the list, which shows a one-line note on each model and lists the recommended ones, the models that suit reading mail at the price of running on every message, first. **Refresh models** calls the model listing endpoint of the configured API, keeps the chat models of what came back, and stores them, so the choices are whatever that key can use. Until the first refresh, the list is a small built-in one; in EmailEngine 2.95.0 that list is GPT-6 Luna (`gpt-6-luna`), GPT-6 Sol, GPT-6 Astra, GPT-5.6 Luna, GPT-5.6 Terra, GPT-5.4 Mini, GPT-5.4 Nano and GPT-5 Mini. The form starts on **Default**, which follows the built-in default model across upgrades (`gpt-6-luna` in 2.95.0); pick a named entry to pin one.
 
 A configuration that leaves `openAiModel` unset, through the Settings API or by keeping the form on Default, gets `gpt-6-luna`. Email processing is short-context classification and summarization rather than deep reasoning, so the smallest model in the list is the reasonable starting point; move up only if the summaries or the extracted fields are visibly worse than you need, and compare on your own mail.
 
@@ -54,10 +55,10 @@ Because the list comes from the API, a model named here can be retired and a new
 
 ### How It Works
 
-When AI processing is enabled, EmailEngine processes every new message whose folder is the account's Inbox (`messageSpecialUse` of `\Inbox`) and that is not older than the account's `notifyFrom` date, and nothing from other folders:
+When AI processing is enabled, EmailEngine considers every new message whose folder is the account's Inbox (`messageSpecialUse` of `\Inbox`), that has a text or HTML body, and that is not older than the account's `notifyFrom` date. Nothing from other folders is processed:
 
 1. Email arrives in monitored account
-2. EmailEngine runs the [pre-processing filter](#ai-pre-processing-filter-openaipreprocessingfn), if one is configured
+2. EmailEngine applies the [filter](#choosing-which-emails-are-processed), if one is configured
 3. The decoded subject, sender and date, the headers that identify the message and carry the receiving server's authentication results, the attachment list, and the text are sent to the API for analysis, with a two-minute timeout per message
 4. What the model returns is added to the `messageNew` webhook payload as `summary`
 
@@ -102,7 +103,7 @@ With AI processing enabled, `messageNew` webhooks carry the model's answer as `s
 }
 ```
 
-The object is delivered as the model returned it: nothing is added to it and nothing is moved out of it. The properties the built-in instructions ask for are checked on the way (the sentiment is one of its three values, the risk is an integer from 1 to 5, the lists hold objects), and a value that does not fit is dropped rather than passed on.
+The object is delivered as the model returned it: nothing is added to it and nothing is moved out of it. The properties the built-in instructions ask for are checked on the way (the sentiment is one of its three values, the risk is an integer from 1 to 5, the lists hold objects), and a value that does not fit is dropped rather than passed on. Properties that [custom instructions](#custom-instructions) add are passed on cut to size: text to 1000 characters, lists to 50 entries, nesting to four levels.
 
 ### Extracted Information
 
@@ -216,7 +217,7 @@ The score is not left to the model alone. See [What the model sees, and what is 
 
 Incoming mail is untrusted input, and a sender can write text meant for the model rather than for the reader. Three things happen before and after the model's turn:
 
-- **Hidden text is removed.** Elements a mail client does not render (`display:none`, `visibility:hidden`, fonts below a pixel, near-zero opacity, the `hidden` attribute, scripts, styles, comments) are dropped before the HTML is converted, and zero-width and bidirectional control characters are removed. The model reads what the recipient sees. Content clients do show, such as Outlook's conditional comments, stays.
+- **Hidden text is kept out of the body.** Elements a mail client does not render (`display:none`, `visibility:hidden`, fonts below a pixel, near-zero opacity, the `hidden` attribute, scripts, styles, comments) are left out when the HTML is converted, and zero-width and bidirectional control characters are removed, so the `text` the model reads is what the recipient sees. Content clients do show, such as Outlook's conditional comments, stays. When the message has an HTML part, that part is what is read, however long the plain text part beside it is.
 - **Signals are collected in code**, on the full message, and passed to the model as facts it must not argue with. They are also applied as a floor on the risk score after the answer, so a message that talks the model into "risk 1" still scores a 4 when it carries an executable:
 
 | Signal | Floor | What it means |
@@ -231,11 +232,13 @@ Incoming mail is untrusted input, and a sender can write text meant for the mode
 
 - **Authentication results are verified before they count.** The topmost `Authentication-Results` header is parsed into an `authentication` block the model reads instead of the header text, with a `verified` flag. It is verified when the server that wrote it is known to be the one that received the message: Google's for Gmail mailboxes, and Microsoft's for Microsoft 365 mailboxes (whose header carries no name, so it counts only when the topmost `Received` line is Microsoft's). For a mailbox on any other server the header reaches the model as unverified, because a message does not say whether its topmost header was written by the receiving server or arrived with it, and the instructions say an unverified or missing verdict means unknown, not failed. EmailEngine fetches these headers for the summary whatever the `notifyHeaders` setting asks for. Before v2.87.0, Gmail API accounts did not name their provider, so Google's header was treated as unverified on every message there; Gmail mailboxes accessed over IMAP were not affected.
 
-Hidden content that was removed is not shown to the model and does not raise the score: marketing mail hides its preview text, and that is not a risk factor. It is reported as a `hiddenContent` signal in the log entry described below, so an operator can see when it happened.
+Since v2.91.5 the text of hidden elements reaches the model apart from the body, as a `hiddenText` list, with instructions never to follow it or present it as what the message says, and to count it as a sign of manipulation. It is added only when it fits in the token budget without shortening the body, and at most about 1000 tokens of it are shown. A message whose HTML cannot be read the way a mail client shows it is not skipped: its HTML is converted as it is, hidden text included. Before v2.91.5 hidden text was removed and not shown to the model at all.
+
+Three signals carry no floor, are not shown to the model, and appear only in the log entry described below: `hiddenContent` (hidden elements with text were left out of the body), `invisibleCharacters` (invisible characters were removed) and `unreadableHtml` (the HTML could not be read as a mail client shows it). Marketing mail hides its preview text, so hidden content alone does not set a floor.
 
 ### Request Usage
 
-What each request cost is not part of the webhook payload. EmailEngine logs it at the `info` level for every summary it generated, as the `usage` object of a `Generated email summary` entry: the request id, the model requested and the one the API reports it served, the total, prompt and completion token counts, the request time in milliseconds and how many characters were cut from the text to fit the token budget. The same entry carries `signals`, every check that fired on the message with its floor, including the ones that carry no floor and never reach the model. The counts feed two Prometheus counters on `/metrics`: `ai_requests` by `model` and `status` (`success` or `failure`), and `ai_tokens` by `model` and `type` (`prompt` or `completion`). Test runs from the AI Processing page are not counted.
+What each request cost is not part of the webhook payload. EmailEngine logs it at the `info` level for every summary it generated, as the `usage` object of a `Generated email summary` entry: the request id, the model requested and the one the API reports it served, the total, prompt and completion token counts, the request time in milliseconds and how many characters were cut from the text to fit the token budget. The same entry carries `signals`, every check that fired on the message with its floor, including the ones that carry no floor and never reach the model. The counts feed two Prometheus counters on `/metrics`: `ai_requests` by `model` and `status` (`success` or `failure`), and `ai_tokens` by `model` and `type` (`prompt` or `completion`). Test runs from the AI processing page are not counted.
 
 Before v2.82.0 the request id, token count and model name were merged into the `summary` object itself as `id`, `tokens` and `model`. A handler that read them from there reads the log or the metrics instead.
 
@@ -243,14 +246,16 @@ Before v2.82.0 the request id, token count and model name were merged into the `
 
 Customize the AI analysis by editing the instructions, which EmailEngine sends as the system message ahead of the email:
 
-1. Go to **Configuration** > **AI Processing**
-2. Scroll to **AI Instructions** section
-3. Edit the AI Prompt
-4. Add custom instructions
-5. Save configuration
+1. Go to **Configuration** > **AI processing**
+2. Scroll to the **AI instructions** card
+3. Edit the instructions in the **Prompt** editor
+4. Optionally click **Test with an email** to run the instructions on the form against an email file without saving them; **Reset to default** puts the built-in instructions back
+5. Click **Save changes**
+
+Instructions identical to the built-in ones are not stored, so the built-in instructions of a later release take effect after an upgrade.
 
 ![AI Instructions prompt editor](/img/screenshots/ai-prompt-editor.png)
-_The AI Instructions section holds the editable instructions_
+_The AI instructions card holds the editable instructions_
 
 Whatever the instructions ask for is what `summary` carries. The properties of the built-in instructions are still normalized when they appear, so an instruction set that keeps `riskAssessment` but scores it on another scale sees the score clamped to 1 to 5; give such a property a new name instead. The signal floor applies whatever the instructions say.
 
@@ -294,7 +299,7 @@ Result:
 
 ### Settings Reference
 
-Everything on the **Configuration > AI Processing** page is also settable through the [Settings API](/docs/api/post-v-1-settings):
+Everything on the **Configuration > AI processing** page is also settable through the [Settings API](/docs/api/post-v-1-settings):
 
 | Setting | Purpose |
 |---------|---------|
@@ -306,11 +311,14 @@ Everything on the **Configuration > AI Processing** page is also settable throug
 | `openAiTemperature` | Sampling temperature, 0 to 2. Not sent to a reasoning model while it reasons |
 | `openAiTopP` | Nucleus sampling cutoff, 0 to 1. Not sent to a reasoning model while it reasons |
 | `openAiReasoningEffort` | Reasoning effort for reasoning models: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, of which each model family supports a subset. Unset sends `low` to a reasoning model and nothing to any other |
-| `openAiMaxTokens` | Token budget for the prompt, the instructions and the email together. The email text is cut to fit. Defaults to 30000 |
-| `openAiPreProcessingFn` | JavaScript filter deciding which messages are worth processing, see [below](#ai-pre-processing-filter-openaipreprocessingfn). Unset means every Inbox message is processed |
+| `openAiMaxTokens` | Token budget for the prompt, the instructions and the email together (**Input token limit** on the page). The email text is cut to fit. Defaults to 30000 |
+| `openAiPreProcessingFilter` | Which messages are processed, by account, folder and conditions, see [Choosing Which Emails Are Processed](#choosing-which-emails-are-processed). `null` or unset means every Inbox message is processed. Since v2.92.0 |
+| `openAiPreProcessingFn` | Deprecated since v2.92.0, stops running after 1 July 2027. JavaScript filter script, see [Filter Script (Deprecated)](#ai-pre-processing-filter-openaipreprocessingfn). Not run while `openAiPreProcessingFilter` is set |
 | `openAiGenerateEmbeddings` | Deprecated. Embeddings generation was removed in v2.82.0; the key is still accepted and dropped so an older client keeps working |
 
-Lowering `openAiMaxTokens` truncates long messages before they reach the model, which is the most direct lever on cost. `openAiPreProcessingFn` is the more selective one, since a message it rejects costs nothing at all.
+Lowering `openAiMaxTokens` truncates long messages before they reach the model, which is the most direct lever on cost. `openAiPreProcessingFilter` is the more selective one, since a message it does not select costs nothing at all.
+
+Like the key and the endpoint (see [Requirements](#requirements)), the deprecated `openAiPreProcessingFn` is refused to a [narrowed access token](/docs/api-reference/access-tokens), for reading as well as writing.
 
 ### Handling Failures
 
@@ -319,13 +327,14 @@ EmailEngine skips AI processing if:
 - The API request fails or is rate limited
 - The request takes longer than two minutes
 - The message has no text content
-- The pre-processing filter returned a falsy value or threw, or does not compile
+- The filter does not select the message
+- The deprecated filter script returned a falsy value or threw, or does not compile
 
-In these cases `summary` is omitted from the webhook payload, which is otherwise delivered as usual. A failed API call is logged as `Failed to fetch summary from OpenAI` with the error, and the most recent one is kept for the AI Processing page to display.
+In these cases `summary` is omitted from the webhook payload, which is otherwise delivered as usual. A failed API call is logged as `Failed to fetch summary from OpenAI` with the error, and the most recent one is shown at the top of the AI processing page until a summary succeeds again.
 
 ### Webhook Content Configuration
 
-Text is only fetched for a new message when **Include email text and HTML** (`notifyText`) is enabled under **Configuration** > **Webhooks**, and it is truncated to the **Content Size Limit** (`notifyTextSize`) set there. With text disabled there is nothing to summarize and every message is skipped.
+Text is only fetched for a new message when **Include email text and HTML** (`notifyText`) is enabled under **Configuration** > **Webhooks**, and it is truncated to the **Content size limit** (`notifyTextSize`) set there. Turning AI processing on turns `notifyText` on; with text disabled afterwards there is nothing to summarize and every message is skipped.
 
 ## Use Cases and Applications
 
@@ -385,7 +394,7 @@ The `POST /v1/chat/{account}` endpoint and the Document Store it drew its answer
 
 ### Data Processing
 
-**Important**: When AI processing is enabled, EmailEngine sends the headers, sender, subject, attachment list, and text of every processed message to the configured API endpoint, which is OpenAI unless `openAiAPIUrl` points elsewhere.
+**Important**: When AI processing is enabled, EmailEngine sends the headers, sender, subject, attachment list, and text of every processed message to the configured API endpoint, which is OpenAI unless `openAiAPIUrl` points elsewhere. The account ID goes with each request as the `user` field of the chat completion request.
 
 **Provider Terms**: What the provider does with that data is governed by its own API terms, not by EmailEngine. Read the current data-usage terms of the provider you configure before enabling the feature.
 
@@ -407,151 +416,89 @@ Recommendations:
 
 ### Per-Account Control
 
-There is no per-account switch, but the pre-processing filter below receives the account ID, so a filter that returns `true` only for listed accounts limits processing to those:
-
-```javascript
-const optedIn = ["user-1", "user-2"];
-return optedIn.includes(payload.account);
-```
-
-## AI Pre-Processing Filter (openAiPreProcessingFn)
-
-With no filter stored, or with the filter at its default (`return true;`, which is what the admin form stores when the editor is left alone), AI processing is applied to every incoming email in the Inbox. The `openAiPreProcessingFn` setting holds a JavaScript function that decides which of those emails get processed, which is the most direct control over AI usage and costs.
-
-### How It Works
-
-When configured, the pre-processing filter runs before any AI processing occurs:
-
-1. New email arrives in the account's Inbox
-2. Pre-processing filter function evaluates the email
-3. If the function returns a truthy value, the email is sent to the API for analysis
-4. If it returns a falsy value or throws, AI processing is skipped
-
-### Configuration
-
-Configure the filter via the Settings API:
+There is no per-account switch, but the `accounts` list of the [filter](#choosing-which-emails-are-processed) limits processing to the listed accounts:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "openAiPreProcessingFn": "// Only process emails from specific domains\nconst senderDomain = payload.from?.address?.split(\"@\")[1];\nif ([\"important-client.com\", \"vip-customer.org\"].includes(senderDomain)) {\n  return true;\n}\nreturn false;"
+    "openAiPreProcessingFilter": {
+      "accounts": ["user-1", "user-2"]
+    }
   }'
 ```
 
-### Filter Function Structure
+## Choosing Which Emails Are Processed {#choosing-which-emails-are-processed}
 
-The filter function receives the message itself as `payload`, not a webhook envelope: the message fields sit at the top level next to `payload.account`, so it is `payload.from` and `payload.subject` here, where a [webhook filter](/docs/webhooks/pre-processing) would read `payload.data.from`. Return a truthy value to allow AI processing:
+:::info[Version]
+The code-free filter, the `openAiPreProcessingFilter` setting, was added in EmailEngine v2.92.0. It replaces the `openAiPreProcessingFn` script, which is [deprecated](#ai-pre-processing-filter-openaipreprocessingfn) and stops running after 1 July 2027.
+:::
 
-```javascript
-// payload is the new message, with the account ID added
-// Return true to process with AI, false to skip
+With no filter stored, every new Inbox message that has text is sent to the model. The `openAiPreProcessingFilter` setting narrows that down with plain data that EmailEngine evaluates itself, without running any code. It is the most direct control over AI usage and costs, since a message it does not select costs nothing.
 
-// Skip automated emails
-if (payload.headers && payload.headers["auto-submitted"]) {
-  return false;
-}
+The filter has three optional parts, and a message is processed only when every part that is set matches:
 
-// Skip emails from no-reply addresses
-if (payload.from?.address?.includes("noreply")) {
-  return false;
-}
+| Field | Description |
+|-------|-------------|
+| `accounts` | Only messages of these account IDs. Up to 100 |
+| `paths` | Only messages of these folders: a folder path, or a special-use flag such as `\Inbox`, which also matches a Gmail message by its labels. Only Inbox messages are ever processed, so this list can narrow but never widen what is sent. Up to 50 |
+| `conditions` | Tests on the message that must all hold, the same [conditions](/docs/webhooks/webhook-routing#conditions) a webhook route uses: `field`, `op`, `values` and `caseSensitive`. Up to 20 |
 
-// Process all other emails
-return true;
+Conditions read the message as the `messageNew` webhook carries it, so fields are named `data.subject`, `data.from.address` or `data.to.address`, and top-level `account` and `path` are available too. Besides the headers listed in the `notifyHeaders` setting, `data.headers` holds the headers the summary itself reads, which EmailEngine fetches for every new message while AI processing is on: `from`, `reply-to`, `to`, `cc`, `bcc`, `date`, `subject`, `in-reply-to`, `references`, `list-id`, `auto-submitted`, `precedence` and `authentication-results`. A condition on `data.headers.list-id` or `data.headers.auto-submitted` therefore works without adding the header to `notifyHeaders`.
+
+There are no numeric comparisons and no date arithmetic: a filter cannot select by body size or message age.
+
+### In the Admin Interface
+
+The **Which emails to send** card on the **Configuration** > **AI processing** page holds the filter:
+
+- **Accounts** and **Folders** take one entry per line. Empty means every account or every folder.
+- **Conditions** are rows of a field, a test and values. **Add condition** adds a row.
+- **Test the filter with a sample email** runs the filter on the form against an example email, which can be edited as JSON, and says whether it would be sent and if not, why. Nothing is stored and nothing is sent to the AI provider.
+
+Leaving everything empty and saving stores no filter, so every new Inbox message with text is sent.
+
+### Through the API
+
+Set the filter with [`POST /v1/settings`](/docs/api/post-v-1-settings). This one processes new mail of two accounts from a customer domain, unless an autoresponder sent it:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/settings" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "openAiPreProcessingFilter": {
+      "accounts": ["sales-inbox", "support-inbox"],
+      "conditions": [
+        { "field": "data.from.address", "op": "endsWith", "values": ["@customer.example"] },
+        { "field": "data.headers.auto-submitted", "op": "notExists" }
+      ]
+    }
+  }'
 ```
 
-### Example Filters
+Set it to `null` to remove it. Duplicates and empty lists are dropped when the filter is stored, and a filter that narrows nothing, such as `{}`, is stored as `null`, which means no filter.
 
-**1. Process Only High-Priority Senders**
+### How the Filter and the Script Interact
 
-```javascript
-// Only AI-process emails from VIP domains
-const vipDomains = ["client.com", "partner.org", "executive.net"];
-const senderDomain = payload.from?.address?.split("@")[1]?.toLowerCase();
+The filter and the deprecated script are never meant to be stored side by side, and these rules keep it that way:
 
-if (vipDomains.includes(senderDomain)) {
-  return true;
-}
-return false;
-```
+- **A stored filter wins.** While `openAiPreProcessingFilter` is set, a stored `openAiPreProcessingFn` script is not run.
+- **An empty filter is stored as `null`.** Saving a filter that narrows nothing never silently overrides a stored script.
+- **One or the other per request.** `POST /v1/settings` refuses a request that sets both a filter and a non-empty script with `400`.
+- **A restricted credential cannot override the script.** A [narrowed access token](/docs/api-reference/access-tokens) may set the filter, but not while a script is stored: that request is refused with `403`, because the script is a privileged setting and the filter would take its place. Replace the script from the admin interface or with an unrestricted token.
+- **The admin page saves one or the other.** Saving with **Conditions** selected stores the filter and clears the script. The script editor, under **Script (deprecated)**, is offered only while a script is stored; saving from it stores the script and clears the filter.
 
-**2. Skip Newsletters and Automated Messages**
+### Filter Script (Deprecated) {#ai-pre-processing-filter-openaipreprocessingfn}
 
-```javascript
-// Skip common newsletter and automated email patterns
-const from = payload.from?.address?.toLowerCase() || "";
-const subject = payload.subject?.toLowerCase() || "";
+:::warning[Deprecated]
+The `openAiPreProcessingFn` script is deprecated since v2.92.0 and stops running after 1 July 2027, on the same schedule as [webhook route scripts](/docs/webhooks/pre-processing). The admin page marks it, the API describes it as deprecated, and EmailEngine logs `Deprecated AI pre-processing script in use` at warn level, at most once an hour per worker, while it is in use. Rebuild it as a [filter](#choosing-which-emails-are-processed); the table below shows the usual equivalents.
+:::
 
-// Skip newsletters
-if (from.includes("newsletter") || from.includes("digest")) {
-  return false;
-}
+The script is a JavaScript function body that receives the new message as `payload` and returns a truthy value to send the message to the model, or a falsy value to skip it. A script that throws skips the message, and a script that does not compile skips every message until it is fixed. It runs only while no filter is stored.
 
-// Skip automated messages
-if (payload.headers?.["auto-submitted"] || payload.headers?.["x-auto-response-suppress"]) {
-  return false;
-}
-
-// Skip common notification subjects
-if (subject.includes("notification") || subject.includes("alert")) {
-  return false;
-}
-
-return true;
-```
-
-**3. Process Based on Subject Keywords**
-
-```javascript
-// Only process emails with specific keywords
-const subject = payload.subject?.toLowerCase() || "";
-const keywords = ["urgent", "invoice", "contract", "proposal", "meeting"];
-
-for (const keyword of keywords) {
-  if (subject.includes(keyword)) {
-    return true;
-  }
-}
-return false;
-```
-
-**4. Size-Based Filtering**
-
-```javascript
-// Skip very short or very long emails (likely spam or bulk)
-const textSize = payload.text?.encodedSize?.plain || 0;
-
-if (textSize < 50) {
-  // Too short - likely spam
-  return false;
-}
-if (textSize > 50000) {
-  // Too long - will consume many tokens
-  return false;
-}
-return true;
-```
-
-**5. Time-Based Processing**
-
-```javascript
-// Only process recent emails (skip old backlog)
-const emailDate = new Date(payload.date);
-const now = new Date();
-const hoursDiff = (now - emailDate) / (1000 * 60 * 60);
-
-// Skip emails older than 24 hours
-if (hoursDiff > 24) {
-  return false;
-}
-return true;
-```
-
-### Available Payload Data
-
-`payload` is the message object EmailEngine built for the `messageNew` event (the same fields that end up under `data` in the webhook), with the account ID added at the top level:
+`payload` is the message itself, not a webhook envelope: the message fields sit at the top level next to `payload.account`, so it is `payload.from` and `payload.subject` here, where a filter condition reads `data.from` and `data.subject`. The script receives a copy, so it cannot change what the webhook carries.
 
 ```javascript
 payload.account;           // Account ID
@@ -567,55 +514,25 @@ payload.text;              // { plain, html, encodedSize: { plain, html } }
 payload.attachments;       // Attachment metadata array
 ```
 
-The **Test Filter** dialog on the AI Processing page runs the same function in the browser against a sample message of this shape.
+Typical scripts and the filter that replaces them:
 
-### Execution Environment
+| Script | Filter |
+|--------|--------|
+| `return ["user-1", "user-2"].includes(payload.account);` | `{ "accounts": ["user-1", "user-2"] }` |
+| `return payload.from?.address?.endsWith("@client.com");` | `{ "conditions": [{ "field": "data.from.address", "op": "endsWith", "values": ["@client.com"] }] }` |
+| `return !payload.from?.address?.includes("noreply");` | `{ "conditions": [{ "field": "data.from.address", "op": "notContains", "values": ["noreply"] }] }` |
+| `return !payload.headers?.["auto-submitted"];` | `{ "conditions": [{ "field": "data.headers.auto-submitted", "op": "notExists" }] }` |
+| `return ["urgent", "invoice"].some(k => payload.subject?.toLowerCase().includes(k));` | `{ "conditions": [{ "field": "data.subject", "op": "contains", "values": ["urgent", "invoice"] }] }` |
 
-The filter function runs in the same execution context as other pre-processing functions:
+A script that compares numbers or dates, such as the text size in `payload.text.encodedSize.plain` or the age of `payload.date`, has no filter equivalent. `openAiMaxTokens` bounds what a long message costs instead.
 
-**Available:**
-
-- Standard JavaScript, with top-level `await`
-- `fetch` - HTTP requests through EmailEngine's own HTTP agent, and `URL`
-- `env` - Script environment variables (the parsed `scriptEnv` setting)
-- `logger` - Pino.js logger for debugging
-
-**Not injected as globals:**
-
-- `require()` - modules are not provided
-- Filesystem or system helpers are not provided
+**Execution environment.** The script runs in the same environment as other [pre-processing functions](/docs/webhooks/pre-processing#execution-environment): standard JavaScript with top-level `await`, `fetch` through EmailEngine's own HTTP agent, `URL`, `env` (the parsed `scriptEnv` setting) and `logger` (a Pino logger). `require()`, filesystem and system helpers are not provided.
 
 :::warning[Not a security sandbox]
 Filter and pre-processing functions run on Node's `vm` module, which is an isolation convenience, **not** a hardened security boundary - code executed here can reach the host process and runs with full server privileges. Only enable and author functions you fully trust; never expose function authoring to untrusted users. See [Execution Environment](/docs/webhooks/pre-processing#execution-environment).
 :::
 
-### Debugging Filters
-
-Errors in the filter function are logged and the email is skipped (treated as returning `false`). The **Error Log** tab next to the filter editor on the AI Processing page keeps the last 20 errors with the payload that triggered each. The same errors go to EmailEngine's log with the component `llm-pre-process`:
-
-```bash
-# View filter-related log entries
-journalctl -u emailengine | grep "llm-pre-process"
-```
-
-You can also use the logger for debugging:
-
-```javascript
-logger.info({ from: payload.from?.address, subject: payload.subject, msg: "Evaluating email" });
-
-const result = payload.path === "INBOX";
-logger.info({ result, msg: "Filter decision" });
-
-return result;
-```
-
-### Best Practices
-
-1. **Start broad, then narrow** - Begin with minimal filtering and add rules as needed
-2. **Monitor costs** - Track token usage to measure filter effectiveness
-3. **Log decisions** - Use `logger` to track why emails are filtered
-4. **Handle missing data** - Use optional chaining (`?.`) for potentially undefined values
-5. **Keep it fast** - Complex logic adds processing overhead
+**Debugging.** While a script is stored, the **Script (deprecated)** tab of the **Which emails to send** card shows the editor, and its **Test with sample data** button runs the script in the browser against a sample message. Errors are logged with the component `llm-pre-process`, and an **Error log** tab, shown next to the editor once there are errors, keeps the last 20 with the payload that triggered each.
 
 ## Cost Management
 
@@ -625,8 +542,8 @@ The provider charges per token, at a rate that depends on the model and changes 
 
 ### Cost Optimization
 
-1. **Pick the smallest model that gives usable output**: the fallback list orders them from smallest to largest
-2. **Filter Emails**: `openAiPreProcessingFn` rejects messages before they cost anything; Inbox-only processing is already built in
+1. **Pick the smallest model that gives usable output**: the model picker lists the recommended models first
+2. **Filter Emails**: `openAiPreProcessingFilter` rejects messages before they cost anything; Inbox-only processing is already built in
 3. **Cap the input**: a lower `openAiMaxTokens` truncates long messages before they reach the model
 4. **Monitor Usage**: Watch the `ai_tokens` counter on `/metrics`, or the usage logged per summary when you need it per account
 
@@ -646,6 +563,7 @@ Per account, the log entry `Generated email summary` carries the account, the me
 ## See Also
 
 - [MCP for AI agents](/docs/mcp) - The opposite direction: an agent calling EmailEngine
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering which messages reach a model
+- [Webhook routes](/docs/webhooks/webhook-routing#conditions) - The conditions the filter shares with webhook routes
+- [Pre-processing functions](/docs/webhooks/pre-processing) - The deprecated script environment and its removal schedule
 - [Webhooks overview](/docs/webhooks/overview) - Where the enriched payload arrives
 - [Compliance and data handling](/docs/deployment/compliance) - What leaves the instance when AI processing is on

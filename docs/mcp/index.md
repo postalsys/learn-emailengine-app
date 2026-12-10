@@ -7,7 +7,7 @@ description: Let AI agents read, search, organize and send email through EmailEn
 
 # Model Context Protocol (MCP)
 
-EmailEngine ships an MCP server. Point an AI agent at `POST /mcp`, hand it an access token, and the agent can list mailboxes, search and read messages, file them, draft replies and send mail through the email accounts you have already connected. With a management credential it can also operate the instance itself: add, reconnect and resume accounts, change settings, manage OAuth2 applications, gateways and templates, and inspect tokens, logs and the license.
+EmailEngine ships an MCP server. Point an AI agent at `POST /mcp`, hand it an access token, and the agent can list mailboxes, search and read messages, file them, draft replies and send mail through the email accounts you have already connected, and, where the account has them, work with its calendars, contacts and tasks. With a management credential it can also operate the instance itself: add, reconnect and resume accounts, change settings, manage OAuth2 applications, gateways and templates, and inspect tokens, logs and the license.
 
 [MCP](https://modelcontextprotocol.io/) is the protocol AI clients use to discover and call external tools. EmailEngine implements the server half of it, so any MCP-capable client - a desktop assistant, a coding agent, a web connector, your own application built on an agent framework - can work with email without you writing an integration for each one.
 
@@ -16,7 +16,7 @@ To let an agent search this documentation, the API reference and the EmailEngine
 :::
 
 :::info[Release history]
-MCP support shipped in EmailEngine v2.79.2 (2026-08-22), and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). Both were labeled beta until v2.92.0, which dropped the label. The endpoint is still off by default (see [Enable the endpoint](#enable-the-endpoint)), and it is not part of the [OpenAPI document](/docs/api-reference/openapi-spec): the tools describe themselves through `tools/list`.
+MCP support shipped in EmailEngine v2.79.2 (2026-08-22), and the management tools with their own `mcp-manage` scope followed in v2.80.1 (2026-09-10). Both were labeled beta until v2.92.0, which dropped the label. v2.93.0 added the meeting invitation tools and the calendar, contacts and tasks tools. The endpoint is still off by default (see [Enable the endpoint](#enable-the-endpoint)), and it is not part of the [OpenAPI document](/docs/api-reference/openapi-spec): the tools describe themselves through `tools/list`.
 :::
 
 ## What an agent can do
@@ -27,10 +27,20 @@ The endpoint exposes two curated tool sets, each behind its own token scope. The
 |------|-------|
 | Accounts | `list_accounts`, `get_account`, `get_server_signatures` |
 | Folders | `list_mailboxes`, `create_mailbox`, `update_mailbox`, `delete_mailbox` |
-| Reading | `list_messages`, `search_messages`, `get_thread`, `get_message`, `get_message_text`, `get_message_source`, `get_attachment` |
+| Reading | `list_messages`, `search_messages`, `get_thread`, `get_message`, `get_message_text`, `get_message_source`, `get_attachment`, `get_message_invitations` |
 | Organizing | `update_message`, `move_message`, `delete_message`, `update_messages`, `move_messages`, `delete_messages` |
-| Writing | `create_draft`, `send_message`, `send_draft`, `create_delivery_test` |
+| Writing | `create_draft`, `send_message`, `send_draft`, `respond_to_invitation`, `create_delivery_test` |
 | Sending queue and templates | `get_outbox`, `get_queued_message`, `list_templates`, `get_template` |
+
+The same `mcp` scope also carries the **calendar, contacts and tasks tools**, which a token is granted in a section of its own, so an agent can be given mail without a calendar or the other way round:
+
+| Area | Tools |
+|------|-------|
+| Calendars | `list_calendars`, `list_events`, `get_event`, `create_event`, `update_event`, `delete_event`, `respond_to_event`, `get_free_busy` |
+| Contacts | `list_address_books`, `list_contacts`, `search_contacts`, `get_contact`, `create_contact`, `update_contact`, `delete_contact` |
+| Tasks | `list_task_lists`, `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task` |
+
+They are present while the calendar, contacts and tasks feature is on (the default; `EENGINE_CALENDAR_CONTACTS_ENABLED=false` leaves them out). See [Calendars, Contacts and Tasks](/docs/calendars-contacts) for which accounts have them.
 
 The **management tools** operate the instance, and a token needs the `mcp-manage` scope to be offered any of them:
 
@@ -102,10 +112,10 @@ The equivalent config file setting is `[mcp] enabled = false`, and the CLI flag 
 
 ### 2. The runtime setting
 
-`mcpEnabled` is the switch you actually flip. It starts out **off**, so a fresh instance never exposes a new surface until someone turns it on. In the admin interface, open **Configuration** > **MCP** and tick **Enable the MCP endpoint**:
+`mcpEnabled` is the switch you actually flip. It starts out **off**, so a fresh instance never exposes a new surface until someone turns it on. In the admin interface, open **Configuration** > **MCP**, tick **Enable the MCP endpoint** in the **Endpoint** card and save:
 
 ![MCP configuration page](/img/screenshots/mcp-settings.png)
-_Configuration > MCP: the endpoint switch, and the OAuth sign-in switch used by web connectors_
+_Configuration > MCP, the Endpoint card: the endpoint switch, and the OAuth sign-in switch used by web connectors_
 
 The same setting over the API:
 
@@ -122,7 +132,7 @@ Or as [prepared settings](/docs/configuration/prepared-settings) at startup:
 EENGINE_SETTINGS='{"mcpEnabled":true}'
 ```
 
-The second checkbox, **Enable OAuth sign-in for MCP clients**, is only needed for clients that cannot be configured with a token you paste in. See [Connecting Agents](/docs/mcp/connect-clients#web-connectors-oauth-sign-in).
+The second checkbox, **Let web connectors sign in with OAuth** (the `mcpOAuthEnabled` setting), is only needed for clients that cannot be configured with a token you paste in. See [Connecting Agents](/docs/mcp/connect-clients#web-connectors-oauth-sign-in).
 
 Both switches are among the settings a narrowed token may never read or write, so an agent connected over MCP cannot turn the endpoint or OAuth sign-in on for itself, whatever its management level.
 

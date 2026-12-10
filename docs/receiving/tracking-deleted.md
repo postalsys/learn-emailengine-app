@@ -19,7 +19,7 @@ Detecting that a message is gone is harder than detecting that one arrived. A ne
 **IMAP Connection Limitations**
 - An IMAP connection can watch one selected folder at a time with IDLE or NOOP
 - Providers cap the number of simultaneous connections per account, so one connection per folder is not an option
-- Changes in every other folder can only be found by asking
+- Changes in every folder without its own connection can only be found by asking
 
 **Reconnection Issues**
 - Network interruptions cause disconnects
@@ -37,7 +37,7 @@ Detecting that a message is gone is harder than detecting that one arrived. A ne
 
 EmailEngine keeps an index of every folder it syncs: the UID, flags and a few headers of each message, plus the folder's UIDVALIDITY, UIDNEXT, message count and, where the server supports CONDSTORE, HIGHESTMODSEQ. Deletions are found in two ways.
 
-**In the watched folder, as they happen.** The folder EmailEngine keeps selected (INBOX, or All Mail on Gmail) reports removals immediately as untagged `EXPUNGE` responses, or `VANISHED` responses when the server supports QRESYNC. EmailEngine resolves the sequence number or UID against its index, removes the entry, and emits `messageDeleted`.
+**In the watched folders, as they happen.** The folder EmailEngine keeps selected (INBOX, or All Mail on Gmail, or the first entry of the account's `path` list when that list limits the synced folders), and any folder listed in the account's `subconnections` (each watched over a connection of its own), reports removals immediately as untagged `EXPUNGE` responses, or `VANISHED` responses when the server supports QRESYNC. EmailEngine resolves the sequence number or UID against its index, removes the entry, and emits `messageDeleted`.
 
 **In every folder, on the resync cycle.** Every `imap.resyncDelay` seconds (default 900) EmailEngine runs `STATUS` on each folder and compares the result with the stored values:
 
@@ -59,12 +59,12 @@ Deleted: [101, 103]
 Added:   [106]
 ```
 
-Each UID missing from the server produces a `messageDeleted` event. On a server without CONDSTORE, a full sync also runs at least every 30 minutes for a folder whose counts did not change, because such a server cannot report flag changes any other way.
+Each UID missing from the server produces a `messageDeleted` event. On a server without CONDSTORE, a full sync also runs at least every 30 minutes for a folder whose counts did not change, because such a server cannot report flag changes any other way. The interval is set with the `EENGINE_IMAP_FULL_SYNC_DELAY` environment variable (default `30m`).
 
-**UIDVALIDITY change.** If a folder's UIDVALIDITY differs from the stored one, the server has invalidated every UID EmailEngine knows. The index is rebuilt silently and a single [`mailboxReset`](/docs/webhooks/mailboxreset) event is emitted instead of a `messageDeleted` per message.
+**UIDVALIDITY change.** If a folder's UIDVALIDITY differs from the stored one, the server has invalidated every UID EmailEngine knows. The index is rebuilt silently and a single [`mailboxReset`](/docs/webhooks/mailboxreset) event (`reason: "uidValidityChange"`) is emitted instead of a `messageDeleted` per message. The same happens with `reason: "syncStateLost"` when EmailEngine finds its stored index for a folder gone, for example after Redis evicted it.
 
 :::warning[Fast indexer]
-Deletion tracking needs the full indexer, which is the default. An account set to the fast indexer keeps no per-message index, ignores EXPUNGE responses, and never emits `messageDeleted`. See [IMAP indexers](/docs/accounts/imap-indexers).
+Deletion tracking needs the full indexer, which is the default. An account set to the fast indexer keeps no per-message index, ignores EXPUNGE responses, and never emits `messageDeleted`. Each IMAP account stores its indexer when it is added, from its own `imapIndexer` field or else the instance-wide `imapIndexer` setting (**Configuration** > **Email processing** in the admin UI), so changing the setting does not switch accounts that already exist; a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer` switches one. See [IMAP indexers](/docs/accounts/imap-indexers).
 :::
 
 ### Gmail API Accounts
@@ -330,7 +330,7 @@ async function updateMessageLocation(oldId, newPath, newId) {
 }
 ```
 
-The 60 second window covers a move inside the watched folder's connection. A move between two folders that are both found on the resync cycle can report the deletion and the arrival up to a cycle apart, so widen the window when moves between non-watched folders matter.
+The 60 second window covers a move between watched folders. A move between two folders that are both found on the resync cycle can report the deletion and the arrival up to a cycle apart, so widen the window when moves between non-watched folders matter.
 
 ## Batch Deletion Detection
 

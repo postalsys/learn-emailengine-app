@@ -30,25 +30,29 @@ The endpoint has to be enabled - see [Enable the endpoint](/docs/mcp#enable-the-
 Open **Configuration** > **MCP** > **Connect an agent**. The generator mints the token and writes the client configuration around it in one step:
 
 ![Connect an agent, token method](/img/screenshots/mcp-connect-token.png)
-_The generator: a description to tell agents apart later, the two access sections, and an optional account limit_
+_The generator: a name to tell agents apart later, the access sections, and an optional account limit_
 
-Fill in four things:
+Since v2.95.0 the endpoint switches, the connect panel and the tool catalog are cards on one page, without tabs. Fill in the generator from the top:
 
-1. **What is this token for?** Becomes the token description on the Access Tokens page, prefixed with `MCP:` (a blank field becomes `MCP: MCP agent`). Name the agent and the machine, for example "Claude Code on my laptop" - a token is easier to revoke when you can tell which one it is.
-2. **Instance management.** Starts at **Observe**, which reads accounts, settings, queues, OAuth2 applications, gateways, tokens and logs and changes nothing. **Operate** and **Administer** widen it; **No management access** declines the section.
-3. **Email access.** Starts at **No mail access**. Pick **Read-only**, **Drafts only** (since v2.92.0), **Mail agent** or **Full access** when the agent should work with mailbox contents. See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants. When the chosen level can send, a **Sending safeguards** box offers **Reply-only** and **Limit how much it can send** (since v2.92.0, both off by default, the limit prefilled with 20 messages per hour); see [Send restrictions](/docs/mcp/access-control#send-restrictions).
-4. **Limit to one account.** Recommended for a mail agent. Search by name, address or account id and pick from the suggestions - the field is a picker, not a box to type an id into. A bound token reaches that account and nothing else, and the tools get simpler with it: every tool that takes no account, which is the instance-wide listings and most of the management tools, is not offered, and the remaining tools stop asking which account to act on.
+1. **Agent name.** Becomes the token description on the Access Tokens page, prefixed with `MCP:` (a blank field becomes `MCP: MCP agent`). Name the agent and the machine, for example "Claude Code on my laptop" - a token is easier to revoke when you can tell which one it is.
+2. **What the agent can do.** One row per access section, each a segmented control whose **None** option declines the section:
+   - **Instance management** starts at **Observe**, which reads accounts, settings, queues, OAuth2 applications, gateways, tokens and logs and changes nothing. **Operate** and **Administer** widen it.
+   - **Email access** starts at **None**. Pick **Read-only**, **Drafts only** (since v2.92.0), **Mail agent** or **Full access** when the agent should work with mailbox contents.
+   - **Calendars, contacts and tasks** (since v2.93.0, while the feature is on) starts at **None**. Pick **Read-only**, **Calendar assistant** or **Full access** when the agent should work with the account's calendars, address books or task lists.
 
-The line under the radios counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining both sections is refused, since the token could call nothing. While the access token audit log is off, the generator says so: without it nothing records what the agent does with its token.
+   See [Access levels](/docs/mcp/access-control#access-levels) for exactly what each level grants. When the chosen email level can send, a **Sending safeguards** box offers **Reply-only** and **Limit how much it can send** (since v2.92.0, both off by default, the limit prefilled with 20 messages per hour); see [Send restrictions](/docs/mcp/access-control#send-restrictions).
+3. **Limit to one account.** Recommended for a mail agent. Search by name, address or account id and pick from the suggestions - the field is a picker, not a box to type an id into. A bound token reaches that account and nothing else, and the tools get simpler with it: every tool that takes no account, which is the instance-wide listings and most of the management tools, is not offered, and the remaining tools stop asking which account to act on.
 
-Press **Generate connection command**:
+The line under the levels counts the tools the resulting credential would actually receive, so you can see the effect of a choice before making it. Declining every section is refused, since the token could call nothing. While the access token audit log is off, the generator says so: without it nothing records what the agent does with its token.
+
+Press **Generate token and setup**:
 
 ![Generated MCP client configuration](/img/screenshots/mcp-connect-generated.png)
 _The generated setup, carrying the new token. The token value is shown once_
 
 ### 2. Paste it into the client
 
-Since v2.92.0 the result is split into one tab per client: **Claude Code**, **Cursor**, **Claude Desktop** and **Other clients**. The same tabs, with `<access token>` in place of a token, are shown under the generator for setting up a client with a token you already have. Before v2.92.0 the page showed one JSON configuration and one Claude Code command.
+Since v2.92.0 the result is split into one tab per client: **Claude Code**, **Cursor**, **Claude Desktop** and **Other clients**. The same tabs, with `<access token>` in place of a token, are under **Set up a client by hand** below the generator, for setting up a client with a token you already have. Before v2.92.0 the page showed one JSON configuration and one Claude Code command.
 
 The examples below use `https://emailengine.example.com/mcp` and `YOUR_ACCESS_TOKEN`; the page fills in your [endpoint address](#4-endpoint-address) and the token.
 
@@ -161,7 +165,7 @@ emailengine tokens issue \
   --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
-Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:drafts` since v2.92.0, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The CLI takes no custom permissions record and no send restrictions, so use the admin interface or the API for anything narrower than a level. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
+Each MCP scope on the command line takes an access level after a colon (`mcp:read`, `mcp:drafts` since v2.92.0, `mcp:mail`, `mcp:full`, and `mcp-manage:observe`, `mcp-manage:operate`, `mcp-manage:administer`), and the token carries that level's grants as an explicit list, the same as the admin interface mints. Both MCP scopes can go in one token by repeating `-s`. The `mcp` levels are the email access levels: the CLI does not offer the calendars, contacts and tasks section. It also takes no custom permissions record and no send restrictions, so use the admin interface or the API for anything else. Before v2.82.1 the CLI could not issue `mcp-manage`, and `-s "mcp"` without a level issued a token that reached every mail tool; that form is now refused.
 
 ### 4. Endpoint address
 
@@ -182,18 +186,18 @@ A connector running on someone else's infrastructure cannot be handed a token yo
 Two prerequisites:
 
 - **A Service URL** under **Configuration** > **General**. The flow publishes discovery documents that have to name one fixed public origin. Without it, OAuth stays inactive even with the checkbox ticked.
-- **Enable OAuth sign-in for MCP clients** under **Configuration** > **MCP**.
+- **Let web connectors sign in with OAuth** in the **Endpoint** card of **Configuration** > **MCP** (the `mcpOAuthEnabled` setting).
 
 ### 2. Fill in the client's connector form
 
-Open **Configuration** > **MCP** > **Connect an agent** > **Web connectors**. The panel shows exactly what to type in the client:
+Open **Configuration** > **MCP**, and in the **Connect an agent** card answer "What are you connecting?" with **Web connectors**. The panel shows exactly what to type in the client:
 
 ![Connect an agent, OAuth method](/img/screenshots/mcp-connect-oauth.png)
 _What a web connector needs: a name, the endpoint URL, and empty client credentials_
 
 - **Name** - anything that identifies this instance in the client, for example "EmailEngine".
 - **Remote MCP server URL** - the full endpoint address, including `/mcp`.
-- **OAuth Client ID and Client Secret** - leave both empty. EmailEngine registers the client automatically on first contact. Some clients, claude.ai among them, keep these fields behind an "Advanced settings" toggle.
+- **OAuth client ID and secret** - leave both empty. EmailEngine registers the client automatically on first contact. Some clients, claude.ai among them, keep these fields behind an "Advanced settings" toggle.
 
 ### 3. Approve the client
 
@@ -206,9 +210,9 @@ If you were not signed in, the sign-in page says that it leads back to the autho
 
 Since v2.92.0 the prompt leads with **Access goes to**: the client's registered return address, marked **Verified**, which is where your decision and, on approval, the token are sent. Approve only if you recognize it. The name the client gave itself is shown below it, marked **Unverified**: any client can register under any name.
 
-On the prompt you choose the same things the token generator offers - the instance management level, the email access level, the sending safeguards when the email level can send, and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
+On the prompt you choose the same things the token generator offers - the instance management level, the email access level, the calendars, contacts and tasks level, the sending safeguards when the email level can send, and an optional account limit, picked by searching for the account - and the sentence under each section spells out what the chosen level lets the client do. **Approve** sends the client back with an authorization code it exchanges for its token; **Deny** sends it back with `error=access_denied` and creates nothing.
 
-Management starts at **Observe** and mail at **No mail access**. A client that asked for a scope in its authorization request moves the starting position: one asking for `mcp` starts with mail at Read-only and management declined, one asking for `mcp-manage` the other way round. That is a hint, never a grant; what the client gets is what you leave selected. Narrow defaults are right here: this flow issues credentials to the least controllable clients, running on machines you do not administer. The token is named `MCP: <client name>` on the Access Tokens page, with the account in parentheses when you limited it to one.
+Management starts at **Observe**, and mail and calendars at **None**. A client that asked for a scope in its authorization request moves the starting position: one asking for `mcp` starts with mail at Read-only and management declined, one asking for `mcp-manage` the other way round. The calendars, contacts and tasks section starts declined either way. That is a hint, never a grant; what the client gets is what you leave selected. Narrow defaults are right here: this flow issues credentials to the least controllable clients, running on machines you do not administer. The token is named `MCP: <client name>` on the Access Tokens page, with the account in parentheses when you limited it to one.
 
 :::note[An admin password is required to approve]
 Approving mints a lasting credential, so it needs an authenticated admin session on that request. On an instance with no admin password the prompt hides **Approve** and says so, leaving **Deny** as the only working button. [Set an admin password](/docs/configuration/reset-password) first.

@@ -15,7 +15,9 @@ The `accountDeleted` event fires when:
 - An account is deleted via the [Delete Account API](/docs/api/delete-v-1-account-account)
 - An account is removed through the admin interface
 
-Both paths go through the same deletion routine. The account record, its stored credentials, mailbox listing, cached message index, queued outbound messages and access tokens are removed from Redis first, then the main process sends this webhook and tells the worker that held the connection to tear it down.
+Both paths go through the same deletion routine. The account record, its stored credentials, mailbox listing, cached message index, stored templates, queued outbound messages, access tokens and (since v2.88.0) exports are removed first, then the main process tells the worker that held the connection to tear it down and sends this webhook.
+
+The event is sent only when an account was actually removed. Deleting an account ID that does not exist sends nothing, and neither does a delete with `revoke=required` (since v2.87.0) that is refused because the provider did not confirm that the OAuth2 grant was revoked: the account stays, and no `accountDeleted` follows.
 
 This is the one event that is still delivered for an account that no longer exists. Every other webhook is dropped when its account cannot be found at delivery time.
 

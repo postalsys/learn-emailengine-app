@@ -135,9 +135,9 @@ server {
 
 ### Tell EmailEngine to trust the proxy
 
-Setting the `X-Forwarded-*` headers is half of the job. EmailEngine resolves the client address from `X-Forwarded-For` only when its **Behind Reverse Proxy** setting is on, and it decides which peers may set that header from `EENGINE_API_PROXY_ADDRESSES`.
+Setting the `X-Forwarded-*` headers is half of the job. EmailEngine resolves the client address from `X-Forwarded-For` only when its **Behind reverse proxy** setting is on, and it decides which peers may set that header from `EENGINE_API_PROXY_ADDRESSES`.
 
-**The setting.** Behind Reverse Proxy is a runtime setting (`enableApiProxy` in the [settings API](/docs/api/post-v-1-settings), the checkbox under **Configuration > General** in the admin interface). At the first start, when nothing is stored yet, EmailEngine seeds it from `EENGINE_API_PROXY` (or `--api.proxy`), and to `true` when that variable is not set at all. The official Docker image also sets `EENGINE_API_PROXY=true`. After the first start the stored setting is what counts; changing the environment variable later has no effect, so flip it in the admin interface or over the API instead.
+**The setting.** Behind reverse proxy is a runtime setting (`enableApiProxy` in the [settings API](/docs/api/post-v-1-settings), the checkbox under **Configuration > General** in the admin interface). At the first start, when nothing is stored yet, EmailEngine seeds it from `EENGINE_API_PROXY` (or `--api.proxy`), and to `true` when that variable is not set at all. The official Docker image also sets `EENGINE_API_PROXY=true`. After the first start the stored setting is what counts; changing the environment variable later has no effect, so flip it in the admin interface or over the API instead.
 
 **The trusted peers.** With the setting on and `EENGINE_API_PROXY_ADDRESSES` unset, the left-most `X-Forwarded-For` entry is taken as the client address, which any caller that can reach the port can forge. That is acceptable for the address shown in logs and token usage records, but not for the two controls that key off the address: the [admin interface allowlist](/docs/deployment/security#admin-interface-access-control) and per-token `restrictions.addresses`. EmailEngine logs a warning at startup in that state. Name the proxies (since EmailEngine v2.75.0), and the header is honored only from them, with the entries they appended stripped:
 
@@ -365,6 +365,28 @@ server {
     }
 }
 ```
+
+### Certificates for the SMTP server and the IMAP proxy
+
+Nginx terminates TLS for the API and the admin interface only. The [SMTP server](/docs/sending/smtp-interface) and the [IMAP proxy](/docs/receiving/imap-proxy-server) are reached directly, so with TLS enabled on them EmailEngine presents a certificate of its own, chosen as described on [TLS Certificates](/docs/deployment/tls-certificates): environment material first, then an uploaded certificate, then Let's Encrypt, then a self-signed fallback. For a Let's Encrypt certificate EmailEngine answers the `http-01` challenge itself, so for every hostname it orders a certificate for, port 80 has to reach EmailEngine. With Nginx on port 80, forward the challenge path for that hostname instead of serving it from disk:
+
+```nginx
+server {
+    listen 80;
+    server_name smtp.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        proxy_set_header Host $host;
+        proxy_pass http://127.0.0.1:3000;
+    }
+
+    location / {
+        return 301 https://emailengine.example.com$request_uri;
+    }
+}
+```
+
+An instance where no listener has TLS switched on does not order certificates on its own, so the configuration above, with acme.sh managing the certificate Nginx serves, needs nothing more.
 
 ## Advanced Features
 

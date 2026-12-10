@@ -51,6 +51,9 @@ Startup variables are documented on one page, [Environment Variables](/docs/conf
 | CORS, raw logging, feature gates and the update check | [Advanced Settings](/docs/configuration/environment-variables#advanced-settings), [Cross-Origin Requests](/docs/configuration/environment-variables#cors-configuration) |
 | Prepared settings, token, password and license | [Prepared Configuration](/docs/configuration/environment-variables#prepared-configuration) |
 | Log level and Sentry error reporting | [Logging and Monitoring](/docs/configuration/environment-variables#logging--monitoring) |
+| The calendars, contacts and tasks switch and sync intervals | [Calendars, Contacts and Tasks](/docs/configuration/environment-variables#calendars-contacts-and-tasks) |
+| Extra trusted certificate authorities | [Additional Trusted Certificate Authorities](/docs/configuration/environment-variables#additional-trusted-certificate-authorities) |
+| Shortened timers and endpoint overrides for test suites | [Test Suite Overrides](/docs/configuration/environment-variables#test-suite-overrides) |
 
 Command-line and configuration-file equivalents are in the same place, under [Environment Variable to CLI Mapping](/docs/configuration/environment-variables#environment-variable-to-cli-mapping), and the full argument list is in the [CLI reference](/docs/configuration/cli#all-server-arguments).
 
@@ -84,13 +87,13 @@ curl "https://emailengine.example.com/v1/settings?webhooks=true&webhooksEnabled=
 
 A read does not return credentials. The user information in a proxy, webhook or authentication server URL (the last since v2.82.0) and the values of custom webhook headers come back as `******`, and the encrypted keys come back as booleans saying whether a value is stored. That matters for a read-modify-write round trip: `POST /v1/settings` skips a masked value when it matches the stored one and refuses it otherwise, so send the real credential or leave the key out.
 
-The same values are edited under **Configuration** in the admin interface, and can be provisioned before the first start with the `EENGINE_SETTINGS` environment variable:
+The same values are edited under **Configuration** in the admin interface, and can be provisioned with the `EENGINE_SETTINGS` environment variable:
 
 ```bash
 EENGINE_SETTINGS='{"serviceUrl":"https://emailengine.example.com","webhooks":"https://your-app.com/webhooks","webhooksEnabled":true,"webhookEvents":["*"]}'
 ```
 
-`EENGINE_SETTINGS` is validated against the settings schema at startup. A value that fails validation stops EmailEngine from starting, and an unknown key is dropped and logged as an error, so a typo does not pass unnoticed. See [Prepared Settings](/docs/configuration/prepared-settings) for the full provisioning workflow.
+`EENGINE_SETTINGS` is validated against the settings schema at startup. A value that fails validation stops EmailEngine from starting, and an unknown key is dropped and logged as an error, so a typo does not pass unnoticed. Its keys are written again on every start, so a value saved for one of them in the admin interface reverts at the next restart; the settings pages mark those fields. See [Prepared Settings](/docs/configuration/prepared-settings) for the full provisioning workflow.
 
 ### Settings a Narrowed Token Cannot Touch
 
@@ -132,10 +135,13 @@ Every key `POST /v1/settings` accepts, as listed in the [OpenAPI spec](/docs/api
 | `webhookEvents` | array of strings | unset (nothing is delivered) | Allowlist of event names; `["*"]` delivers every event |
 | `webhooksCustomHeaders` | array of `{key, value}` | unset | Extra HTTP headers sent with every webhook |
 | `webhookRouteTargetHosts` | array of strings | unset (none allowed) | Hosts that [webhook routes](/docs/webhooks/webhook-routing#allowed-target-hosts) written by a restricted access token may target, over https: `host`, `host:port` or `*.example.com`. Up to 100. Does not limit the admin interface or unrestricted tokens (since v2.92.0) |
-| `notifyHeaders` | array of strings | unset | Email headers to include in webhook payloads. Listing `otp-token` also adds the `otp` field, the one-time passcode, to `messageNew` payloads (since v2.87.0) |
+| `webhooksDeliveryAttempts` | integer, 1 to 100 | `10` | Attempts a webhook delivery gets, the first included, before it is given up on. Applies to events queued after the change (since v2.86.0) |
+| `webhooksRetryDelay` | integer, 1000 to 3600000 | `5000` | Delay before the first retry of a failed delivery, in milliseconds. It doubles with every attempt after that. Applies to events queued after the change (since v2.86.0) |
+| `notifyHeaders` | array of strings | unset | Email headers to include in webhook payloads. Listing `OTP-Token` (or `*`) also adds the `otp` field, the one-time passcode, to `messageNew` payloads (since v2.87.0) |
 | `notifyText` | boolean | `true` | Include message text in webhook payloads |
 | `notifyTextSize` | integer | `2097152` | Maximum text size in webhook payloads, in bytes |
 | `notifyWebSafeHtml` | boolean | off | Replace the HTML body with a [web-safe](/docs/receiving/web-safe-html) rendering |
+| `disableThreadCollapse` | boolean | off | Stop web-safe HTML, in webhooks and in message responses that ask for it, from folding quoted thread history into a collapsed block. `EENGINE_DISABLE_THREAD_COLLAPSE` overrides it (setting since v2.86.0) |
 | `notifyAttachments` | boolean | off | Include attachment content in webhook payloads |
 | `notifyAttachmentSize` | integer | unset (no limit) | Skip attachments larger than this many bytes |
 | `notifyCalendarEvents` | boolean | off | Include parsed calendar events in webhook payloads |
@@ -166,9 +172,11 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `serviceSecret` | string | random, generated at first start | HMAC key for webhook signatures and signed links. A blank value is ignored rather than stored |
 | `authServer` | string | unset | External authentication server that returns account credentials on demand |
 | `tokenAuditLog` | boolean | off | Record every request each access token makes |
+| `tokenLogEntries` | integer, 1 to 1000000 | `1000` | Requests kept per access token in the audit log. `EENGINE_TOKEN_LOG_ENTRIES` overrides it (setting since v2.86.0) |
+| `tokenLogAge` | integer (seconds) | `604800` (7 days) | How long a token's audit log survives its last use. `EENGINE_TOKEN_LOG_AGE` overrides it (setting since v2.86.0) |
 | `dbscEnabled` | boolean | off | Bind admin sessions to the signing-in device in browsers that support it. Needs an `https` `serviceUrl`. See [Device-Bound Sessions](/docs/deployment/admin-authentication#device-bound-sessions-beta). Since v2.87.2 |
 | `enableApiProxy` | boolean | on, unless `EENGINE_API_PROXY` says otherwise | Trust `X-Forwarded-*` headers from a reverse proxy |
-| `locale` | `en`, `et`, `fr`, `de`, `pl`, `ja`, `nl`, `sv`, `es`, `it`, `tr` | `en` | Default language of the hosted pages. `sv`, `es`, `it` and `tr` since v2.81.0 |
+| `locale` | `en`, `et`, `fr`, `de`, `pl`, `ja`, `nl`, `sv`, `es`, `it`, `tr`, `fi`, `lv`, `lt` | `en` | Default language of the hosted pages. `sv`, `es`, `it` and `tr` since v2.81.0, `fi`, `lv` and `lt` since v2.95.0. See [Translations](/docs/configuration/translations) |
 | `timezone` | string | unset | Default timezone for date display, as an IANA identifier |
 | `pageBrandName` | string | unset | Brand name in page titles |
 | `templateHeader` | string | unset | HTML injected at the top of hosted pages |
@@ -202,7 +210,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   -d '{"tokenAuditLog": true}'
 ```
 
-Retention per token is bounded by `EENGINE_TOKEN_LOG_ENTRIES` (1000) and `EENGINE_TOKEN_LOG_AGE` (7 days), whichever is reached first. The log lives in Redis, so both cost memory.
+Retention per token is bounded by `tokenLogEntries` (1000 requests) and `tokenLogAge` (7 days after the last use), whichever is reached first. A full log of typical entries is roughly 170 KB of Redis per token. Both are edited under **Configuration** > **Security**, and `EENGINE_TOKEN_LOG_ENTRIES` and `EENGINE_TOKEN_LOG_AGE` override them (see [Settings an Environment Variable Overrides](#settings-an-environment-variable-overrides)).
 
 #### MCP Endpoint
 
@@ -252,9 +260,14 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `ignoreMailCertErrors` | boolean | off | Accept invalid TLS certificates from mail servers |
 | `trackOpens` | boolean | off | Insert a tracking pixel into outgoing HTML |
 | `trackClicks` | boolean | off | Rewrite links in outgoing HTML for click tracking |
+| `trackSentMessages` | boolean | off | Deprecated, use `trackClicks` and `trackOpens`. While it is on, open and click tracking default to on for a message that does not set them |
 | `smtpEhloName` | string | system hostname | Hostname for SMTP EHLO/HELO |
 | `deliveryAttempts` | integer | `10` | Delivery attempts before a queued message is marked failed |
-| `queueKeep` | integer | `0`, or `EENGINE_QUEUE_REMOVE_AFTER` | Completed queue entries to keep; failed entries have their own floor |
+| `queueKeep` | integer | `0`, or `EENGINE_QUEUE_REMOVE_AFTER` | Completed queue entries to keep. A value above `queueKeepFailed` raises the failed-entry count too |
+| `queueKeepFailed` | integer, at least 1 | `500` | Failed entries kept per queue, at least. `EENGINE_QUEUE_KEEP_FAILED` overrides it (setting since v2.86.0) |
+| `queueKeepFailedAge` | integer (seconds) | `604800` (7 days) | How long failed entries are kept. `EENGINE_QUEUE_KEEP_FAILED_AGE` overrides it (setting since v2.86.0) |
+| `queueKeepFailedContent` | integer | `100` | How many of the most recent failed messages keep their content so they can be retried; `0` keeps none. `EENGINE_QUEUE_KEEP_FAILED_CONTENT` overrides it (setting since v2.86.0) |
+| `queueKeepFailedContentSize` | integer (bytes) | `104857600` (100 MB) | Total size of the kept failed-message content; `0` keeps none. `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` overrides it (setting since v2.86.0) |
 | `imapStrategy` | `default`, `dedicated`, `random` | `default` | How mailbox access picks a local address: IMAP sessions, Gmail API and Microsoft Graph requests, and OAuth2 token requests. Labelled **Mailbox access** in the admin UI |
 | `smtpStrategy` | `default`, `dedicated`, `random` | `default` | How sending over SMTP picks a local address. Labelled **Sending over SMTP** in the admin UI |
 | `localAddresses` | array of IP strings | unset | Local addresses available to the strategies above |
@@ -270,7 +283,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 #### Gmail Pub/Sub Subscription TTL
 
-`gmailSubscriptionTtl` controls how long a Gmail Pub/Sub subscription survives without activity before Google deletes it. It is also editable at **Integrations** > **OAuth2 Apps** > **Gmail Subscriptions**.
+`gmailSubscriptionTtl` controls how long a Gmail Pub/Sub subscription survives without activity before Google deletes it. It is also editable at **Integrations** > **OAuth2 Apps** > **Gmail subscriptions**, as **Subscription TTL**.
 
 | Value | Behavior |
 |-------|----------|
@@ -315,12 +328,29 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `openAiReasoningEffort` | string | unset | Reasoning effort for reasoning models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Unset sends `low` to a reasoning model and nothing to any other |
 | `openAiMaxTokens` | number | 30000 | Token budget for the prompt, the instructions and the email together |
 | `openAiPrompt` | string | unset | Instructions for the AI, sent as the system message. Unset means the built-in instructions |
-| `openAiPreProcessingFn` | string | unset | JavaScript filter deciding which messages are processed. Unset means every Inbox message |
+| `openAiPreProcessingFilter` | object or `null` | unset | Which new messages are processed: accounts, folders and conditions, without code. Unset means every Inbox message. An empty filter is stored as `null`. Since v2.92.0 |
+| `openAiPreProcessingFn` | string | unset | Deprecated since v2.92.0: the script stops running after 2027-07-01. JavaScript filter deciding which messages are processed. Not run while `openAiPreProcessingFilter` is set |
 | `openAiGenerateEmbeddings` | boolean | off | Removed in v2.82.0. Still accepted, has no effect |
+| `generateRiskAssessment` | any | unset | Removed. Still accepted and dropped, has no effect |
+
+`POST /v1/settings` refuses a request that sets both `openAiPreProcessingFilter` and `openAiPreProcessingFn`, and it refuses a filter from a token with a `permissions` record while a script is stored, because the script is a privileged setting and the filter would override it. The **Configuration** > **AI processing** page saves one or the other, and offers the script editor only while a script is stored.
 
 `openAiAPIUrl` points these calls at an OpenAI-compatible service other than OpenAI itself, and it has to include whatever path prefix that service mounts its API under. For Azure OpenAI that means `https://<your-resource>.openai.azure.com/openai/v1`, not the bare host. See [AI and ChatGPT integration](/docs/receiving/ai-processing) for what the generated fields contain and where they appear.
 
 The Document Store settings (`documentStoreUrl`, `documentStoreIndex`, `documentStoreAuthEnabled`, `documentStoreUsername`, `documentStorePassword`, `documentStoreGenerateEmbeddings`, `documentStorePreProcessingEnabled` and the chat model) were removed with the feature in v2.82.0. A request that still names one of them is refused as an unknown key with `400`. The one exception is `documentStoreEnabled`, which is accepted so that an upgraded instance can clear the notice the stored value keeps showing on the admin pages: send `{"documentStoreEnabled": false}`.
+
+### Calendars, Contacts and Tasks
+
+Present only while `EENGINE_CALENDAR_CONTACTS_ENABLED` is not `false`; with the feature switched off these keys are unknown and refused. They have no admin page and are set through the API or `EENGINE_SETTINGS`. Since v2.93.0. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `calendarSyncDefault` | boolean | `false` | Sync the calendars of a new account that does not set `calendarSync` itself |
+| `contactSyncDefault` | boolean | `false` | Sync the contacts of a new account that does not set `contactSync` itself |
+| `taskSyncDefault` | boolean | `false` | Sync the tasks of a new account that does not set `taskSync` itself |
+| `calendarSyncInterval` | integer, 60 to 86400 (seconds) | `300` | Time between calendar sync rounds of an account whose calendars have no push notifications. `EENGINE_CALENDAR_SYNC_INTERVAL` overrides it |
+| `contactSyncInterval` | integer, 60 to 86400 (seconds) | `900` | Time between contacts sync rounds. Google and CardDAV contacts have no push notifications. `EENGINE_CONTACT_SYNC_INTERVAL` overrides it |
+| `pimIndexLimit` | integer, 100 to 10000000 | `50000` | The most events, or contacts, the sync index of one account may hold. Past it, that feature stops syncing for the account |
 
 ### Built-in SMTP Server and IMAP Proxy
 
@@ -375,9 +405,27 @@ Before v2.82.1, `exportMaxMessageSize` and `exportMaxAge` were read but not decl
 
 Where export files are written and how long a single job may run are startup variables: `EENGINE_EXPORT_PATH` and `EENGINE_EXPORT_TIMEOUT`. `EENGINE_EXPORT_MAX_AGE` sets the retention when the `exportMaxAge` setting is empty. See [Exporting Messages](/docs/receiving/exporting).
 
+## Settings an Environment Variable Overrides
+
+Some limits that were once environment-only are settings as well, so an operator without access to the process environment can change them. For these keys the environment variable wins over the stored setting, and the setting wins over the default:
+
+| Setting | Environment variable | Default |
+|---------|----------------------|---------|
+| `disableThreadCollapse` | `EENGINE_DISABLE_THREAD_COLLAPSE` | `false` |
+| `queueKeepFailed` | `EENGINE_QUEUE_KEEP_FAILED` | `500` |
+| `queueKeepFailedAge` | `EENGINE_QUEUE_KEEP_FAILED_AGE` | `604800` |
+| `queueKeepFailedContent` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | `100` |
+| `queueKeepFailedContentSize` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | `104857600` |
+| `tokenLogEntries` | `EENGINE_TOKEN_LOG_ENTRIES` | `1000` |
+| `tokenLogAge` | `EENGINE_TOKEN_LOG_AGE` | `604800` |
+| `calendarSyncInterval` | `EENGINE_CALENDAR_SYNC_INTERVAL` | `300` |
+| `contactSyncInterval` | `EENGINE_CONTACT_SYNC_INTERVAL` | `900` |
+
+An environment value that does not parse is ignored, and the setting applies. The resolved values are read through a cache of about ten seconds per process, so a saved change takes effect within that window. The settings pages mark a field whose variable is set and do not save a value for it, so the pinned environment value is never copied into a setting that would outlive the variable. For the first seven, sending `null` through `POST /v1/settings` clears a stored value. Those seven became settings in v2.86.0, the two sync intervals arrived with calendars and contacts in v2.93.0.
+
 ## OAuth2 Applications
 
-OAuth2 applications for Gmail, Outlook and Mail.ru are runtime configuration, but they are their own API resource rather than settings keys. Register one with [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2), or in the admin interface at **Integrations** > **OAuth2 Apps** > **Register new application**.
+OAuth2 applications for Gmail, Outlook and Mail.ru are runtime configuration, but they are their own API resource rather than settings keys. Register one with [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2), or in the admin interface at **Integrations** > **OAuth2 Apps** > **Create OAuth2 app**.
 
 **Providers:** `gmail` (three-legged OAuth2 with user consent), `gmailService` (Gmail service account, two-legged), `outlook` (Microsoft 365 delegated access), `outlookService` (Microsoft 365 client credentials, application access), and `mailRu`.
 
@@ -439,7 +487,7 @@ The rest of the resource is in the generated reference: [list](/docs/api/get-v-1
 
 Startup configuration can also come from a TOML file given with `--config` or `NODE_CONFIG_PATH`; the file format and every key it accepts are on the [CLI reference](/docs/configuration/cli#configuration-files). When the same startup key is set in more than one place, [Configuration Precedence](/docs/configuration#configuration-precedence) says which one wins.
 
-Runtime settings are not part of that order. They are stored in Redis and read from there, so a variable that seeds one has an effect only on the first start, before a stored value exists.
+Runtime settings are not part of that order. They are stored in Redis and read from there, so a variable that seeds one (such as `EENGINE_SMTP_ENABLED`) has an effect only on the first start, before a stored value exists. Two exceptions: `EENGINE_SETTINGS` writes its keys on every start, and the [overridable settings](#settings-an-environment-variable-overrides) are resolved with the environment variable first on every read.
 
 ## See Also
 

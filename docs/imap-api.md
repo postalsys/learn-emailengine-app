@@ -184,10 +184,10 @@ EmailEngine maintains IMAP IDLE connections and sends webhooks when changes occu
 {
   "event": "messageNew",
   "account": "my-account",
+  "path": "INBOX",
   "data": {
     "id": "AAAAAQAACnB",
     "uid": 1235,
-    "path": "INBOX",
     "subject": "New inquiry",
     "from": {"address": "prospect@example.com"}
   }
@@ -200,8 +200,10 @@ EmailEngine maintains IMAP IDLE connections and sends webhooks when changes occu
 {
   "event": "messageUpdated",
   "account": "my-account",
+  "path": "INBOX",
   "data": {
     "id": "AAAAAQAACnA",
+    "uid": 1234,
     "changes": {
       "flags": {
         "added": ["\\Seen"],
@@ -225,6 +227,8 @@ EmailEngine maintains IMAP IDLE connections and sends webhooks when changes occu
   }
 }
 ```
+
+The folder is reported in the top-level `path` field of every message event, next to `account`, and the payloads above are trimmed: each one also carries `serviceUrl` and `date`.
 
 [Full webhooks documentation →](/docs/webhooks/overview)
 
@@ -284,8 +288,9 @@ The examples above address a deployed instance at `emailengine.example.com`. The
 ### 1. Install EmailEngine
 
 ```bash
-# Using Docker
+# Using Docker, with Redis running on the Docker host
 docker run -p 3000:3000 \
+  --add-host=host.docker.internal:host-gateway \
   --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
   postalsys/emailengine:v2
 ```
@@ -352,6 +357,8 @@ For Gmail and Microsoft 365, EmailEngine also supports native APIs:
 - **Microsoft Graph API** - Native Microsoft 365 integration
 
 These provide additional features like native threading and can be faster for some operations.
+
+The same account can also expose calendars, contacts and tasks: through Microsoft Graph or the Google APIs for those providers, and through CalDAV and CardDAV for other servers. See [Calendars and Contacts](/docs/calendars-contacts).
 
 [Gmail API setup →](/docs/accounts/gmail/gmail-api) | [Microsoft Graph setup →](/docs/accounts/microsoft-365/outlook-365)
 

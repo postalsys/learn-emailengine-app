@@ -26,6 +26,9 @@ EmailEngine posts a JSON document to your endpoint as each event happens, so an 
 - **Mailbox changes** - a folder appeared, disappeared, or had its UIDVALIDITY reset
 - **Account status** - registered, initialized, authenticated, failing to connect, deleted
 - **Recipient actions** - opens, clicks, unsubscribes
+- **Exports** - a bulk export finished or failed
+
+Accounts that sync calendars, contacts or tasks send events of their own, documented in [Calendar, contact and task webhooks](/docs/calendars-contacts/webhooks).
 
 Deliveries are queued rather than sent inline with the mail operation that produced them, so a slow endpoint delays webhooks but never syncing.
 
@@ -37,10 +40,10 @@ Set your webhook endpoint URL in EmailEngine:
 
 **Via Web UI:**
 1. Navigate to **Configuration > Webhooks**
-2. Check **Enable Webhooks**
-3. Enter your **Webhook URL**: `https://your-app.com/webhooks/emailengine`
-4. Under **Event Types**, select which events to receive. Selecting none means no webhooks are sent
-5. Click **Save Changes**
+2. Switch on **Send webhooks**
+3. In the **Default webhook** card, enter the **Webhook URL**: `https://your-app.com/webhooks/emailengine`
+4. Under **Events**, check **All events** or pick events by category (Messages, Folders, Sending, Account and connection, Tracking and lists, Exports). Each event is shown by a short name; hovering it shows its API name. Selecting none means the default webhook receives nothing
+5. Click **Save changes**
 
 ![Webhooks configuration page](/img/screenshots/05-webhooks-config.png)
 _The Webhooks settings page with the target URL and event selection_
@@ -67,7 +70,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 :::warning[`webhookEvents` is an allowlist with no default]
 Nothing is delivered unless the event is named in `webhookEvents`, and an unset `webhookEvents` names nothing. `["*"]` allows every event; a list of names allows exactly those. This is the first thing to check when a correctly configured URL receives nothing.
 
-The allowlist applies to the default webhook target above. [Webhook routes](/docs/webhooks/webhook-routing) carry their own filters and are not affected by it.
+The allowlist applies to the default webhook URL above and to accounts' own webhook URLs. [Webhook routes](/docs/webhooks/webhook-routing) carry their own filters and are not affected by it.
 :::
 
 :::tip[Advanced: Webhook Routes]
@@ -216,10 +219,14 @@ Each event becomes a job in the notify queue, and the queue worker posts it.
 |----------|-------|
 | Success | Any `2xx` response |
 | Retried | Every other outcome: a `4xx` or `5xx` response, a refused or dropped connection, a TLS failure, a timeout. A `4xx` is retried on purpose, so that an endpoint whose path or credentials are being fixed still receives the event once it is |
-| Attempts | 10, counting the first |
-| Backoff | Exponential, starting at 5 seconds, with 20% jitter |
+| Attempts | 10, counting the first. Set with the `webhooksDeliveryAttempts` setting (1 to 100) |
+| Backoff | Exponential, the delay doubling with every attempt, starting at 5 seconds, with 20% jitter. Set the first delay with the `webhooksRetryDelay` setting, in milliseconds (1000 to 3600000) |
 | Per-attempt timeout | 30 seconds, configurable with `EENGINE_WEBHOOK_TIMEOUT` |
-| After the last attempt | The event is dropped. The job moves to the **Failed** tab of the Webhooks Queue, where the last 500 failures are kept for 7 days |
+| After the last attempt | The event is dropped. The job moves to the **Failed** tab of the webhooks queue, where at least the last 500 failures are kept for 7 days (`EENGINE_QUEUE_KEEP_FAILED` and `EENGINE_QUEUE_KEEP_FAILED_AGE`, or the `queueKeepFailed` and `queueKeepFailedAge` settings) |
+
+`webhooksDeliveryAttempts` and `webhooksRetryDelay` are under **Delivery retries** on **Configuration > Webhooks**, where the delay is entered in seconds. They apply to every webhook target, routes included, and to events queued after the change, never to deliveries already waiting. Both settings were added in v2.86.0; earlier releases always used 10 attempts and a 5 second first delay.
+
+A target that holds an attempt until it times out, or for at least half the timeout, is penalized for twice the timeout (at most 5 minutes). While the penalty lasts, deliveries to the same origin wait in the delayed set instead of being attempted, without spending an attempt, so one slow receiver does not hold up the deliveries of every other account. A refused connection or a name that does not resolve fails at once and is not penalized. Since v2.84.2.
 
 Two failures are treated as final and consume the whole retry budget at once, because retrying could not change the outcome: a destination refused by the [egress policy](#blocked-destinations-and-redirects) (`EEGRESSBLOCKED`) and an endpoint that answers with a redirect (`EREDIRECTNOTFOLLOWED`).
 
@@ -229,16 +236,16 @@ Because a timed-out or failed attempt is retried, your endpoint will sometimes r
 
 ## Webhook Events
 
-Every event name EmailEngine can send is listed, with its payload, on the [Webhook Events Reference](/docs/reference/webhook-events). The events fall into six groups, and each has its own page:
+Every event name EmailEngine can send is listed, with its payload, on the [Webhook Events Reference](/docs/reference/webhook-events). The events fall into the same six categories the event pickers in the admin interface use, and each event has its own page:
 
 | Group | Events | Sent when |
 | --- | --- | --- |
-| Message | [messageNew](/docs/webhooks/messagenew), [messageDeleted](/docs/webhooks/messagedeleted), [messageUpdated](/docs/webhooks/messageupdated), [messageMissing](/docs/webhooks/messagemissing) | A message in a synced folder arrives, is removed, changes flags or labels, or cannot be fetched |
-| Delivery | [messageSent](/docs/webhooks/messagesent), [messageDeliveryError](/docs/webhooks/messagedeliveryerror), [messageFailed](/docs/webhooks/messagefailed), [messageBounce](/docs/webhooks/messagebounce), [messageComplaint](/docs/webhooks/messagecomplaint) | A queued message is accepted, an SMTP attempt fails, EmailEngine gives up on a message, or a bounce or feedback-loop report arrives |
-| Mailbox | [mailboxNew](/docs/webhooks/mailboxnew), [mailboxDeleted](/docs/webhooks/mailboxdeleted), [mailboxReset](/docs/webhooks/mailboxreset) | A folder appears, disappears, or has to be re-indexed |
-| Account | [accountAdded](/docs/webhooks/accountadded), [accountInitialized](/docs/webhooks/accountinitialized), [accountDeleted](/docs/webhooks/accountdeleted), [authenticationSuccess](/docs/webhooks/authenticationsuccess), [authenticationError](/docs/webhooks/authenticationerror), [connectError](/docs/webhooks/connecterror) | An account is registered, finishes its first sync, is removed, or its login or connection succeeds or fails |
-| Tracking | [trackOpen](/docs/webhooks/trackopen), [trackClick](/docs/webhooks/trackclick), [listUnsubscribe](/docs/webhooks/listunsubscribe), [listSubscribe](/docs/webhooks/listsubscribe) | A recipient opens a tracked message, clicks a tracked link, or unsubscribes from or re-subscribes to a list |
-| Export | [exportCompleted](/docs/webhooks/exportcompleted), [exportFailed](/docs/webhooks/exportfailed) | A bulk export finishes or fails |
+| Messages | [messageNew](/docs/webhooks/messagenew), [messageDeleted](/docs/webhooks/messagedeleted), [messageUpdated](/docs/webhooks/messageupdated), [messageMissing](/docs/webhooks/messagemissing) | A message in a synced folder arrives, is removed, changes flags or labels, or cannot be fetched |
+| Sending | [messageSent](/docs/webhooks/messagesent), [messageDeliveryError](/docs/webhooks/messagedeliveryerror), [messageFailed](/docs/webhooks/messagefailed), [messageBounce](/docs/webhooks/messagebounce), [messageComplaint](/docs/webhooks/messagecomplaint) | A queued message is accepted, an SMTP attempt fails, EmailEngine gives up on a message, or a bounce or feedback-loop report arrives |
+| Folders | [mailboxNew](/docs/webhooks/mailboxnew), [mailboxDeleted](/docs/webhooks/mailboxdeleted), [mailboxReset](/docs/webhooks/mailboxreset) | A folder appears, disappears, or has to be re-indexed |
+| Account and connection | [accountAdded](/docs/webhooks/accountadded), [accountInitialized](/docs/webhooks/accountinitialized), [accountDeleted](/docs/webhooks/accountdeleted), [authenticationSuccess](/docs/webhooks/authenticationsuccess), [authenticationError](/docs/webhooks/authenticationerror), [connectError](/docs/webhooks/connecterror) | An account is registered, finishes its first sync, is removed, or its login or connection succeeds or fails |
+| Tracking and lists | [trackOpen](/docs/webhooks/trackopen), [trackClick](/docs/webhooks/trackclick), [listUnsubscribe](/docs/webhooks/listunsubscribe), [listSubscribe](/docs/webhooks/listsubscribe) | A recipient opens a tracked message, clicks a tracked link, or unsubscribes from or re-subscribes to a list |
+| Exports | [exportCompleted](/docs/webhooks/exportcompleted), [exportFailed](/docs/webhooks/exportfailed) | A bulk export finishes or fails |
 
 ## Testing Webhooks
 
@@ -307,11 +314,13 @@ This gives you a real-time, pretty-printed view of all incoming webhooks.
 
 ### Send Test Webhook
 
-EmailEngine allows you to send a test webhook from the UI:
+EmailEngine posts a test event, with `event` set to `test`, signed and carrying the configured custom headers the way a real delivery does:
 
 1. Go to **Configuration > Webhooks**
-2. Click **Send test webhook**
+2. Click **Send test webhook** in the **Default webhook** card
 3. Check your webhook endpoint receives the test
+
+The page reports whether the endpoint accepted it. The same test is available through the API as [`POST /v1/webhooks/test`](/docs/api/post-v-1-webhooks-test) (since v2.86.0): without a body it tests the default webhook URL, with `webhookRoute` set it tests that route's target. The result says whether the receiver answered `2xx`, and why not when it did not.
 
 ## Debugging Webhooks
 
@@ -342,7 +351,9 @@ EmailEngine will not deliver to every address. Two refusals come from EmailEngin
 
 Both fail immediately without consuming the retry budget, since the same address would be refused, and the same endpoint would redirect, on every attempt.
 
-Both checks apply to the **Send test webhook** button as well, so the button reports the same refusal you would see on a real delivery. Set `EENGINE_WEBHOOK_EGRESS_POLICY=off` to restore the previous behavior, including following redirects.
+Both checks apply to the **Send test webhook** button as well, so the button reports the same refusal you would see on a real delivery. Set `EENGINE_WEBHOOK_EGRESS_POLICY=off` to restore the previous behavior, including following redirects. A [webhook route](/docs/webhooks/webhook-routing) whose target was set with a restricted access token never follows a redirect, whatever the policy.
+
+The same policy also governs the IMAP and SMTP autodiscovery lookups.
 
 See [Webhook Delivery settings](/docs/configuration/environment-variables#webhook-delivery) for the available policies.
 
@@ -369,6 +380,8 @@ Open a failed delivery in the queue browser to see:
 - The payload that was being delivered, the failure reason and the stack trace of each attempt, under **Raw queue record**
 
 A failed delivery can be retried from the same page, with a fresh set of attempts. The webhook route page links straight to the route's failed and waiting deliveries.
+
+The same list is available through the API (since v2.86.0): [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists failed deliveries with the reason the last attempt failed, [`GET /v1/account/{account}/webhooks/failed`](/docs/api/get-v-1-account-account-webhooks-failed) those of one account, and [`POST /v1/webhooks/failed/{delivery}/retry`](/docs/api/post-v-1-webhooks-failed-delivery-retry) queues one again with a fresh set of attempts.
 
 The response body from your endpoint is read and discarded rather than stored, so a failure is described by its status code and error code alone.
 
@@ -408,19 +421,20 @@ If message is missing:
 
 #### Gmail API + Cloud Pub/Sub
 
-If using Gmail API (not IMAP):
+A Gmail API application either receives changes in real time through a Cloud Pub/Sub application, or, without one, checks for changes about every 10 minutes, so webhooks arrive up to 10 minutes late. To check the real-time path:
 
 1. Go to **Integrations > OAuth2 Apps**
-2. Select your Gmail OAuth app
-3. Scroll to **Cloud Pub/Sub configuration**
-4. Verify all show **Created** (in green):
+2. Open the Gmail API application and check the **Change notifications** card: **Mode** should read **Real time with Cloud Pub/Sub**, and the linked Pub/Sub app should show no problem
+3. Open the linked Pub/Sub application and verify that the **Pub/Sub topic** card shows **Created** for:
    - Topic
    - Subscription
-   - Gmail publishing bindings
+   - Gmail publisher
+4. On the account's page, **Change subscription** should be **Active**
 
-If not created:
-- Google Cloud service account missing IAM roles
-- Pub/Sub API not enabled
+If something is not created:
+- The service account lacks the `Pub/Sub Admin` role in the project
+- The Pub/Sub API is not enabled
+- The Pub/Sub app and the Gmail API app are in different Google Cloud projects
 - Invalid credentials
 
 #### Microsoft Graph API
@@ -514,10 +528,13 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   -d '{"inboxNewOnly": true}'
 ```
 
+In the admin interface this is the **Inbox only** checkbox under **New email** in the event list on **Configuration > Webhooks**.
+
 When enabled:
 - `messageNew` webhooks are only triggered for messages in the Inbox
 - Messages arriving in Sent, Drafts, Junk, Trash, and other folders are silently ignored
 - Other webhook events (`messageDeleted`, `messageUpdated`, etc.) are not affected
+- [Webhook routes](/docs/webhooks/webhook-routing) are not affected; a route selects folders with its own filter
 
 This is useful for reducing webhook volume when you only need to process incoming emails.
 
@@ -539,10 +556,17 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 In the admin interface the same list is **Custom Headers** on **Configuration > Webhooks**, written one `Key: Value` pair per line.
 
-For the default target, headers come from two lists, applied in this order, so the second overwrites a header of the same name from the first:
+Which lists travel with a delivery depends on which URL it goes to:
 
-1. `webhooksCustomHeaders`
-2. The account's own `webhooksCustomHeaders`, set through the [Update Account API](/docs/api/put-v-1-account-account)
+| Delivery goes to | Headers sent |
+|------------------|--------------|
+| The default webhook URL (`webhooks` setting) | `webhooksCustomHeaders`, then the account's own `webhooksCustomHeaders`, which overwrites a header of the same name |
+| An account's own webhook URL | The account's own `webhooksCustomHeaders` only |
+| A webhook route | The route's own header list only |
+
+An account's own URL and header list are set through the [Update Account API](/docs/api/put-v-1-account-account). Since v2.83.0 the global list is not sent to an account's own URL, because an account-scoped token can set that URL and would otherwise receive the credential meant for your receiver; earlier releases sent both lists there.
+
+A header list cannot set `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Expect`, `TE`, `Upgrade` or any `X-EE-Wh-*` header; such entries are ignored.
 
 A delivery that belongs to a [webhook route](/docs/webhooks/webhook-routing) carries the route's own header list and nothing else. Since v2.82.0 neither the global nor the account list is added to it, so an account's credentials never reach a route's endpoint and an account header cannot override the route's `Authorization`. Earlier releases applied the account's headers on top of the route's.
 

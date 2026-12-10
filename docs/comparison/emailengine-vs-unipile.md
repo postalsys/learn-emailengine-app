@@ -1,6 +1,6 @@
 ---
 title: EmailEngine vs Unipile - Self-Hosted Email API Alternative
-description: Compare EmailEngine and Unipile APIs. Self-hosted email-only vs managed multi-channel, flat pricing vs per-account, and which to choose for your project.
+description: Compare EmailEngine and Unipile APIs. Self-hosted email-focused vs managed multi-channel, flat pricing vs per-account, and which to choose for your project.
 sidebar_position: 2
 keywords:
   - Unipile alternative
@@ -15,18 +15,18 @@ import Price from '@site/src/components/Price';
 
 # EmailEngine vs Unipile: Email API Comparison
 
-This page compares an email-only, self-hosted API (EmailEngine) with a multi-channel managed service (Unipile), to help you choose the right one for your project.
+This page compares an email-focused, self-hosted API (EmailEngine) with a multi-channel managed service (Unipile), to help you choose the right one for your project.
 
 A shorter, decision-focused version, covering channel scope, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Unipile](https://emailengine.app/unipile-alternative).
 
 :::info[About the Unipile figures on this page]
-Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 26 August 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" in a table means the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.82.0.
+Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 26 August 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" in a table means the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.95.0.
 :::
 
 :::info[Summary]
 
 - **Unipile:** Fully managed SaaS with multi-channel messaging (email, LinkedIn, WhatsApp, Instagram, Telegram) and calendars
-- **EmailEngine:** Self-hosted, email only, flat annual license, mailbox data stays on your infrastructure
+- **EmailEngine:** Self-hosted, email plus the calendars, contacts and tasks of the same accounts, flat annual license, mailbox data stays on your infrastructure
 
 Choose based on your priorities: multi-channel integration vs control and cost.
 :::
@@ -41,7 +41,7 @@ Choose based on your priorities: multi-channel integration vs control and cost.
 | **Getting started**      | Install and configure an instance | Sign up                           |
 | **Data Residency**       | Your infrastructure         | Unipile cloud                           |
 | **Multi-Channel**        | Email only                  | Email, LinkedIn, WhatsApp, Instagram, Telegram |
-| **Calendar**             | No                          | Google Calendar and Outlook Calendar    |
+| **Calendar**             | Yes, since v2.93.0: Microsoft 365, Google and CalDAV, with contacts and tasks | Google Calendar and Outlook Calendar    |
 | **Compliance**           | Your controls, your audits  | SOC 2 Type II and GDPR listed           |
 | **Support**              | Direct from the developers  | Vendor support                          |
 
@@ -112,7 +112,7 @@ graph LR
     style API fill:#e8f5e9
 ```
 
-- **Stores:** Message UIDs, flags, folder structure only
+- **Stores:** Message UIDs, flags, folder structure only; for calendars, contacts and tasks, their IDs and versions
 - **Advantages:** Minimal data exposure, no third-party storage
 - **Disadvantages:** Every read goes to the mail server, so it is bounded by the server's speed and limits
 
@@ -136,7 +136,8 @@ graph LR
 
 **EmailEngine:**
 
-- Email only (Gmail, Microsoft 365, IMAP/SMTP)
+- Email (Gmail, Microsoft 365, IMAP/SMTP)
+- Calendars, contacts and tasks of the same accounts, since v2.93.0: Microsoft Graph, Google, and CalDAV/CardDAV for other servers. See [Calendars, contacts and tasks](/docs/calendars-contacts)
 - Protocol-level email features: bounce detection, delivery tracking, mail merge, stored templates, an SMTP interface, an IMAP proxy
 
 **Best for:**
@@ -172,7 +173,7 @@ graph LR
 | WhatsApp           | No          | Yes                      |
 | Instagram DM       | No          | Yes                      |
 | Telegram           | No          | Yes                      |
-| Calendar Sync      | No          | Yes (Google, Outlook)    |
+| Calendar Sync      | Yes, since v2.93.0 (Microsoft 365, Google, CalDAV) | Yes (Google, Outlook)    |
 
 ### Integration Features
 
@@ -282,9 +283,9 @@ Neither product removes the limits of the underlying providers. Gmail and Micros
 
 ### Choose EmailEngine If:
 
-**- You only need email**
+**- You only need email, and possibly calendars and contacts**
 
-- No LinkedIn, WhatsApp, or calendar requirements
+- No LinkedIn, WhatsApp, or other messaging channel requirements
 - Deep email protocol features needed (bounce detection, mail merge)
 - Email-focused application
 
@@ -337,7 +338,7 @@ Neither product removes the limits of the underlying providers. Gmail and Micros
 
 **EmailEngine is best for:**
 
-- Email-only applications
+- Email applications, with the calendars, contacts and tasks of the same accounts
 - Self-hosted requirements
 - Cost-sensitive deployments with many mailboxes
 - Maximum data control
@@ -349,7 +350,7 @@ Neither product removes the limits of the underlying providers. Gmail and Micros
 - Managed compliance documentation
 - Zero-ops preference
 
-**Key difference:** EmailEngine is email-focused and self-hosted; Unipile is multi-channel and cloud-only. If you only need email and want full control, choose EmailEngine. If you need LinkedIn, WhatsApp, and other channels with managed hosting, choose Unipile.
+**Key difference:** EmailEngine is email-focused and self-hosted; Unipile is multi-channel and cloud-only. If you need email (and the calendars and contacts of the same accounts) and want full control, choose EmailEngine. If you need LinkedIn, WhatsApp, and other channels with managed hosting, choose Unipile.
 
 ## See Also
 

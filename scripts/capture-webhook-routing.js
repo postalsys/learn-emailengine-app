@@ -109,6 +109,8 @@ async function fillRouteForm(page) {
     await page.check('#routeModeFilter');
     await page.check('#filterEvent_messageNew');
     await page.fill('#filterPaths', DEMO_ROUTE.paths);
+    // the payload fields list sits behind the "Selected fields" output tab
+    await page.check('#outputFields');
     await page.fill('#filterFields', DEMO_ROUTE.fields);
 }
 

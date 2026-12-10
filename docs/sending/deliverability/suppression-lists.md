@@ -61,6 +61,8 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 No headers are added and no suppression check runs, yet the submission still reports success. Recipients who already unsubscribed would receive the message. There is no error to catch, so confirm the setting before your first campaign.
 :::
 
+A submission can also carry its own `baseUrl`, which must point at the same EmailEngine instance. When it is set, it is used instead of `serviceUrl` for the unsubscribe link and the `List-ID` hostname, and it counts as a service URL for the warning above.
+
 ### Use mail merge
 
 `listId` is only accepted alongside `mailMerge`, and the API rejects it on a plain submission. A merge with a single entry is fine when you want list handling for one recipient. Messages sent without a `listId` are never checked against any list.
@@ -95,7 +97,8 @@ curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
       "success": true,
       "to": { "address": "alice@example.com", "name": "Alice" },
       "messageId": "<a2184d08-a470-fec6-a493-fa211a3756e9@example.com>",
-      "queueId": "d41f0423195f271f"
+      "queueId": "d41f0423195f271f",
+      "sendAt": "2026-12-10T09:15:02.118Z"
     },
     {
       "success": true,
@@ -106,7 +109,7 @@ curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
 }
 ```
 
-Suppressed recipients come back with `success: true` and a `skipped` object instead of a `messageId` and `queueId`. Nothing was queued for them, and this is not an error. `skipped.reason` echoes the reason stored on the list entry: `unsubscribe` for an opt-out, or whatever reason your application gave when it [added the address itself](#add-an-address). Count the skipped entries if you want to track how much of a list has opted out.
+Suppressed recipients come back with `success: true` and a `skipped` object instead of a `messageId`, `queueId` and `sendAt`. Nothing was queued for them, and this is not an error. `skipped.reason` echoes the reason stored on the list entry: `unsubscribe` for an opt-out, or whatever reason your application gave when it [added the address itself](#add-an-address). Count the skipped entries if you want to track how much of a list has opted out.
 
 ## What the message carries
 
@@ -188,7 +191,7 @@ Opening a list shows what was recorded for each address: why it was suppressed, 
 
 From v2.91.1 the **Reason**, **Source** and **Account** filters above the entries narrow a long list, for example to the addresses that unsubscribed through the subscription page, or to one sending account. The reason and source filters offer the values the list actually holds.
 
-From these pages you can add or remove addresses (**Add address**, and the actions menu of a row), open a recipient's subscription page, and delete a list outright (**Delete list**). The same operations, apart from deleting a whole list, are available over the API:
+From these pages you can add or remove addresses (**Add address**, and the actions menu of a row), open a recipient's subscription page, and delete a list outright (**Delete list**). The same operations are available over the API:
 
 | Operation | Endpoint |
 | --- | --- |
@@ -196,6 +199,9 @@ From these pages you can add or remove addresses (**Add address**, and the actio
 | Entries on one list | [`GET /v1/blocklist/{listId}`](/docs/api/get-v-1-blocklist-listid) |
 | Suppress an address | [`POST /v1/blocklist/{listId}`](/docs/api/post-v-1-blocklist-listid) |
 | Release an address | [`DELETE /v1/blocklist/{listId}`](/docs/api/delete-v-1-blocklist-listid) |
+| Delete a whole list | [`DELETE /v1/blocklists/{listId}`](/docs/api/delete-v-1-blocklists-listid) |
+
+The filters of the admin list page are not part of the API: `GET /v1/blocklist/{listId}` takes `page` and `pageSize` only.
 
 ### List all lists
 
@@ -295,6 +301,23 @@ curl -X DELETE "https://emailengine.example.com/v1/blocklist/weekly-newsletter?r
 ```
 
 `deleted` is `false` when the address was not on the list. A list that does not exist answers 404.
+
+### Delete a list
+
+Since EmailEngine v2.86.0, a whole list can be deleted over the API, as with **Delete list** in the admin interface. Note the plural `blocklists` in the path.
+
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/blocklists/weekly-newsletter" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "deleted": true
+}
+```
+
+Every address on the list is dropped with it, so the next send with that `listId` reaches every recipient in the merge, including those who had unsubscribed. No webhook is sent. A list that does not exist answers 404.
 
 ## Feed bounces into a list
 

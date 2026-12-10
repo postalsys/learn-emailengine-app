@@ -55,7 +55,7 @@ The `messageDeleted` event includes minimal data since the message content is no
 | `threadId` | string | No | Gmail thread ID the message belonged to |
 | `flags` | array | Yes | Last known flags, derived from the labels: `\Seen` unless `UNREAD`, `\Flagged` for `STARRED`, `\Draft` for `DRAFT` |
 | `labels` | array | Yes | Last known labels. System labels use their IMAP special-use names (`\Inbox`, `\Sent`, `\Trash`, `\Drafts`, `\Junk`), other labels are Gmail label IDs |
-| `category` | string | No | Last known inbox tab (`primary`, `social`, `promotions`, `updates`, `forums`), set for messages that were in the Inbox |
+| `category` | string | No | Last known inbox tab (`primary`, `social`, `promotions`, `updates`, `forums`), from the message's `CATEGORY_*` label, or `primary` for a message in the Inbox that has none |
 
 #### Microsoft Graph (Outlook) Accounts
 

@@ -83,7 +83,7 @@ Save the `id` value to reference this template when sending.
 2. Click **Create template**
 3. Fill in the form:
    - **Name** and **Description**
-   - **HTML source format**: HTML or Markdown
+   - **Write the body in**: HTML or Markdown
    - **Template content**: **Subject**, **Preview text**, **HTML**, and **Plain text**, each with optional Handlebars
 4. Click **Create template**
 

@@ -16,13 +16,15 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 - Microsoft Graph API (native)
 - OAuth2 authentication
 
+Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts (Microsoft Graph, the Google APIs, or CalDAV and CardDAV for IMAP accounts), with sync webhooks. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
 **Key value proposition:** Instead of dealing with IMAP/SMTP protocols directly, developers interact with a single REST API. EmailEngine handles connection management, authentication, synchronization, and real-time notifications via webhooks.
 
 ## Quick Facts
 
 | Aspect | Details |
 |--------|---------|
-| Reference version | EmailEngine 2.87.0 (the OpenAPI spec this page is checked against) |
+| Reference version | EmailEngine 2.95.0 (the OpenAPI spec this page is checked against) |
 | API Style | RESTful JSON |
 | Authentication | Bearer token (`Authorization: Bearer TOKEN`) |
 | Base URL | `https://emailengine.example.com/v1` (a fresh local install listens on `http://127.0.0.1:3000`) |
@@ -30,7 +32,8 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | Data Storage | Redis (credentials encrypted with `EENGINE_SECRET`) |
 | Message Storage | None - fetched from mail server on demand |
 | Admin Auth | Password + TOTP, passkeys (WebAuthn), SSO (OpenID Connect, Okta) |
-| AI Agents | MCP server at `POST /mcp`, off by default. Token scopes `mcp` (mail tools) and `mcp-manage` (instance management tools), see [MCP](/docs/mcp) |
+| AI Agents | MCP server at `POST /mcp`, off by default. Token scopes `mcp` (mail tools, and the calendar, contacts and tasks tools) and `mcp-manage` (instance management tools), see [MCP](/docs/mcp) |
+| Calendars, contacts, tasks | `/v1/account/{account}/calendars`, `/events`, `/addressbooks`, `/contacts/search`, `/tasklists` and below, since 2.93.0. On by default; `EENGINE_CALENDAR_CONTACTS_ENABLED=false` leaves them out |
 
 ## Core Capabilities Matrix
 
@@ -50,7 +53,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering) |
 | **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.92.0) |
 | **Get conversation** | `GET /v1/account/{account}/thread/{thread}` | `threadId` in the path; optional `path`, `limit` (1-100), `compact`. Oldest first (since 2.92.0) |
-| **Update message** | `PUT /v1/account/{account}/message/{message}` | `flags`, `labels`, `seen` |
+| **Update message** | `PUT /v1/account/{account}/message/{message}` | `flags` and `labels`, each `{ add, delete, set }` |
 | **Delete message** | `DELETE /v1/account/{account}/message/{message}` | - |
 | **Move message** | `PUT /v1/account/{account}/message/{message}/move` | `path` (destination) |
 | **Download attachment** | `GET /v1/account/{account}/attachment/{attachment}` | - |
@@ -64,7 +67,14 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | **Retry failed email** | `POST /v1/outbox/{queueId}/retry` | No body. Only while the failed message's content is still kept; `409` `NotFailed` or `ContentGone` otherwise (since 2.84.0) |
 | **Send scheduled email now** | `POST /v1/outbox/{queueId}/promote` | No body. `409` `NotDelayed` when the message is not delayed (since 2.84.0) |
 | **Replay failed webhook** | `POST /v1/webhooks/failed/{delivery}/retry` | Delivery ID from `GET /v1/webhooks/failed` (since 2.86.0) |
-| **Generate auth form** | `POST /v1/authentication/form` | `account`, `redirectUrl`, optional `skipServerSettings` |
+| **Generate auth form** | `POST /v1/authentication/form` | `account`, `redirectUrl`, optional `skipServerSettings`. `409` `MissingServiceURLSetup` while `serviceUrl` is unset |
+| **Read meeting invitations** | `GET /v1/account/{account}/message/{message}/invitations` | Returns `invitations` from the message's calendar parts (since 2.93.0) |
+| **Answer a meeting invitation** | `POST /v1/account/{account}/message/{message}/rsvp` | `status` (`accepted`, `tentative`, `declined`), optional `comment`, `uid`, `attachment`. A send: answered in the calendar when the account has calendar access (`calendarUpdated: true`), otherwise queued as an iCalendar email (`queueId`) (since 2.93.0) |
+| **List events** | `GET /v1/account/{account}/events` | `start`, `end` (required window), `calendars`, `q`, `expand`, paging (since 2.93.0) |
+| **Create event** | `POST /v1/account/{account}/calendar/{calendar}/event` | `start` (required), `end`, `title`, `attendees`, `notify` (`all`, `external`, `none`); `primary` names the default calendar (since 2.93.0) |
+| **Check free/busy** | `POST /v1/account/{account}/freebusy` | `start`, `end`, `addresses` (since 2.93.0) |
+| **Search contacts** | `GET /v1/account/{account}/contacts/search` | `q` (since 2.93.0) |
+| **Create task** | `POST /v1/account/{account}/tasklist/{taskList}/task` | `title` (required), `notes`, `status`, `due`, `priority` (since 2.93.0) |
 
 ## Complete API Endpoints
 
@@ -81,6 +91,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `PUT` | `/v1/account/{account}/resume` | Resume an account switched off after authentication failures |
 | `PUT` | `/v1/account/{account}/flush` | Reset sync state, re-index |
 | `PUT` | `/v1/account/{account}/sync` | Trigger immediate sync |
+| `GET` | `/v1/account/{account}/calendar-contacts` | Calendar, contacts and tasks status: backend, access and sync state (since 2.93.0) |
 | `GET` | `/v1/account/{account}/oauth-token` | Get current OAuth2 access token |
 | `POST` | `/v1/verifyAccount` | Test account credentials |
 | `POST` | `/v1/authentication/form` | Generate hosted auth form URL |
@@ -102,6 +113,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `POST` | `/v1/account/{account}/search` | Search messages |
 | `GET` | `/v1/account/{account}/thread/{thread}` | Messages of one conversation, oldest first (since 2.92.0) |
 | `GET` | `/v1/account/{account}/text/{text}` | Get message text part |
+| `GET` | `/v1/account/{account}/message/{message}/invitations` | Meeting invitations the message carries (since 2.93.0) |
 | `GET` | `/v1/account/{account}/attachment/{attachment}` | Download attachment |
 
 ### Bulk Message Operations
@@ -137,6 +149,7 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 |--------|----------|-------------|
 | `POST` | `/v1/account/{account}/submit` | Send/queue email |
 | `POST` | `/v1/account/{account}/message/{message}/submit` | Send a stored draft by message ID |
+| `POST` | `/v1/account/{account}/message/{message}/rsvp` | Answer a meeting invitation received by email (since 2.93.0) |
 | `GET` | `/v1/outbox` | List queued emails; filter with `state` and `account` |
 | `GET` | `/v1/outbox/{queueId}` | Get queued email details |
 | `DELETE` | `/v1/outbox/{queueId}` | Cancel queued email, removing its stored content |
@@ -147,6 +160,44 @@ EmailEngine is a **self-hosted email API gateway** that provides REST API access
 | `DELETE` | `/v1/account/{account}/outbox/{queueId}` | Cancel one of the account's queued emails (since 2.86.0) |
 | `POST` | `/v1/account/{account}/outbox/{queueId}/retry` | Retry, scoped to the account (since 2.86.0) |
 | `POST` | `/v1/account/{account}/outbox/{queueId}/promote` | Send now, scoped to the account (since 2.86.0) |
+
+### Calendars, Contacts and Tasks
+
+Since 2.93.0. `primary` names the default calendar, address book or task list. Permission groups `calendar`, `contacts`, `tasks`, which a token's `permissions` record has to name. Details: [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/account/{account}/calendars` | List calendars |
+| `POST` | `/v1/account/{account}/calendars` | Create a calendar |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}` | Get, update or delete a calendar |
+| `GET` | `/v1/account/{account}/events` | List events of every calendar in a window |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/events` | List events of one calendar |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event` | Create an event |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event/import` | Import an event from iCalendar |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Get, update or delete an event |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` | Answer an event invitation |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/ics` | Download an event as iCalendar |
+| `GET`, `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | List or add event attachments |
+| `GET`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Download or delete an event attachment |
+| `POST` | `/v1/account/{account}/freebusy` | Check free/busy |
+| `GET` | `/v1/account/{account}/addressbooks` | List address books |
+| `POST` | `/v1/account/{account}/addressbooks` | Create an address book |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}` | Get, rename or delete an address book |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contacts` | List contacts |
+| `GET` | `/v1/account/{account}/contacts/search` | Search contacts in every address book |
+| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contact` | Create a contact |
+| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contacts/import` | Import contacts from vCard |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Get, update or delete a contact |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/vcf` | Download a contact as vCard |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Download, set or remove a contact photo |
+| `GET` | `/v1/account/{account}/tasklists` | List task lists |
+| `POST` | `/v1/account/{account}/tasklists` | Create a task list |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}` | Get, rename or delete a task list |
+| `GET` | `/v1/account/{account}/tasklist/{taskList}/tasks` | List tasks |
+| `POST` | `/v1/account/{account}/tasklist/{taskList}/task` | Create a task |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get, change or delete a task |
+
+Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhooks per account; `dav` holds an IMAP account's CalDAV and CardDAV settings. Creating, changing, answering or cancelling an event with attendees emails them, as a calendar client would.
 
 ### Templates
 
@@ -217,10 +268,10 @@ Since 2.92.0 webhook routes can be written through the API (before that, only in
 | `GET` | `/v1/tokens` | List tokens, each with `id`, the SHA-256 hash identifying it. Add `?account={account}` to narrow it to one account |
 | `POST` | `/v1/tokens` | Create token. `restrictions` takes `addresses`, `referrers`, `rateLimit` and, since 2.92.0, `replyOnly` and `sendRateLimit` (`maxMessages`, `timeWindow`) |
 | `GET` | `/v1/tokens/{token}` | Get one token's metadata |
-| `GET` | `/v1/tokens/{token}/log` | Read the token's audit log, when the audit log is enabled |
+| `GET` | `/v1/tokens/{token}/log` | Read the token's audit log (`page`, `pageSize` up to 200), while the `tokenAuditLog` setting is on. Retention: `tokenLogEntries` (1000) and `tokenLogAge` (7 days), overridden by `EENGINE_TOKEN_LOG_ENTRIES` and `EENGINE_TOKEN_LOG_AGE` |
 | `DELETE` | `/v1/tokens/{token}` | Delete token (accepts the token value or its `id` hash) |
 
-Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft submit, delivery test), so to the MCP send tools too. `replyOnly`: a send must be `reference.message` with `action` `reply` or `reply-all` and no `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`; draft submit, delivery tests and storing a message (`POST /v1/account/{account}/message`, MCP `create_draft`) are refused (403 `ReplyOnly`, with `field` when a field caused it); the token cannot log in to the SMTP server or the IMAP proxy, or be minted with the `smtp` or `imap-proxy` scope. `sendRateLimit` counts messages (one per mail merge entry, none for `dryRun`), refuses over the limit with 429 `SendRateLimited` plus `ttl` and `Retry-After`, and 451 on the SMTP server. A restricted token can only mint tokens that keep its send restrictions.
+Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft submit, delivery test, and since 2.93.0 the invitation `rsvp`), so to the MCP send tools too; an outbox retry or send-now counts one message against `sendRateLimit`. `replyOnly`: a send must be `reference.message` with `action` `reply` or `reply-all` and no `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`; draft submit, invitation answers, delivery tests and storing a message (`POST /v1/account/{account}/message`, MCP `create_draft`) are refused (403 `ReplyOnly`, with `field` when a field caused it); the token cannot log in to the SMTP server or the IMAP proxy, or be minted with the `smtp` or `imap-proxy` scope. `sendRateLimit` counts messages (one per mail merge entry, none for `dryRun`), refuses over the limit with 429 `SendRateLimited` plus `ttl` and `Retry-After`, and 451 on the SMTP server. A restricted token can only mint tokens that keep its send restrictions.
 
 ### Blocklists
 
@@ -265,7 +316,7 @@ Not to be confused with the public documentation MCP server at `https://mcp.emai
 | Protocol revisions | `2026-07-28` (modern, per-request `_meta` plus mirrored headers), `2025-11-25` and `2025-06-18` (legacy `initialize` handshake) |
 | Authentication | `Authorization: Bearer <token>`. Prefer a token with the `mcp` scope (mail tools), the `mcp-manage` scope (instance management tools) or both; either opens this endpoint only and is refused by `/v1` |
 | Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `subscriptions/listen` |
-| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `agent-mailboxes`, `backends`, `errors`, since 2.92.0) |
+| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `agent-mailboxes`, `calendar`, `backends`, `errors`, since 2.92.0; `calendar` since 2.93.0) |
 | Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, `wake-on-new-mail`, each listed only for a credential offered every tool it needs (since 2.92.0) |
 | OAuth | `mcpOAuthEnabled` plus a Service URL adds dynamic client registration and an authorization code + PKCE flow for web connectors |
 
@@ -277,7 +328,7 @@ Tool schemas are narrower than the endpoints they wrap: operator-level fields ar
 
 ### MCP Tools
 
-Each tool wraps one REST operation and inherits its permission grant. The mail tools are admitted by the `mcp` scope, the management tools by `mcp-manage`; `list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates` and `get_template` are in both tables.
+Each tool wraps one REST operation and inherits its permission grant. The mail tools and the calendar, contacts and tasks tools are admitted by the `mcp` scope, the management tools by `mcp-manage`; `list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates` and `get_template` are in both tables.
 
 **Mail tools** (`mcp` scope)
 
@@ -297,6 +348,7 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `get_message_text` | read-only | `GET /v1/account/{account}/text/{text}` |
 | `get_message_source` | read-only | `GET /v1/account/{account}/message/{message}/source` (since 2.86.0) |
 | `get_attachment` | read-only | `GET /v1/account/{account}/attachment/{attachment}` |
+| `get_message_invitations` | read-only | `GET /v1/account/{account}/message/{message}/invitations` (since 2.93.0) |
 | `update_message` | write | `PUT /v1/account/{account}/message/{message}` |
 | `move_message` | write | `PUT /v1/account/{account}/message/{message}/move` |
 | `delete_message` | destructive | `DELETE /v1/account/{account}/message/{message}` |
@@ -306,11 +358,38 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `create_draft` | write | `POST /v1/account/{account}/message` |
 | `send_message` | sends email | `POST /v1/account/{account}/submit` |
 | `send_draft` | sends email | `POST /v1/account/{account}/message/{message}/submit` |
+| `respond_to_invitation` | sends email | `POST /v1/account/{account}/message/{message}/rsvp` (since 2.93.0) |
 | `create_delivery_test` | sends email | `POST /v1/delivery-test/account/{account}` |
 | `get_outbox` | read-only | `GET /v1/outbox` |
 | `get_queued_message` | read-only | `GET /v1/outbox/{queueId}` |
 | `list_templates` | read-only | `GET /v1/templates` |
 | `get_template` | read-only | `GET /v1/templates/template/{template}` |
+
+**Calendar, contacts and tasks tools** (`mcp` scope, own access section, since 2.93.0, while the feature is on)
+
+| Tool | Behavior | Wraps |
+|------|----------|-------|
+| `list_calendars` | read-only | `GET /v1/account/{account}/calendars` |
+| `list_events` | read-only | `GET /v1/account/{account}/events` |
+| `get_event` | read-only | `GET /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `create_event` | write, emails attendees | `POST /v1/account/{account}/calendar/{calendar}/event` |
+| `update_event` | write, emails attendees | `PUT /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `delete_event` | destructive | `DELETE /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `respond_to_event` | write, emails the organizer | `POST /v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` |
+| `get_free_busy` | read-only | `POST /v1/account/{account}/freebusy` |
+| `list_address_books` | read-only | `GET /v1/account/{account}/addressbooks` |
+| `list_contacts` | read-only | `GET /v1/account/{account}/addressbook/{addressBook}/contacts` |
+| `search_contacts` | read-only | `GET /v1/account/{account}/contacts/search` |
+| `get_contact` | read-only | `GET /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `create_contact` | write | `POST /v1/account/{account}/addressbook/{addressBook}/contact` |
+| `update_contact` | write | `PUT /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `delete_contact` | destructive | `DELETE /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `list_task_lists` | read-only | `GET /v1/account/{account}/tasklists` |
+| `list_tasks` | read-only | `GET /v1/account/{account}/tasklist/{taskList}/tasks` |
+| `get_task` | read-only | `GET /v1/account/{account}/tasklist/{taskList}/task/{task}` |
+| `create_task` | write | `POST /v1/account/{account}/tasklist/{taskList}/task` |
+| `update_task` | write | `PUT /v1/account/{account}/tasklist/{taskList}/task/{task}` |
+| `delete_task` | destructive | `DELETE /v1/account/{account}/tasklist/{taskList}/task/{task}` |
 
 **Instance management tools** (`mcp-manage` scope, since 2.80.1)
 
@@ -378,7 +457,7 @@ No tool mints a token, reads an account's live OAuth2 access token, removes the 
 
 ### MCP Access Levels
 
-A token minted for an agent is narrowed per section, and both sections can be declined. The consent page, the admin generator and the token form all mint the same records: `permissions.grants` listing the exact (action, group) pairs of the approved levels, so a consent never grows to include a tool shipped later.
+A token minted for an agent is narrowed per section, and every section can be declined. The consent page, the admin generator and the token form all mint the same records: `permissions.grants` listing the exact (action, group) pairs of the approved levels, so a consent never grows to include a tool shipped later.
 
 | Section | Scope | Level | Grants |
 |---------|-------|-------|--------|
@@ -390,8 +469,12 @@ A token minted for an agent is narrowed per section, and both sections can be de
 | | | Drafts only (since 2.92.0) | Read-only, plus `write` on `mailbox` and `message`: `create_draft`, no sending or deleting |
 | | | Mail agent | Read-only, plus `write` on `mailbox` and `message` and `send` on `submit` |
 | | | Full access | Mail agent, plus `destructive` on `mailbox` and `message` |
+| Calendars, contacts and tasks (since 2.93.0) | `mcp` | None (default) | No calendar, contacts or tasks tools |
+| | | Read-only | `read` on `account`, `calendar`, `contacts` and `tasks` |
+| | | Calendar assistant | Read-only, plus `write` on `calendar`, `contacts` and `tasks` |
+| | | Full access | Calendar assistant, plus `destructive` on `calendar`, `contacts` and `tasks` |
 
-A level that can send (Mail agent, Full access) is offered the send restrictions (reply-only, send limit, 20 per hour prefilled) on all three minting pages. The `webhook-routes` writes are admitted to an `mcp-manage` token only when its permissions record names them, never to one without a record.
+A level that can send (Mail agent, Full access) is offered the send restrictions (reply-only, send limit, 20 per hour prefilled) on all three minting pages. The `webhook-routes` writes are admitted to an `mcp-manage` token, and the `calendar`, `contacts` and `tasks` pairs to an `mcp` token, only when its permissions record names them, never to one without a record. The CLI mints the management and email sections only.
 
 Bind an agent token to one account whenever possible - a bound credential loses every tool that takes no `account` argument (the instance-wide listings and the management tools), reaches nothing else, and its remaining tools drop the `account` argument.
 
@@ -416,7 +499,7 @@ Replies and forwards go through the `reference` block on `send_message` and `cre
 | `messageDeliveryError` | Delivery attempt failed | `data.error`, `data.job.attemptsMade` |
 | `messageFailed` | Delivery permanently failed | `data.error`, `data.messageId` |
 | `messageBounce` | Bounce notification received | `data.recipient`, `data.bounceMessage` |
-| `messageComplaint` | Spam complaint (ARF) | `data.recipient` |
+| `messageComplaint` | Spam complaint (ARF) | `data.complaintMessage`, `data.arf`, `data.headers` |
 
 ### Account Events
 
@@ -435,13 +518,13 @@ Replies and forwards go through the `reference` block on `send_message` and `cre
 |-------|-------------|-------------------|
 | `mailboxNew` | Folder created | `data.path` |
 | `mailboxDeleted` | Folder deleted | `data.path` |
-| `mailboxReset` | Folder UIDVALIDITY changed | `data.path` |
+| `mailboxReset` | Stored message IDs for the folder are no longer valid | `data.path`, `data.reason` |
 
 ### Tracking Events
 
 | Event | Description | Key Payload Fields |
 |-------|-------------|-------------------|
-| `trackOpen` | Email opened | `data.messageId`, `data.recipient` |
+| `trackOpen` | Email opened | `data.messageId`, `data.remoteAddress`, `data.userAgent` |
 | `trackClick` | Link clicked | `data.messageId`, `data.url` |
 | `listUnsubscribe` | User unsubscribed | `data.recipient` |
 | `listSubscribe` | User re-subscribed | `data.recipient` |
@@ -452,6 +535,24 @@ Replies and forwards go through the `reference` block on `send_message` and `cre
 |-------|-------------|-------------------|
 | `exportCompleted` | Export finished successfully | `data.exportId`, `data.messagesExported`, `data.bytesWritten` |
 | `exportFailed` | Export failed | `data.exportId`, `data.error` |
+
+### Calendar, Contacts and Tasks Events
+
+Since 2.93.0, while the feature is on and the account syncs that kind of data. Full table: [Webhook Events Reference](/docs/reference/webhook-events#calendars-contacts-and-tasks).
+
+| Event | Description | Key Payload Fields |
+|-------|-------------|-------------------|
+| `calendarEventNew`, `calendarEventUpdated` | Event created or changed | The event, `data.calendar` |
+| `calendarEventDeleted` | Event or one occurrence deleted | `data.id`, `data.calendar` |
+| `calendarNew`, `calendarDeleted`, `calendarReset` | Calendar added, removed or resynced | `data.calendar` |
+| `contactNew`, `contactUpdated` | Contact created or changed | The contact, `data.addressBook` |
+| `contactDeleted` | Contact deleted | `data.id`, `data.addressBook` |
+| `addressBookNew`, `addressBookDeleted`, `addressBookReset` | Address book added, removed or resynced | `data.addressBook` |
+| `taskNew`, `taskUpdated` | Task created or changed | The task, `data.taskList` |
+| `taskDeleted` | Task deleted | `data.id`, `data.taskList` |
+| `taskListNew`, `taskListDeleted`, `taskListReset` | Task list added, removed or resynced | `data.taskList` |
+| `accountScopesMissing` | Sync is on but the authorization lacks the access | `data.feature` |
+| `pimSyncError` | Sync stopped for the account | `data.feature`, `data.code`, `data.error` |
 
 ## Common Patterns
 
@@ -496,6 +597,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
+    "name": "John Doe",
     "email": "john@gmail.com",
     "oauth2": {
       "provider": "OAUTH_APP_ID",
@@ -791,6 +893,13 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `FilterAccountMismatch` | 400, a bound webhook route's `filter.accounts` names another account (since 2.92.0) |
 | `MissingServerExtension` | 422, the IMAP server lacks an extension the request needs |
 | `NotFailed`, `NotDelayed`, `ContentGone` | 409, a queued email or webhook delivery is not in the state a retry or send-now needs, or a failed email's content is gone (resubmit it) |
+| `NotSwitchedOff` | 409, `PUT /v1/account/{account}/resume` on an account EmailEngine did not switch off |
+| `MissingServiceURLSetup` | 409, a hosted form link requested while `serviceUrl` is unset (since 2.92.0; 500 before) |
+| `LicenseRequired` | 403, the instance has no valid license key (since 2.92.0) |
+| `EAccountLimit` | 403, a limited license's account cap refuses a new account, or the account is held above the cap (since 2.94.0) |
+| `CalendarNotFound`, `EventNotFound`, `AddressBookNotFound`, `ContactNotFound`, `TaskListNotFound`, `TaskNotFound` | 404, the calendar, contacts or tasks item does not exist (since 2.93.0) |
+| `CalendarAccessMissing`, `ContactsAccessMissing`, `TasksAccessMissing`, `ReadOnlyAccess` | 403, the account's authorization lacks that access, or allows reading only (since 2.93.0) |
+| `InvitationNotFound` | 404, the message carries no matching meeting invitation (since 2.93.0) |
 | `RevocationNotConfirmed` | 409 or 502, `DELETE /v1/account/{account}?revoke=required` and the grant was not revoked; the account is kept. 502 can be retried (since 2.87.0) |
 | `NotYetConnected` | 503, the account has not connected yet |
 | `AuthenticationFails` | 503, the account's credentials are rejected |
@@ -872,6 +981,9 @@ flowchart TD
 | `notifyAttachments` | boolean | Include attachments in webhook payloads |
 | `notifyAttachmentSize` | number | Max attachment size in webhook payloads (bytes) |
 | `notifyCalendarEvents` | boolean | Include calendar events in webhook payloads |
+| `tokenAuditLog` | boolean | Record each access token's requests, read with `GET /v1/tokens/{token}/log`. Privileged, off by default |
+| `pimIndexLimit` | number | Most events or contacts one account's calendar or contacts sync index may hold (default 50000); past it that sync stops with `pimSyncError` (since 2.93.0) |
+| `calendarSyncInterval`, `contactSyncInterval` | number | Seconds between calendar (default 300) and contacts and tasks (default 900) sync rounds where the provider has no push notifications (since 2.93.0) |
 | `notifyWebSafeHtml` | boolean | Replace the HTML body in webhook payloads with a web-safe version (sanitized, inline images embedded, quoted thread history folded into `<details class="ee-collapsed-thread">`) |
 | `locale` | string | UI language/locale |
 | `timezone` | string | Default timezone (IANA identifier) |
@@ -913,6 +1025,9 @@ flowchart TD
 | `EENGINE_CORS_MAX_AGE` | No | CORS preflight cache duration in seconds (default: 60) |
 | `EENGINE_HTTP_PROXY_ENABLED` | No | Enable HTTP proxy for outbound requests |
 | `EENGINE_HTTP_PROXY_URL` | No | HTTP/SOCKS proxy URL for outbound requests |
+| `EENGINE_MCP_ENABLED` | No | Register the MCP routes (default: true); the `mcpEnabled` setting turns the endpoint on |
+| `EENGINE_CALENDAR_CONTACTS_ENABLED` | No | Register the calendar, contacts and tasks routes, fields, webhook events and MCP tools (default: true) |
+| `EENGINE_TOKEN_LOG_ENTRIES`, `EENGINE_TOKEN_LOG_AGE` | No | Token audit log retention per token: entries (default 1000) and seconds after last use (default 604800); override the `tokenLogEntries` and `tokenLogAge` settings |
 
 ## Submit API Key Parameters
 

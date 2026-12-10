@@ -80,7 +80,7 @@ EmailEngine supports OAuth2 for:
 
 - **Application permissions** - App authenticates as itself, no user login needed
 - Uses `client_credentials` grant type with MS Graph API only
-- Requires Azure AD admin consent and a specific tenant ID
+- Requires admin consent in Microsoft Entra ID and a specific tenant ID
 - Best for automated systems accessing mailboxes without user interaction
 
 [Outlook OAuth2 Setup](./microsoft-365/outlook-365)
@@ -103,8 +103,8 @@ EmailEngine supports OAuth2 for:
 
 ### Overview of Steps
 
-1. **Create OAuth2 app** with the provider (Google Cloud Console or Azure AD)
-2. **Configure consent screen** and permissions
+1. **Create OAuth2 app** with the provider (an OAuth client in the Google Cloud console, or an app registration in Microsoft Entra ID)
+2. **Configure the consent screen** (Google Auth Platform for Google) and permissions
 3. **Get credentials** (Client ID and Client Secret)
 4. **Add to EmailEngine** under **Integrations** > **OAuth2 Apps**
 5. **Test** by adding an account
@@ -115,13 +115,13 @@ The **Create OAuth2 app** menu offers one entry per provider type. The `provider
 
 | Menu entry | `provider` | Flow |
 | --- | --- | --- |
-| Gmail | `gmail` | User consent; IMAP/SMTP or the Gmail API, chosen under **Base scope** |
-| Gmail Service Accounts | `gmailService` | Domain-wide delegation, no per-user consent |
-| Outlook (delegated) | `outlook` | User consent; IMAP/SMTP or MS Graph API, chosen under **Base scope** |
+| Gmail | `gmail` | User consent; IMAP/SMTP or the Gmail API, chosen under **Connection** |
+| Gmail service accounts | `gmailService` | Domain-wide delegation, no per-user consent; also the Cloud Pub/Sub app |
+| Outlook (delegated) | `outlook` | User consent; IMAP/SMTP or MS Graph API, chosen under **Connection** |
 | Outlook (application) | `outlookService` | Client credentials, MS Graph API only, no user login |
 | Mail.ru | `mailRu` | User consent; IMAP/SMTP |
 
-Whether a Gmail or Outlook app uses IMAP/SMTP or the provider API is not a separate application type: it is the **Base scope** choice on the app's form (`baseScopes` in the API: `imap` or `api`). A Gmail app can also have Cloud Pub/Sub as its base scope (`pubsub`); such an app carries the push-notification subscription for Gmail API accounts rather than mailbox access, see [Gmail Pub/Sub](/docs/accounts/gmail/gmail-pubsub).
+Whether a Gmail or Outlook app uses IMAP/SMTP or the provider API is not a separate application type: it is the **Connection** choice on the app's form (`baseScopes` in the API: `imap` or `api`). A Gmail service account app can also choose **Cloud Pub/Sub** (`pubsub`); such an app reaches no mailbox and sets up the Pub/Sub topic that delivers real-time changes to Gmail API apps, see [Gmail Pub/Sub](/docs/accounts/gmail/gmail-pubsub).
 
 ### Required Information
 
@@ -135,13 +135,13 @@ When configuring OAuth2 in EmailEngine, you'll need:
 
 **For EmailEngine:**
 
-- **Application name** - The name shown in the OAuth2 app list. The hosted authentication form shows the optional **Display title** instead
-- **Enable this app** - Whether the app is offered on the hosted authentication form
-- **Base scope** - Protocol to use (IMAP/SMTP or the provider API)
+- **Application name** - The name shown in the OAuth2 app list. The hosted authentication form shows the optional **Title in the form** above the app's sign-in button
+- **List in the hosted authentication form** - Whether the app is offered on the hosted authentication form
+- **Connection** - Protocol to use (IMAP/SMTP or the provider API)
 
 ### Configuration in EmailEngine
 
-Navigate to **Integrations** > **OAuth2 Apps** in EmailEngine dashboard.
+Navigate to **Integrations** > **OAuth2 Apps** in the EmailEngine admin interface (`/admin/config/oauth`). The page has two tabs: **Applications**, and **Gmail subscriptions**, which lists the Cloud Pub/Sub apps with their Google Cloud project, topic and subscription status.
 
 ![OAuth2 configuration page](/img/oauth2-setup/01-oauth2-config-empty.png)
 
@@ -155,16 +155,27 @@ Navigate to **Integrations** > **OAuth2 Apps** in EmailEngine dashboard.
 
 ![Outlook OAuth2 form](/img/oauth2-setup/03-oauth2-outlook-form-empty.png)
 
-The form is split into cards, top to bottom: **Application**, **Base scope**, **Credentials**, and a collapsible **Custom scopes** section.
+The form is split into cards, top to bottom. Which cards appear depends on the provider and the connection chosen:
 
-- **Application name** (Application card): For example "Production Outlook"
-- **Enable this app** (Application card): Offers the app on the hosted authentication form. Checked by default for a new app
-- **Base scope**: A tab strip, "What the app connects with": **IMAP and SMTP**, or the provider API (**Gmail API** or **MS Graph API**). Gmail Service Accounts also offer **Cloud Pub/Sub**. Mail.ru has no base scope card, and Outlook (application) always uses MS Graph API. Fixed once the app is created
-- **Client ID** (Gmail, Mail.ru) or **Application (client) ID** (Outlook) (Credentials card): From the provider console
-- **Client secret** (Credentials card): From the provider console. The field is masked, with buttons to show and copy the value
-- **Azure cloud environment** (Outlook): the worldwide cloud unless the tenant lives in a US Government or China cloud. Stored as `cloud`
-- **Supported account types** (Outlook delegated): a dropdown with **Work, school and personal Microsoft accounts** (`common`), **Work and school accounts from any organization** (`organizations`), **Personal Microsoft accounts only** (`consumers`), and **Work and school accounts from one organization**, which reveals a **Directory (tenant) ID** field. Stored as `authority` in the API
-- **Redirect URL**: Your Service URL + `/oauth`. The form pre-fills this from the `serviceUrl` setting
+- **Application**: **Application name** (required, shown in the OAuth2 app list, for example "Production Outlook") and an optional **Description**
+- **Connection**: how EmailEngine reaches the mailboxes, one selectable card per option: **IMAP and SMTP**, or the provider API (**Gmail API** or **MS Graph API**). Gmail service accounts also offer **Cloud Pub/Sub**. Mail.ru has no Connection card, and Outlook (application) always uses MS Graph API. Fixed once the app is created. Stored as `baseScopes`
+- **Access** (not shown for a Cloud Pub/Sub app): one row per thing the app can reach, with the exact scopes each row requests beside it:
+  - **Mail**: with the API connection, a level of **Full access**, **Read only**, **Read and send** or **Send only**. IMAP has no finer levels and is always full access
+  - **Sign-in**: the scopes that identify the account and keep it signed in (not shown for service accounts)
+  - **Calendars**, **Contacts** and **Tasks**: **Off**, **Read only** or **Read and write** (stored as `calendarAccess`, `contactsAccess` and `tasksAccess`). See [Calendars, contacts and tasks](/docs/calendars-contacts#access-and-oauth2-scopes)
+  - **Custom**: extra scopes, typed in one at a time (`extraScopes`)
+  - **Left out**: default scopes not to request (`skipScopes`)
+
+  The card's footer counts the scopes, has a **Copy all** button, and says where to grant them at the provider (the Data Access page of the Google Auth Platform, API permissions in the Microsoft Entra app registration, or domain-wide delegation in the Google Workspace admin console), and which Google APIs to enable in the project. Mail.ru has no Access card; its scope lists are plain text fields in a collapsible **Custom scopes** section
+- **Credentials**: **Client ID** (Gmail, Mail.ru) or **Application (client) ID** (Outlook), and **Client secret**, both from the provider console. The secret field is masked, with buttons to show and copy the value. Outlook apps also have:
+  - **Azure cloud environment**: the worldwide cloud unless the tenant lives in a US Government or China cloud. Stored as `cloud`
+  - **Supported account types** (Outlook delegated): a dropdown with **Work, school and personal Microsoft accounts** (`common`, the default for a new app), **Work and school accounts from any organization** (`organizations`), **Personal Microsoft accounts only** (`consumers`), and **Work and school accounts from one organization**, which reveals a **Directory (tenant) ID** field. Stored as `authority` in the API
+  - **Directory (tenant) ID** (Outlook application): required, because application access always works in one tenant
+
+  The **Redirect URL** is your Service URL + `/oauth`, pre-filled from the `serviceUrl` setting, with a copy button. Change it only if you run your own OAuth2 flow
+- **Change notifications** (API connection only): for a Gmail API app, **No Pub/Sub** (changes are checked about every 10 minutes) or **Real time with Cloud Pub/Sub**, which links a Pub/Sub app of the same Google Cloud project; for an MS Graph API app, the two endpoints Microsoft Graph posts change notifications to
+- **Pub/Sub topic** (Cloud Pub/Sub only): optional **Topic name** and **Subscription name**; left empty, EmailEngine generates them. The service account needs the `Pub/Sub Admin` role in the project
+- **Sign-in** (apps with user sign-in only): **List in the hosted authentication form** (checked by default for a new app; stored as `enabled`), **Title in the form**, shown above the app's sign-in button while it is listed (`title`), and for Gmail **Accept only Google Workspace accounts** (`googleWorkspaceAccounts`)
 
 ![Filled OAuth2 form](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
 
@@ -197,7 +208,7 @@ Google lets you download the client credentials as a JSON file; Microsoft creden
 - Application (client) ID
 - Client secret value
 
-The **Load from the client JSON file...** button on the Gmail app form fills in the client ID, the client secret and the Google Cloud project ID from this file. It reads the `web` key only, so the file has to come from a **Web application** client rather than a desktop one, and it warns when the redirect URL on the form is not among the file's `redirect_uris`.
+The **Load from the client JSON file...** button in the Credentials card of the Gmail app form fills in the client ID, the client secret and the Google Cloud project ID from this file. It reads the `web` key only, so the file has to come from a **Web application** client rather than a desktop one, and it warns when the redirect URL on the form is not among the file's `redirect_uris`.
 
 ### Verifying the App Setup
 
@@ -205,7 +216,8 @@ After configuring an OAuth2 app, use the **Verify setup** button on the app's pa
 
 The verifier runs the provider authentication chain step by step. The response carries `ok`, which is `true` when no step failed, and a `steps` array where each entry has an `id`, a `label`, a `status` of `ok`, `fail` or `skip`, a `message`, and for failures a `hint` on how to fix it:
 
-- **Service-account apps (`gmailService`, `outlookService`)** - checks the credentials, the token exchange, and domain-wide delegation. Pass a mailbox address as `account` to also perform a live IMAP login or a Gmail/MS Graph API probe against that mailbox; set `testConnection` to `false` to skip that live step.
+- **Service-account apps (`gmailService`, `outlookService`)** - checks the credentials and the token exchange (for Gmail, the assertion signing step of the chosen authentication method, then the domain-wide delegation token). Pass a mailbox address as `account` to also perform a live IMAP login or a Gmail/MS Graph API probe against that mailbox; set `testConnection` to `false` to skip that live step.
+- **Cloud Pub/Sub apps (`gmailService` with the `pubsub` connection)** - checks that the service account obtains its own access token (no mailbox, no domain-wide delegation), then that the app's Pub/Sub topic is reachable in its Google Cloud project.
 - **User-consent apps (`gmail`, `outlook`, `mailRu`)** - checks the stored configuration only. The end-user authorization step is reported as skipped, because a token exchange needs a user's consent.
 
 The verifier is read-only: it does not modify any mailbox and does not send mail.
@@ -238,8 +250,8 @@ EmailEngine adds `openid`, `email` and `profile` to every user-consent Gmail req
 | `gmail.send`     | Send emails only       | Cannot read messages, and an account with only this scope runs send-only        |
 | `gmail.labels`   | List and manage labels | Paired with `gmail.readonly` in the read-only presets so label management works |
 
-:::warning[gmail.labels turns a send-only app into a read app]
-EmailEngine treats an account as having read access when the granted scopes include any of `gmail.modify`, `gmail.readonly`, `gmail.labels` or `https://mail.google.com/`. Adding `gmail.labels` to an application meant for sending only therefore makes EmailEngine list messages, which Google then refuses.
+:::note[gmail.labels is not a read scope]
+EmailEngine treats an account as having read access when the granted scopes include any of `gmail.modify`, `gmail.readonly` or `https://mail.google.com/`. Since v2.82.0 `gmail.labels` no longer counts: an account granted `gmail.send` and `gmail.labels` runs send-only. Before v2.82.0 such an account was treated as a read account, failed to set up its change watch and ended in an authentication error.
 :::
 
 See the [Gmail API Scopes Reference](/docs/accounts/gmail/gmail-api-scopes) for detailed setup instructions and EmailEngine feature availability for each scope combination.
@@ -259,7 +271,7 @@ Google's consent screen lets a user untick individual permissions. After the cal
 | `offline_access`        | Allow token refresh (required)            |
 | `openid`, `profile`     | Read the signed-in user's identity        |
 
-If your application doesn't need sending capabilities, you can disable `SMTP.Send` via the **Disabled scopes** field in the **Custom scopes** section of EmailEngine's OAuth2 app form.
+If your application doesn't need sending capabilities, add `SMTP.Send` to the **Left out** row of the app form's **Access** card.
 
 **For MS Graph API:**
 
@@ -281,25 +293,27 @@ The `offline_access` scope allows EmailEngine to refresh access tokens in the ba
 
 You can add extra scopes if you want to use OAuth2 tokens for other APIs:
 
-**Example - Add Google Calendar access:**
+**Example - add Google Drive read access:**
 
 ```
-https://www.googleapis.com/auth/calendar
+https://www.googleapis.com/auth/drive.readonly
 ```
 
-Enter them in the **Additional scopes** field of the collapsible **Custom scopes** section at the bottom of the app's form, one scope per line. The API field is `extraScopes`.
+Enter them in the **Custom** row of the app form's **Access** card, one scope at a time (Enter, comma or space adds the typed scope). Mail.ru apps use the **Additional scopes** field of the collapsible **Custom scopes** section instead, one scope per line. The API field is `extraScopes`.
+
+Calendar, contacts and tasks access does not need custom scopes: choose a level on the **Calendars**, **Contacts** or **Tasks** row of the Access card, and EmailEngine requests the matching scopes. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
 :::warning[Microsoft Additional Scopes]
-A Microsoft access token is issued for one resource, so an app cannot mix the two resource endpoints. With **IMAP and SMTP** as the base scope, every additional scope must come from `https://outlook.office.com/`; with **MS Graph API** as the base scope, every additional scope must come from `https://graph.microsoft.com/`. The form states this rule but does not validate the list; a mixed list is rejected by Microsoft when the user is sent to authorize. So a token that is meant to reach other Graph APIs (calendars, files) needs an app with the MS Graph API base scope.
+A Microsoft access token is issued for one resource, so an app cannot mix the two resource endpoints. With **IMAP and SMTP** as the base scope, every additional scope must come from `https://outlook.office.com/`; with **MS Graph API** as the base scope, every additional scope must come from `https://graph.microsoft.com/`. The form does not validate the list; a mixed list is rejected by Microsoft when the user is sent to authorize. So a token that is meant to reach other Graph APIs (files, for example) needs an app with the MS Graph API connection.
 :::
 
 [Learn more about using tokens for other APIs](./oauth2-token-management)
 
 ### Disabled Scopes
 
-If Google/Microsoft requires narrower scopes, you can disable the default wide scope:
+If Google/Microsoft requires narrower scopes, you can leave out the default wide scope. For a Gmail API or MS Graph API app, the **Mail** level of the Access card (**Read only**, **Read and send**, **Send only**) does this for you, adding the narrower scopes and leaving out the wide one.
 
-Use the **Disabled scopes** field of the **Custom scopes** section, one scope per line (the API field is `skipScopes`):
+Add the scope to the **Left out** row of the app form's **Access** card (Mail.ru: the **Disabled scopes** field of the **Custom scopes** section, one scope per line). The API field is `skipScopes`:
 
 ```
 https://mail.google.com/

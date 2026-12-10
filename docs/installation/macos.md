@@ -13,7 +13,7 @@ Two ways to run EmailEngine on macOS: the signed and notarized PKG installer, or
 EmailEngine can be installed on macOS using two methods:
 
 1. **PKG Installer** - One package for Apple Silicon and one for Intel Macs
-2. **Source Installation** - Run from source (requires Node.js 22.19+, recommended 24+)
+2. **Source Installation** - Run from source (Node.js 22.19.0 or newer to start; supported range 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer)
 
 ### System Requirements
 
@@ -22,7 +22,7 @@ The figures on the [installation overview](/docs/installation#system-requirement
 ### Required Software
 
 - **Redis** (install via Homebrew), stand-alone, with `maxmemory-policy noeviction`
-- **Node.js 22.19+** (only for source installation)
+- **Node.js** (only for source installation) - 22.19.0 or newer, see [Source Installation](/docs/installation/source) for the supported range
 - **Homebrew** (recommended for Redis installation)
 
 ### Privileges
@@ -38,7 +38,7 @@ Once installed, EmailEngine runs as an unprivileged user. For privileged ports, 
 
 ## Method 1: PKG Installer
 
-The easiest way to install EmailEngine on macOS.
+A single signed package per architecture that installs the EmailEngine binary.
 
 ### Download Installer
 
@@ -47,8 +47,8 @@ The easiest way to install EmailEngine on macOS.
 # Download latest version
 curl -LO https://go.emailengine.app/emailengine-arm.pkg
 
-# Or download specific version (e.g., 2.82.0)
-curl -LO https://go.emailengine.app/download/v2.82.0/emailengine-arm.pkg
+# Or download specific version (e.g., 2.95.0)
+curl -LO https://go.emailengine.app/download/v2.95.0/emailengine-arm.pkg
 ```
 
 **For Intel Macs:**
@@ -56,8 +56,8 @@ curl -LO https://go.emailengine.app/download/v2.82.0/emailengine-arm.pkg
 # Download latest version
 curl -LO https://go.emailengine.app/emailengine.pkg
 
-# Or download specific version (e.g., 2.82.0)
-curl -LO https://go.emailengine.app/download/v2.82.0/emailengine.pkg
+# Or download specific version (e.g., 2.95.0)
+curl -LO https://go.emailengine.app/download/v2.95.0/emailengine.pkg
 ```
 
 The package is signed with a Developer ID Installer certificate and notarized by Apple, so Gatekeeper opens it without an override. To check before installing:
@@ -174,7 +174,7 @@ Create `~/Library/LaunchAgents/com.emailengine.plist`:
 </plist>
 ```
 
-On Apple Silicon, Homebrew lives under `/opt/homebrew` rather than `/usr/local`, and `/usr/local/var/log` may not exist. Point `StandardOutPath` and `StandardErrorPath` at a directory that does, for example `~/Library/Logs/emailengine.log`.
+On Apple Silicon, Homebrew lives under `/opt/homebrew` rather than `/usr/local`, and `/usr/local/var/log` may not exist. Point `StandardOutPath` and `StandardErrorPath` at a directory that does, for example the `Library/Logs` folder in your home directory. launchd does not expand `~`, so write the full path (`/Users/<your user name>/Library/Logs/emailengine.log`), and use the same path in the `tail` command below.
 
 Load and start:
 ```bash

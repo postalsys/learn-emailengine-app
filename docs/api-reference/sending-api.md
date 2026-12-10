@@ -21,7 +21,7 @@ EmailEngine sends emails through the **Submit API** endpoint. A message is accep
 | Scheduled sends | Use `sendAt` for future delivery |
 | Automatic retries | Failed attempts are retried with exponential backoff, up to `deliveryAttempts` |
 | Delivery webhooks | `messageSent`, `messageDeliveryError`, `messageFailed`, `messageBounce` |
-| Queue management | List, inspect, and cancel queued messages |
+| Queue management | List, inspect, cancel, retry and expedite queued messages |
 
 ## Submit API
 
@@ -263,7 +263,7 @@ See [Replies and Forwards](/docs/sending/replies-forwards) for the full behavior
 
 #### Tokens with send restrictions
 
-Since v2.92.0 an access token can carry [send restrictions](/docs/api-reference/access-tokens#send-restrictions). A reply-only token may submit only a `reference` reply or reply-all without `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`, and is otherwise refused with `403` and the code `ReplyOnly`. It also cannot store a message with `POST /v1/account/{account}/message` or send a stored draft, since a stored message could name the recipients of a reply to it. A token with a send limit is refused with `429` and the code `SendRateLimited` once the messages it submitted in the window reach the limit; each mail merge entry counts as one message. In both cases nothing is queued.
+Since v2.92.0 an access token can carry [send restrictions](/docs/api-reference/access-tokens#send-restrictions). A reply-only token may submit only a `reference` reply or reply-all without `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`, and is otherwise refused with `403` and the code `ReplyOnly`. It also cannot store a message with `POST /v1/account/{account}/message`, send a stored draft or answer a meeting invitation by email, since none of those is a reply whose recipients come from a stored message. A token with a send limit is refused with `429` and the code `SendRateLimited` once the messages it submitted in the window reach the limit; each mail merge entry counts as one message. In both cases nothing is queued.
 
 ### Webhooks
 
@@ -295,6 +295,16 @@ A `messageSent` payload carries the `queueId` and `messageId` from the submit re
   }
 }
 ```
+
+### Sending a stored draft
+
+`POST /v1/account/{account}/message/{message}/submit` ([reference](/docs/api/post-v-1-account-account-message-message-submit)) queues a draft that is already stored in the mailbox, as it is. The body is optional and carries only overrides. The message has to be a draft, otherwise the call answers `400` with `MessageNotDraft`; a draft with no recipients answers `400` with `DraftHasNoRecipients`. Gmail API and MS Graph accounts send it with the provider's own draft-send call, IMAP accounts over SMTP. The response has the same shape as a submission.
+
+### Answering meeting invitations
+
+`POST /v1/account/{account}/message/{message}/rsvp` (since v2.93.0) accepts, tentatively accepts or declines a meeting invitation a received message carries. The body takes `status` (`accepted`, `tentative` or `declined`, required), an optional `comment` for the organizer, and `uid` or `attachment` to pick the event or calendar part when the message carries several. Read the invitations first with `GET /v1/account/{account}/message/{message}/invitations` (see [Messages API](/docs/api-reference/messages-api#meeting-invitations)).
+
+When the account has calendar access, the answer is given in its calendar, which notifies the organizer, and the response carries `calendarUpdated: true`. Otherwise an iCalendar reply is queued to the organizer from the account like any other message, threaded under the invitation, and the response carries `queueId`, `messageId` and `sendAt` with `calendarUpdated: false`. Either way the response names the event `uid`, the `status` sent, the `attendee` it was given for and the `organizer`. The route is a send (`send` / `submit`), so it needs the same grant as a submission and counts against a token's send limit.
 
 ---
 
@@ -339,7 +349,7 @@ The outbox contains queued messages waiting to be sent, including scheduled send
 
 [Detailed API reference](/docs/api/get-v-1-outbox)
 
-Lists queued messages across all accounts.
+Lists queued messages across all accounts: scheduled and waiting messages, those being delivered, and failed messages the outbox retains.
 
 **Query Parameters:**
 
@@ -347,6 +357,10 @@ Lists queued messages across all accounts.
 |-----------|------|---------|-------------|
 | `page` | number | `0` | Page number, zero-indexed |
 | `pageSize` | number | `20` | Entries per page, up to `1000` |
+| `state` | string | all | Only entries in this state: `delayed`, `waiting`, `active` or `failed`. Since v2.86.0 |
+| `account` | string | all | Only the entries this account queued. Since v2.86.0 |
+
+Since v2.86.0 every outbox endpoint also exists under the account, as `/v1/account/{account}/outbox`, `/v1/account/{account}/outbox/{queueId}` and so on. These are reachable with a token bound to that account, which the instance-wide paths refuse.
 
 ```bash
 curl "https://emailengine.example.com/v1/outbox?pageSize=50" \
@@ -412,6 +426,15 @@ The response reports whether the entry was removed:
 ```
 
 Any entry that is not being delivered at that moment can be removed: one waiting for its scheduled time, one waiting for a retry, and a failed entry that the outbox retains after its last attempt. An entry a submit worker is delivering right now cannot be removed, and neither can a `queueId` that does not exist; both come back as `deleted: false` rather than an error.
+
+### Retry or Expedite a Message
+
+| Endpoint | Effect | Response |
+|----------|--------|----------|
+| [`POST /v1/outbox/{queueId}/retry`](/docs/api/post-v-1-outbox-queueid-retry) | Puts a message whose delivery failed for good back into the queue with a fresh set of delivery attempts. Only a failed message whose content is still stored can be retried, within the `queueKeepFailedContent` and `queueKeepFailedContentSize` bounds. Since v2.84.0 | `{ "retried": true }`, or `409` with `NotFailed` (not in the failed state) or `ContentGone` (content no longer stored) |
+| [`POST /v1/outbox/{queueId}/promote`](/docs/api/post-v-1-outbox-queueid-promote) | Delivers a delayed message, scheduled or waiting out the backoff before its next attempt, at the next opportunity. Since v2.84.0 | `{ "promoted": true }`, or `409` with `NotDelayed` |
+
+Both are `write` on `outbox`, and each counts one message against a token's [send limit](/docs/api-reference/access-tokens#send-limit).
 
 ### Outbox Message States
 

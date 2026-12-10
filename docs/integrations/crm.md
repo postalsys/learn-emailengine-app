@@ -10,9 +10,7 @@ How to connect EmailEngine to a CRM: syncing mail into contact records, tracking
 
 ## Overview
 
-EmailEngine is frequently utilized by smaller, niche CRM systems for email integration, such as those designed for managing donations at a church or coordinating influencers for marketing campaigns.
-
-When integrating email with a CRM system, it typically involves connecting the CRM users' email accounts to the platform. This integration provides two key benefits:
+A CRM email integration connects the CRM users' own email accounts to the platform, for two purposes:
 
 1. **Outbound**: Users can send emails directly from the CRM to their contacts while maintaining their personal identity
 2. **Inbound**: The CRM actively monitors connected email accounts, identifying and tracking email exchanges with CRM contacts
@@ -108,7 +106,7 @@ After authentication completes and initial synchronization finishes, the account
 
 ## Sub-Connections for Sent Mail
 
-Email servers immediately notify EmailEngine about new emails in the primary folder (Inbox), but for secondary folders like Sent Mail, EmailEngine relies on polling. This can cause delays in detecting sent emails.
+On an IMAP account, the server notifies EmailEngine about new emails in the primary folder (Inbox) immediately, but secondary folders like Sent Mail are picked up by the periodic resync (every 15 minutes by default). This can cause delays in detecting sent emails. Gmail API and Microsoft Graph accounts receive changes from the provider for the whole mailbox and do not use sub-connections.
 
 **Problem**: If a CRM user sends an email and receives a response within minutes, EmailEngine might detect the reply but not the initial sent email (hasn't polled the Sent folder yet).
 
@@ -144,19 +142,19 @@ Using the special use flag `\Sent` allows EmailEngine to automatically determine
 
 Set up your webhook endpoint in EmailEngine's configuration:
 
-1. Navigate to **Configuration** > **Webhooks** in EmailEngine and check **Enable Webhooks**
+1. Navigate to **Configuration** > **Webhooks** in the EmailEngine admin interface and turn on **Send webhooks**
 2. Enter your CRM endpoint as the **Webhook URL**
 3. Tick the events to deliver. The list is an allowlist with no default, so an instance where nothing is ticked delivers nothing
 
 **Event Types** (the ones a CRM sync uses):
-- **messageNew** ("New Email"): a message appeared in a folder, incoming and sent alike
+- **messageNew** ("New email"): a message appeared in a folder, incoming and sent alike
 - **messageDeleted**: a message was removed from a folder
 - **messageBounce**: a bounce report arrived for a sent message
 - **accountAdded** and **accountDeleted**: an account was registered or removed
 
 The full list is on the [webhook events reference](/docs/reference/webhook-events).
 
-**Best Practice**: Tick only **New Email** (`messageNew`) to keep the volume down. It covers both incoming and sent mail, and it is the one event the registry below is built on.
+**Best Practice**: Tick only **New email** (`messageNew`) to keep the volume down. It covers both incoming and sent mail, and it is the one event the registry below is built on.
 
 ### Create Webhook Handler
 
@@ -232,9 +230,10 @@ Every email added to a folder appears as "new," even if moved between folders. T
 1. **`data.messageSpecialUse`**: Primary special folder for the email
    - `\Inbox`: Incoming email
    - `\Sent`: Sent email
+   - `\Drafts`: Draft
    - `\Junk`: Spam/Junk
    - `\Trash`: Deleted
-   - `null`: User-created folder
+   - Not set: user-created folder
 
 2. **`data.messageId`**: Unique identifier from Message-ID header
    - Use for deduplication
@@ -243,22 +242,27 @@ Every email added to a folder appears as "new," even if moved between folders. T
 
 ### Identifying Email Direction
 
-```javascript
-function classifyEmail(payload) {
-  const specialUse = payload.data.messageSpecialUse;
+```php
+<?php
 
-  if (specialUse === '\\Inbox') {
-    return 'incoming';
-  } else if (specialUse === '\\Sent') {
-    return 'sent';
-  } else if (specialUse === '\\Draft') {
-    return 'draft'; // ignore drafts
-  } else if (specialUse === '\\Junk' || specialUse === '\\Trash') {
-    return 'ignore';
-  } else {
-    // User folder - could be incoming via filter
-    return 'incoming';
-  }
+function classifyEmailDirection(array $payload): string
+{
+    $specialUse = $payload['data']['messageSpecialUse'] ?? null;
+
+    switch ($specialUse) {
+        case '\\Inbox':
+            return 'incoming';
+        case '\\Sent':
+            return 'sent';
+        case '\\Drafts':
+            return 'draft'; // ignore drafts
+        case '\\Junk':
+        case '\\Trash':
+            return 'ignore';
+        default:
+            // User folder - could be incoming via filter
+            return 'incoming';
+    }
 }
 ```
 
@@ -482,7 +486,7 @@ EmailEngine tries to automatically detect the Sent Mail folder, but it may not a
 
 **Problem**: User has multiple sent-related folders (Sent, Sent Messages, Sent Emails, etc.)
 
-**Solution**: Allow users to select the correct folder and set it explicitly:
+**Solution**: Allow users to select the correct folder and set it explicitly. `sentMailPath` is part of the `imap` configuration, so this applies to IMAP accounts:
 
 ```php
 <?php

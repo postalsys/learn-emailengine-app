@@ -106,7 +106,7 @@ emailengine version
 
 3. **Node.js version too old**
 
-   From v2.88.1 EmailEngine refuses to start below Node.js 22.19, exiting immediately with `EmailEngine requires Node.js 22.19.0 or newer, this is Node.js vX.Y.Z.` followed by the commands to upgrade a NodeSource installation. This is what a DigitalOcean one-click droplet built before June 2026 shows after upgrading EmailEngine, because those droplets run Node.js 20 and the upgrade script does not move Node.js. A release between 22.19 and the range the `engines` field declares (`^22.22.2 || ^24.15.0 || >=26.0.0`) starts, logs a warning and shows one on the dashboard. v2.88.0 and older refuse to start below Node.js 20.
+   From v2.89.0 EmailEngine refuses to start below Node.js 22.19, exiting immediately with `EmailEngine requires Node.js 22.19.0 or newer, this is Node.js vX.Y.Z.` followed by the commands to upgrade a NodeSource installation. This is what a DigitalOcean one-click droplet built before June 2026 shows after upgrading EmailEngine, because those droplets run Node.js 20 and the upgrade script does not move Node.js. A release between 22.19 and the range the `engines` field declares (`^22.22.2 || ^24.15.0 || >=26.0.0`) starts, logs a warning and shows one on the dashboard. v2.88.0 and older refuse to start below Node.js 20.
 
    **Solution:**
 
@@ -258,7 +258,7 @@ journalctl -u emailengine | grep -i "ECONNREFUSED\|ETIMEDOUT\|ENOTFOUND"
    }
    ```
 
-   See [Proxying connections](/docs/receiving/imap-proxy-server).
+   The `proxy` field also carries an OAuth2 account's token requests and Gmail API or Microsoft Graph calls. See [Proxy configuration](/docs/accounts/imap-smtp#proxy-configuration).
 
 4. **Too many accounts for the worker count**
 
@@ -358,6 +358,8 @@ curl https://emailengine.example.com/v1/oauth2/AAABhaBPHscAAAAH \
 curl -I https://oauth2.googleapis.com/token
 ```
 
+The `curl` check tests the host's direct path. EmailEngine itself sends OAuth2 token requests and Gmail API or Microsoft Graph calls through the proxy set on **Configuration > Network** (the HTTP proxy when it is enabled, otherwise the global proxy), or through the account's own `proxy`, so a broken proxy shows up there and not in this test. See [Using a different proxy for HTTP](/docs/accounts/imap-smtp#using-a-different-proxy-for-http).
+
 **Common causes:**
 
 1. **Invalid client ID/secret**
@@ -365,7 +367,7 @@ curl -I https://oauth2.googleapis.com/token
    **Solution:**
 
    - Verify the client ID and secret in Google Cloud Console (or the Microsoft Entra app for Outlook)
-   - Update the values in the EmailEngine OAuth2 application (dashboard under Integrations > OAuth2 Apps, or `PUT /v1/oauth2/{app}`). OAuth2 credentials are stored on the OAuth2 application, not in environment variables
+   - Update the values in the EmailEngine OAuth2 application (admin interface under **Integrations > OAuth2 Apps**, or `PUT /v1/oauth2/{app}`). OAuth2 credentials are stored on the OAuth2 application, not in environment variables
    - Check for trailing spaces when pasting the client ID/secret into the app form
    - After updating, use the OAuth2 app's **Verify setup** action (`POST /v1/oauth2/{app}/verify`) to confirm the credentials work
 
@@ -373,7 +375,7 @@ curl -I https://oauth2.googleapis.com/token
 
    **Solution:**
 
-   Set EmailEngine's service URL correctly - it is the `serviceUrl` setting (configured in the dashboard under Configuration, or via the `EENGINE_SETTINGS` JSON), not a standalone environment variable. The OAuth2 redirect URI is derived from it.
+   Set EmailEngine's service URL correctly - it is the `serviceUrl` setting (set on **Configuration > General** in the admin interface, or via the `EENGINE_SETTINGS` JSON), not a standalone environment variable. The OAuth2 redirect URI is derived from it.
 
    ```bash
    # Provide serviceUrl through prepared settings
@@ -491,7 +493,7 @@ journalctl -u emailengine | grep -i webhook
    EENGINE_WEBHOOK_TIMEOUT=60s
    ```
 
-   The retry policy itself is fixed: 10 attempts with exponential backoff. It is not configurable.
+   A failed delivery is retried with exponential backoff: 10 attempts in total, the first retry after 5 seconds, by default. Since v2.86.0 the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings (**Configuration > Webhooks**) change both; a change applies to events queued after it.
 
 4. **TLS certificate issues**
 
@@ -547,7 +549,7 @@ A growing `waiting` count means deliveries are being produced faster than they c
 
 2. **Reduce the webhook payload:**
 
-   - Turn off `notifyText` and `notifyAttachments` in the webhook settings
+   - Turn off `notifyText` and `notifyAttachments` on **Configuration > Webhooks**
    - Fetch content on demand through the API instead
 
 3. **Deliver fewer events:**
@@ -695,15 +697,23 @@ journalctl -u emailengine | grep -i "sync\|idle"
 
 **Solutions:**
 
-1. **IMAP IDLE not available:**
+1. **Changes outside the main mailbox arrive late (IMAP):**
 
-   Without IDLE, changes are picked up on the periodic full resync, every `imap.resyncDelay` seconds (900 by default). Lower it on the account if the delay is too long.
+   An IMAP account watches its main mailbox (usually INBOX) on the primary connection, with IDLE or, on a server without IDLE, a NOOP at least every two minutes. Other folders are picked up on the periodic full resync, every `imap.resyncDelay` seconds (900 by default). Lower it on the account if the delay is too long, or list the folders that need live updates in the account's `subconnections` field.
 
-2. **Account not in a syncing state:**
+2. **The account shows `connected` but new messages in the main mailbox stop arriving (IMAP):**
+
+   Some servers keep the primary connection alive while its view of the mailbox stops moving. Since v2.82.0 `EENGINE_IMAP_STALE_CHECK_INTERVAL` (for example `1h`, off when unset) makes the resync pass compare the server's counter with what the primary connection has seen, and reconnects it when it has fallen behind. See [New messages stop arriving while the account shows connected](/docs/accounts/troubleshooting#new-messages-stop-arriving-while-the-account-shows-connected).
+
+3. **Single messages missing on a Microsoft Graph account:**
+
+   Graph occasionally drops a change notification without reporting it. Since v2.82.1 every connected Graph account with read access runs a recovery pass every `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` (`10m` by default, `0` disables it) that picks such messages up, so one arrives at most one interval late. See [Outlook missed notification recovery](/docs/configuration/environment-variables#outlook-missed-notification-recovery).
+
+4. **Account not in a syncing state:**
 
    `connected` and `syncing` are the two healthy states. `paused` and `unset` mean no connection is maintained at all, and `authenticationError` means the credentials were rejected and have to be replaced. `disconnected` and `connectError` are retried with backoff, so those recover on their own if the underlying problem clears. [Account states](/docs/accounts/managing-accounts#account-states) lists what each one needs.
 
-3. **Folder not monitored:**
+5. **Folder not monitored:**
    - Check the account's `path` setting, which lists the folders EmailEngine syncs; `"*"` means all of them
    - Add the folder, or set `path` to `"*"`
 

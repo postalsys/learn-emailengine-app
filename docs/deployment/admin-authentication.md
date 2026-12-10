@@ -22,7 +22,7 @@ The login form is rate limited per client address (30 attempts per minute) and p
 
 ## Two-Factor Authentication (TOTP)
 
-A time-based one-time password (RFC 6238: SHA-1, six digits, 30-second period) can be required after the password. It is set up under **Account** > **Security** > **Two-Factor Authentication (2FA)** > **Enable 2FA**: scan the QR code with an authenticator app such as Google Authenticator or Authy, then enter the six-digit code it shows. **Disable 2FA** on the same page asks for the current password.
+A time-based one-time password (RFC 6238: SHA-1, six digits, 30-second period) can be required after the password. It is set up under **Account** > **Security** > **Two-Factor Authentication (2FA)** > **Enable 2FA**: scan the QR code with an authenticator app such as Google Authenticator or Authy, then enter the six-digit code it shows and your current password. **Disable 2FA** on the same page asks for the current password.
 
 The code is checked against the current 30-second step and one step either side. Each code is accepted once: a code presented again within twelve minutes is refused and logged as `TOTP code recently used`. Failed codes are budgeted to 10 per minute, 20 per hour and 60 per day per user, and a session that fails five codes is ended and has to log in again.
 
@@ -104,7 +104,7 @@ OIDC_PROVIDER_NAME=Keycloak
 
 4. Restart EmailEngine
 
-All three of `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` must be set. When enabled, a sign-in button appears on the admin login page, labeled with the provider name from `OIDC_PROVIDER_NAME`. Password login continues to work alongside SSO unless you enable SSO-only mode (see below).
+All three of `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` must be set. When enabled, a button labeled "Sign in with" and the provider name from `OIDC_PROVIDER_NAME` (default "SSO") appears on the admin login page. Password login continues to work alongside SSO unless you enable SSO-only mode (see below).
 
 At startup, EmailEngine fetches the provider's discovery document from `<issuer>/.well-known/openid-configuration`. The `issuer` value in the discovery document must exactly match `OIDC_ISSUER`. If discovery fails, for example because the identity provider is still starting or unreachable, the sign-in button is withheld and the regular password login remains available, so an identity provider outage cannot lock you out of the admin interface. Since v2.79.7 EmailEngine keeps retrying discovery in the background, five seconds after the failure and then at growing intervals up to one attempt every five minutes, and offers SSO as soon as a fetch succeeds. Up to v2.79.6 a failed startup fetch disabled SSO until the next restart.
 
@@ -150,7 +150,7 @@ OKTA_OAUTH2_CLIENT_SECRET=your-client-secret
 
 4. Restart EmailEngine
 
-All three environment variables must be set to enable Okta SSO. When enabled, a "Sign in with Okta" button appears on the admin login page.
+All three environment variables must be set to enable Okta SSO. When enabled, a "Sign in with Okta SSO" button appears on the admin login page.
 
 For the variable reference, see [SSO Configuration](/docs/configuration/environment-variables#single-sign-on-sso).
 
@@ -173,7 +173,7 @@ Browsers without support are not affected: they sign in and stay signed in as be
 
 ### Turning it on
 
-Open **Configuration > Security** and enable **Device-Bound Admin Sessions**, or set the `dbscEnabled` setting:
+Open **Configuration > Security** and check **Device-bound admin sessions** in the **Access control** card (marked **Beta**), or set the `dbscEnabled` setting:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
@@ -184,11 +184,11 @@ curl -X POST https://emailengine.example.com/v1/settings \
 
 `dbscEnabled` is a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch): a token with restricted permissions can neither read nor change it.
 
-A signed-in session binds on the next admin page it loads. The same row on the Security page shows whether the browser viewing it is bound, and the log records `Admin session bound to a device key` when a session binds.
+A signed-in session binds on the next admin page it loads. The same row on the Security page shows whether the browser viewing it is bound; while the setting is on without an `https` Service URL, the row carries a **Not active** badge instead. The log records `Admin session bound to a device key` when a session binds.
 
 ### What to expect
 
-- **Signing out** ends a bound session everywhere: a copy of its cookie is refused from then on, once the last ten-minute cookie it holds has run out. **Log out all sessions** and a password change end every session as before.
+- **Signing out** ends a bound session everywhere: a copy of its cookie is refused from then on, once the last ten-minute cookie it holds has run out. **Sign out everywhere** (on **Account** > **Security**) and a password change end every session as before.
 - **When the browser cannot renew** the ten-minute cookie, for example because EmailEngine was unreachable for longer than that, the next request signs the session out and the login page says why. From the server's side a missing renewal looks the same as a copied cookie.
 - **Turning the setting off** stops the check at once. Browsers drop their bound sessions on their next renewal attempt, and nobody is signed out by the change.
 - **Behind a reverse proxy**, the `Sec-Secure-Session-Id` and `Secure-Session-Response` request headers and the `Secure-Session-Registration` and `Secure-Session-Challenge` response headers must pass unchanged, as most proxies pass them by default.
@@ -204,6 +204,7 @@ EmailEngine logs all admin authentication events with structured data for securi
 | Event | `msg` | Other fields |
 |---|---|---|
 | Successful password login | `Admin login successful` | `method: password`, `user`, `remoteAddress` |
+| Successful SSO login | `Admin login successful` | `method: oidc` or `method: okta`, `user`, `remoteAddress` |
 | Failed password login | `Failed to authenticate` | `method: password`, `user`, `err`, `remoteAddress` |
 | Password login refused because `OIDC_FORCED` is set | `Password login refused: OIDC_FORCED` | `remoteAddress` |
 | Login attempts rate limited | `Rate limited` | `remoteAddress` |
@@ -218,6 +219,8 @@ EmailEngine logs all admin authentication events with structured data for securi
 | Admin page refused by the address allowlist | `Blocked access from unlisted IP address` | `remoteAddress`, `allowedAddresses`, `req` |
 | Admin session bound to a device key | `Admin session bound to a device key` | `user`, `alg`, `remoteAddress` |
 | Bound session used without its device | `Refused a device-bound admin session without its bound credential` | `path`, `skipped`, `remoteAddress` |
+| Device binding refused at registration | `Refused a device-bound session registration` | `reason`, `remoteAddress` |
+| Bound session ended after repeated bad proofs | `Ended a device-bound session after repeated bad proofs` | `remoteAddress` |
 
 These events are written to the application log (stdout) as JSON, at level `info` for successes and `warn` for refusals. Use these log entries to detect unauthorized access attempts and feed them into your SIEM or log aggregation system.
 

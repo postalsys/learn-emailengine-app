@@ -184,7 +184,7 @@ Use `messageId` for:
 
 1. **Integration with external systems**: Most mail-aware systems already key on `Message-ID`
 2. **Deduplication**: Detect the same message arriving twice, or in two accounts
-3. **Thread reconstruction**: `inReplyTo` and `references` on a message contain the `Message-ID` values of its parents
+3. **Thread reconstruction**: `inReplyTo` and the `References` header contain the `Message-ID` values of its parents
 4. **Persistence**: The one identifier that stays valid after an EmailEngine reinstall, a Redis restore, or a migration to another instance
 
 ### Example: Deduplication
@@ -223,20 +223,19 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/search?path=INB
 
 ### Thread Tracking
 
-The `messageId` property works together with two related fields:
+The `messageId` property works together with the `inReplyTo` field and the `References` header. `inReplyTo` is a field of its own on listings and message details; `References` has no field and is read from `headers.references` on message details, as the raw header value:
 
 ```json
 {
   "messageId": "<current-message@example.com>",
   "inReplyTo": "<parent-message@example.com>",
-  "references": [
-    "<original-message@example.com>",
-    "<parent-message@example.com>"
-  ]
+  "headers": {
+    "references": ["<original-message@example.com> <parent-message@example.com>"]
+  }
 }
 ```
 
-To rebuild a conversation without a `threadId`, start from the first message's `messageId`, find replies whose `inReplyTo` matches, and follow the `references` chain.
+To rebuild a conversation without a `threadId`, start from the first message's `messageId`, find replies whose `inReplyTo` matches, and follow the `Message-ID` values listed in `References`.
 
 ## Sequence Numbers
 
@@ -388,11 +387,11 @@ curl -X PUT "https://emailengine.example.com/v1/account/user123/messages/delete?
 ```javascript
 // Fails: the id belonged to the source folder
 await moveMessage(account, oldId, "Archive");
-await updateMessage(account, oldId, { seen: true }); // 404
+await updateMessage(account, oldId, { flags: { add: ["\\Seen"] } }); // 404
 
 // Works: take the id from the move response
 const moveResponse = await moveMessage(account, oldId, "Archive");
-await updateMessage(account, moveResponse.id, { seen: true });
+await updateMessage(account, moveResponse.id, { flags: { add: ["\\Seen"] } });
 ```
 
 ### 2. Assuming `emailId` Is Always Present

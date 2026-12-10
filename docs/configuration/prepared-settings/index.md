@@ -54,6 +54,9 @@ Any setting available via the `/v1/settings` API endpoint:
 - Proxy settings
 - IMAP proxy configuration
 - UI branding and locale settings
+- The sync defaults and intervals for [calendars, contacts and tasks](/docs/calendars-contacts)
+
+The full list, with types and defaults, is in the [Settings Reference](/docs/configuration/settings#runtime-settings-reference). For the few settings an environment variable overrides, such as `queueKeepFailed` and `EENGINE_QUEUE_KEEP_FAILED`, a variable that is set still wins over the value `EENGINE_SETTINGS` stores.
 
 ### Configuration Methods
 

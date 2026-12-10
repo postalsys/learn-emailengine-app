@@ -25,7 +25,7 @@ This page assumes you have already created a Google Cloud project and OAuth2 cre
 | [Read-Only](#read-only) | `gmail.readonly` + `gmail.labels` | Yes | No | No | Yes | Yes | Restricted |
 | [Send-Only](#send-only) | `gmail.send` | No | Yes | No | No | No | Sensitive |
 
-**Manage Labels** refers to creating, renaming, and deleting labels (folders). The `gmail.labels` scope is part of the **Read-only** and **Read-only + send** presets so that label listing and modification work consistently - listing labels also works with `gmail.readonly` alone.
+**Manage Labels** refers to creating, renaming, and deleting labels (folders). The `gmail.labels` scope is part of the **Read only** and **Read and send** mail levels so that label listing and modification work consistently - listing labels also works with `gmail.readonly` alone.
 
 ## Google's Scope Classifications
 
@@ -45,13 +45,13 @@ The **Send-Only** configuration using `gmail.send` is the only Gmail scope combi
 
 ## How Scope Configuration Works in EmailEngine
 
-EmailEngine uses three fields to determine which scopes are requested during OAuth2 authentication:
+EmailEngine uses three fields to determine which mail scopes are requested during OAuth2 authentication:
 
-| Field | Purpose | API Parameter | Web UI Field |
+| Field | Purpose | API Parameter | Web UI |
 |---|---|---|---|
-| **Base scope** | Selects the default scope set | `baseScopes` | Tabs in the "Base scope" card |
-| **Additional scopes** | Adds scopes on top of the defaults | `extraScopes` | "Additional scopes" textarea in the "Custom scopes" section |
-| **Disabled scopes** | Removes scopes from the defaults | `skipScopes` | "Disabled scopes" textarea in the "Custom scopes" section |
+| **Base scope** | Selects the default scope set | `baseScopes` | The choice in the **Connection** card |
+| **Additional scopes** | Adds scopes on top of the defaults | `extraScopes` | The **Mail** level and the **Custom** row of the **Access** card |
+| **Disabled scopes** | Removes scopes from the defaults | `skipScopes` | The **Mail** level and the **Left out** row of the **Access** card |
 
 **How they combine:**
 
@@ -61,16 +61,20 @@ EmailEngine uses three fields to determine which scopes are requested during OAu
 
 EmailEngine also adds the OpenID Connect scopes `openid`, `email`, and `profile` to every user-facing Gmail OAuth2 flow. These provide the signed-in user's address and name without any Gmail scope, and do not need to be configured. Service account applications do not get them.
 
-### Web UI Preset Buttons
+Calendar, contacts and tasks scopes are set separately, by the `calendarAccess`, `contactsAccess` and `tasksAccess` fields (`none`, `read` or `write`), shown as the **Calendars**, **Contacts** and **Tasks** rows of the Access card. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
-When the base scope is **Gmail API**, the **Gmail API** panel of the **Base scope** card shows four **Scope preset** buttons that populate the Additional scopes and Disabled scopes fields in the **Custom scopes** section at the bottom of the form:
+### Mail Levels in the Web UI
 
-- **Full access** - clears both fields, so `gmail.modify` is used as-is
-- **Read-only** - adds `gmail.readonly` + `gmail.labels`, disables `gmail.modify`
-- **Read-only + send** - adds `gmail.readonly` + `gmail.send` + `gmail.labels`, disables `gmail.modify`
-- **Send-only** - adds `gmail.send`, disables `gmail.modify`
+The **Access** card of the OAuth2 app form has one row per thing the app can reach, with the access level it has and the exact scopes that level requests. With the **Gmail API** connection, the **Mail** row offers four levels (since v2.94.0; earlier versions had **Scope preset** buttons in the **Base scope** card that filled the same lists):
 
-These presets preserve any third-party scopes you may have added manually (such as Google Calendar or Drive scopes).
+- **Full access** - no additions or removals, so `gmail.modify` is used as-is
+- **Read only** - adds `gmail.readonly` + `gmail.labels`, leaves out `gmail.modify`
+- **Read and send** - adds `gmail.readonly` + `gmail.send` + `gmail.labels`, leaves out `gmail.modify`
+- **Send only** - adds `gmail.send`, leaves out `gmail.modify`
+
+A level is not stored as such: EmailEngine stores it as the `extraScopes` and `skipScopes` it stands for, and reads the level of a stored app back from them. When the lists match no level, the row shows **Custom**. Switching levels drops the previous level's scopes and keeps any other scopes typed into the **Custom** and **Left out** rows (such as Google Drive scopes). With the **IMAP and SMTP** connection the Mail row is always **Full access**, because IMAP has no finer levels.
+
+The card's footer counts the scopes, offers **Copy all**, links to the **Data Access** page of the Google Auth Platform where they have to be added, and names the Google APIs to enable in the project.
 
 ### How EmailEngine Classifies an Account
 
@@ -121,9 +125,9 @@ In EmailEngine, this scope is used with the IMAP/SMTP backend (`baseScopes: "ima
 ### Setup via Web UI
 
 1. Go to **Integrations** > **OAuth2 Apps** > **Create OAuth2 app** and select **Gmail**
-2. Under **Base scope**, select the **IMAP and SMTP** tab
+2. In the **Connection** card, select **IMAP and SMTP**
 3. Under **Credentials**, click **Load from the client JSON file...** and select your Google credentials file, or enter the Client ID and Client secret manually
-4. Leave Additional scopes and Disabled scopes empty
+4. Leave the **Custom** and **Left out** rows of the **Access** card empty
 5. Click **Register app**
 
 ### Setup via API
@@ -194,8 +198,8 @@ This is the default scope when using the Gmail API backend. It provides full rea
 ### Setup via Web UI
 
 1. Go to **Integrations** > **OAuth2 Apps** > **Create OAuth2 app** and select **Gmail**
-2. Under **Base scope**, select the **Gmail API** tab
-3. Click the **Full access** preset button, or leave Additional scopes and Disabled scopes empty
+2. In the **Connection** card, select **Gmail API**
+3. In the **Access** card, leave **Mail** at **Full access**
 4. Under **Credentials**, click **Load from the client JSON file...** and select your Google credentials file, or enter the Client ID and Client secret manually
 5. Click **Register app**
 
@@ -278,17 +282,17 @@ With this scope combination, EmailEngine API calls that attempt to modify, move,
 ### Setup via Web UI
 
 1. Go to **Integrations** > **OAuth2 Apps** > **Create OAuth2 app** and select **Gmail** (or edit an existing Gmail application)
-2. Under **Base scope**, select the **Gmail API** tab (an existing application shows its base scope as a fixed value)
-3. Click the **Read-only + send** preset button
+2. In the **Connection** card, select **Gmail API** (an existing application shows its connection as a fixed value)
+3. In the **Access** card, set **Mail** to **Read and send**
 
-   This sets:
-   - **Additional scopes:**
+   This stores:
+   - **Additional scopes** (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.readonly
      https://www.googleapis.com/auth/gmail.send
      https://www.googleapis.com/auth/gmail.labels
      ```
-   - **Disabled scopes:**
+   - **Disabled scopes** (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -354,7 +358,7 @@ Provides read access to messages and labels. Cannot send, modify, or delete mess
 Identical to [Gmail API Full Access](#gmail-api-full-access) for everything except sending: Pub/Sub watch, history tracking, fallback polling and locale detection work, and incoming-message webhooks such as `messageNew` fire normally.
 
 :::info[gmail.labels is recommended]
-The `gmail.labels` scope is included in this preset so that label listing and label management behave consistently. Listing labels also works with `gmail.readonly` alone, but keeping `gmail.labels` is recommended - it is a non-sensitive scope and does not add to Google's verification requirements.
+The `gmail.labels` scope is included in this mail level so that label listing and label management behave consistently. Listing labels also works with `gmail.readonly` alone, but keeping `gmail.labels` is recommended - it is a non-sensitive scope and does not add to Google's verification requirements.
 :::
 
 ### When to use
@@ -371,16 +375,16 @@ The `gmail.labels` scope is included in this preset so that label listing and la
 ### Setup via Web UI
 
 1. Go to **Integrations** > **OAuth2 Apps** > **Create OAuth2 app** and select **Gmail** (or edit an existing Gmail application)
-2. Under **Base scope**, select the **Gmail API** tab (an existing application shows its base scope as a fixed value)
-3. Click the **Read-only** preset button
+2. In the **Connection** card, select **Gmail API** (an existing application shows its connection as a fixed value)
+3. In the **Access** card, set **Mail** to **Read only**
 
-   This sets:
-   - **Additional scopes:**
+   This stores:
+   - **Additional scopes** (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.readonly
      https://www.googleapis.com/auth/gmail.labels
      ```
-   - **Disabled scopes:**
+   - **Disabled scopes** (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -465,15 +469,15 @@ EmailEngine runs an account in **send-only mode** when its granted scopes includ
 ### Setup via Web UI
 
 1. Go to **Integrations** > **OAuth2 Apps** > **Create OAuth2 app** and select **Gmail** (or edit an existing Gmail application)
-2. Under **Base scope**, select the **Gmail API** tab (an existing application shows its base scope as a fixed value)
-3. Click the **Send-only** preset button
+2. In the **Connection** card, select **Gmail API** (an existing application shows its connection as a fixed value)
+3. In the **Access** card, set **Mail** to **Send only**
 
-   This sets:
-   - **Additional scopes:**
+   This stores:
+   - **Additional scopes** (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.send
      ```
-   - **Disabled scopes:**
+   - **Disabled scopes** (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -553,5 +557,5 @@ Source: [Gmail API Reference](https://developers.google.com/gmail/api/reference/
 - [Setting Up Gmail API](/docs/accounts/gmail/gmail-api) - complete Gmail API setup guide with Cloud Pub/Sub
 - [Setting Up Gmail with OAuth2 (IMAP/SMTP)](/docs/accounts/gmail/gmail-imap) - IMAP/SMTP setup guide
 - [Gmail Pub/Sub Integration](/docs/accounts/gmail/gmail-pubsub) - Cloud Pub/Sub configuration for real-time notifications
-- [Google Service Accounts](/docs/accounts/gmail/google-service-accounts) - service accounts use `baseScopes: "pubsub"` or `"imap"`
+- [Google Service Accounts](/docs/accounts/gmail/google-service-accounts) - the same scopes granted through domain-wide delegation
 - [OAuth2 Token Management](/docs/accounts/oauth2-token-management) - managing and using OAuth2 tokens for additional APIs

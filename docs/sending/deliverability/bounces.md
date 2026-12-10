@@ -274,7 +274,7 @@ app.post('/webhooks', async (req, res) => {
 });
 ```
 
-Acknowledge the webhook before doing the work. A delivery that fails or exceeds the per-attempt timeout is retried up to 10 times with exponential backoff, so a slow handler turns one bounce into several deliveries of the same event. Make `recordBounce()` idempotent.
+Acknowledge the webhook before doing the work. A delivery that fails or exceeds the per-attempt timeout is retried with exponential backoff, 10 attempts in all by default (the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings under **Configuration > Webhooks** change this since EmailEngine v2.86.0), so a slow handler turns one bounce into several deliveries of the same event. Make `recordBounce()` idempotent.
 
 What `recordBounce()` should do depends on *why* the message bounced, which is what the classification below tells you.
 

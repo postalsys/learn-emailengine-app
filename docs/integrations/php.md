@@ -54,7 +54,7 @@ $ee = EmailEngine::fromOptions([
 |----------------------|---------------------|----------|-------------|
 | `accessToken` | `access_token` | Yes | An EmailEngine access token |
 | `baseUrl` | `ee_base_url` | No | Base URL of the instance. Defaults to `http://localhost:3000` |
-| `serviceSecret` | `service_secret` | No | The instance's **Service Secret** (Configuration > Security). Needed for `verifyWebhookSignature()` |
+| `serviceSecret` | `service_secret` | No | The instance's **Service secret** (**Configuration > Security** in the admin interface). Needed for `verifyWebhookSignature()` |
 | `redirectUrl` | `redirect_url` | No | Default `redirectUrl` for `getAuthenticationUrl()` |
 | `timeout` | `timeout` | No | HTTP timeout in seconds. Defaults to 30 |
 
@@ -179,7 +179,7 @@ while (time() < $deadline) {
 
 ### Account States
 
-Poll until the state reaches `connected` or `syncing`, and stop on `authenticationError`, which does not resolve on its own. `unset` means the account is not syncing at all: either no IMAP or OAuth2 configuration is set, or syncing was switched off, by an operator or automatically after repeated authentication failures. Since v2.79.4 the account object carries `authFailureDisabledAt` (a timestamp, or `null`), which tells the automatic case from a deliberate one. Supplying working credentials lifts it: a new `imap` object through `update()`, or re-authorizing through the hosted form. In v2.79.4 a `partial` update that only changes the password keeps the flag unless it also sets `disabled` to `false`; v2.79.5 lift it on the changed credentials alone. See [Account States](/docs/api-reference/accounts-api#account-states) for the complete list.
+Poll until the state reaches `connected` or `syncing`, and stop on `authenticationError`, which does not resolve on its own. `unset` means the account is not syncing at all: either no IMAP or OAuth2 configuration is set, or syncing was switched off, by an operator or automatically after repeated authentication failures. Since v2.79.4 the account object carries `authFailureDisabledAt` (a timestamp, or `null`), which tells the automatic case from a deliberate one. Supplying working credentials lifts it: a new `imap` object through `update()`, or re-authorizing through the hosted form. In v2.79.4 a `partial` update that only changes the password keeps the flag unless it also sets `disabled` to `false`; v2.79.5 and later lift it on the changed credentials alone. See [Account States](/docs/api-reference/accounts-api#account-states) for the complete list.
 
 The loop above has a deadline. Without one, an account that can never connect keeps the loop running forever.
 
@@ -440,7 +440,7 @@ function handleBounce(array $payload): void
 }
 ```
 
-`verifyWebhookSignature()` recomputes the HMAC-SHA256 of the raw body with the instance's Service Secret and compares it with the `X-EE-Wh-Signature` header, so the client needs the `serviceSecret` option and the body must be read before anything decodes it. Signature verification and retry behavior are described in the [Webhooks overview](/docs/webhooks/overview).
+`verifyWebhookSignature()` recomputes the HMAC-SHA256 of the raw body with the instance's service secret and compares it with the `X-EE-Wh-Signature` header, so the client needs the `serviceSecret` option and the body must be read before anything decodes it. Signature verification and retry behavior are described in the [Webhooks overview](/docs/webhooks/overview).
 
 ### Webhook Configuration
 

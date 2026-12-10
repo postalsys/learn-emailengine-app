@@ -119,7 +119,7 @@ graph TB
 If EmailEngine is deployed behind a firewall that blocks outbound connections, you must whitelist the following domains for EmailEngine to function correctly.
 
 :::info[Reaching these through a proxy]
-Since v2.79.9, EmailEngine's [proxy settings](/docs/accounts/imap-smtp#proxy-configuration) cover HTTP requests as well as IMAP and SMTP, so the domains below can be reached through the proxy instead of being whitelisted at the firewall. Up to v2.79.8 they required direct network access or the separate HTTP proxy settings.
+Since v2.79.9, every outbound HTTP and HTTPS request (Gmail API, Microsoft Graph, OAuth2, webhooks, license validation, update checks, Let's Encrypt, OpenAI, Sentry) goes through a proxy when one is configured, so the domains below can be reached through it instead of being whitelisted at the firewall. The dedicated HTTP proxy (`httpProxyEnabled` and `httpProxyUrl`, overridden by `EENGINE_HTTP_PROXY_ENABLED` and `EENGINE_HTTP_PROXY_URL`) is used when it is enabled and has a URL; otherwise HTTP requests use the global [proxy settings](/docs/accounts/imap-smtp#proxy-configuration) that IMAP and SMTP connections use. `EENGINE_HTTP_PROXY_ENABLED=false` keeps HTTP direct while IMAP and SMTP stay on the global proxy. Token and API requests made for one OAuth2 account follow that account's own proxy or local address instead. Up to v2.79.8 these domains required direct network access or the separate HTTP proxy settings.
 :::
 
 #### Required Domains
@@ -265,10 +265,12 @@ openssl rand -hex 32
 
 **Requirements:**
 
-- Minimum 32 characters (64 hex characters recommended)
+- At least 32 characters (64 hex characters recommended). EmailEngine does not enforce a length, so a short value is accepted and weakens the encryption
 - Must remain constant across restarts
 - Must be backed up securely
 - Same secret required for all EmailEngine instances sharing the same Redis database
+
+**Configuration** > **Security** shows whether encryption is in effect as **Data encryption: On** or **Off** in the **Secrets and encryption** card, with a **Not recommended** warning while it is off. The page cannot change it: only `EENGINE_SECRET` does, at startup.
 
 For migrating existing data, rotating secrets, and detailed encryption procedures, see the [Secret Encryption](/docs/deployment/encryption) guide.
 
@@ -276,7 +278,7 @@ For migrating existing data, rotating secrets, and detailed encryption procedure
 
 A fresh instance has no admin password: the admin interface opens without a login for anyone who can reach the port, and refuses to issue access tokens until one is set. Set it before the instance faces a network. How to set it, how to add TOTP or a passkey, and how to put the admin interface behind single sign-on is on [Admin Authentication](/docs/deployment/admin-authentication).
 
-API requests require a bearer token by default. The switch that turns this off is the `disableTokens` setting, shown as **Configuration** > **Security** in the admin interface. `EENGINE_REQUIRE_API_AUTH=false` sets it on first start only, for a development instance that has never run before; on an instance that already has the setting stored, the environment variable does nothing. While tokens are disabled, a request that presents no credential at all is accepted, and the dashboard shows a warning. See [Disabling Authentication](/docs/api-reference/access-tokens#disabling-authentication-development-only).
+API requests require a bearer token by default. The switch that turns this off is the `disableTokens` setting, shown as the **Require API authentication** checkbox on **Configuration** > **Security** in the admin interface; while it is unchecked the page marks it **Not recommended**. `EENGINE_REQUIRE_API_AUTH=false` sets it on first start only, for a development instance that has never run before; on an instance that already has the setting stored, the environment variable does nothing. While tokens are disabled, a request that presents no credential at all is accepted, and the dashboard shows a warning. See [Disabling Authentication](/docs/api-reference/access-tokens#disabling-authentication-development-only).
 
 ### API Token Management
 
@@ -360,7 +362,7 @@ When using Microsoft Graph API for Outlook accounts, Microsoft sends webhook not
 By default, EmailEngine uses `serviceUrl` for these webhook URLs. If EmailEngine is fully firewalled but you need to expose only the webhook endpoints, configure a separate `notificationBaseUrl`:
 
 ```bash
-# In Configuration > General, or via API:
+# Settings, set through POST /v1/settings (notificationBaseUrl has no admin form field)
 # serviceUrl: https://internal.example.com (firewalled)
 # notificationBaseUrl: https://webhooks.example.com (publicly accessible)
 ```
@@ -392,10 +394,11 @@ EENGINE_ADMIN_ACCESS_ADDRESSES=10.0.0.0/8,192.168.1.0/24,203.0.113.42
 
 **How it works:**
 
-- Only IP addresses matching the list can access admin pages
-- Non-matching visitors receive an error page, and the attempt is logged as `Blocked access from unlisted IP address` with the address it came from
-- API endpoints are not affected (protected by API tokens instead)
+- Only IP addresses matching the list can access admin pages (`/admin` and everything under it)
+- Non-matching visitors receive a 403 error page, and the attempt is logged as `Blocked access from unlisted IP address` with the address it came from
+- API endpoints are not affected (protected by API tokens instead), with one exception: a session token that an admin page minted for the browser (the message browser's API calls) is refused on `/v1` from an address outside the list
 - Supports both individual IPs and CIDR notation
+- **Configuration** > **Security** shows **Admin IP restrictions: On** or **Off** in the **Access control** card. The page cannot change it: only the environment variable does, at startup
 
 **Common use cases:**
 
@@ -410,15 +413,14 @@ EENGINE_ADMIN_ACCESS_ADDRESSES=203.0.113.0/24,10.8.0.0/24
 EENGINE_ADMIN_ACCESS_ADDRESSES=198.51.100.1,198.51.100.2,198.51.100.3
 ```
 
-**SystemD service configuration:**
+**SystemD environment file:**
 
 ```bash
-# /etc/systemd/system/emailengine.service
-[Service]
-Environment="EENGINE_SECRET=your-secret-here"
-Environment="EENGINE_ADMIN_ACCESS_ADDRESSES=127.0.0.0/8,10.0.0.0/8"
-Environment="EENGINE_REDIS=redis://localhost:6379/8"
+# /etc/emailengine/emailengine.env, named by EnvironmentFile= in the unit
+EENGINE_ADMIN_ACCESS_ADDRESSES=127.0.0.0/8,10.0.0.0/8
 ```
+
+Keep `EENGINE_SECRET` in the same root-only file rather than in an `Environment=` line of the unit, which is world-readable; see [SystemD Service](/docs/deployment/systemd#3-write-the-environment-file).
 
 </TabItem>
 <TabItem value="nginx" label="Nginx">
@@ -473,7 +475,7 @@ Without `EENGINE_API_PROXY_ADDRESSES`, EmailEngine trusts the header from any pe
 
 ### Passkeys, TOTP and Single Sign-On
 
-Passkey (WebAuthn) sign-in, TOTP two-factor authentication, single sign-on through OpenID Connect or Okta, the login rate limits and the authentication audit log are documented on [Admin Authentication](/docs/deployment/admin-authentication).
+Passkey (WebAuthn) sign-in, TOTP two-factor authentication, single sign-on through OpenID Connect or Okta, device-bound admin sessions, the login rate limits and the authentication audit log are documented on [Admin Authentication](/docs/deployment/admin-authentication).
 
 ## Encryption
 
@@ -618,7 +620,7 @@ Since v2.79.9 EmailEngine sends the browser security headers itself, chosen per 
 | Static files (`/static`) | No `Content-Security-Policy`, because the webhook function editor's evaluation worker is served from there and runs operator code |
 | Every response | `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Permitted-Cross-Domain-Policies: none`, and `Strict-Transport-Security: max-age=31536000` once the service URL setting is `https://` |
 
-The policy can be switched to report-only or off with `EENGINE_CSP_MODE` (see [Advanced Settings](/docs/configuration/environment-variables#advanced-settings)): in report-only mode violations show in the browser console without blocking anything, which is the way to check a customised deployment before enforcing.
+The policy can be switched to report-only or off with `EENGINE_CSP_MODE` (also `[api] cspMode` in the configuration file; see [Advanced Settings](/docs/configuration/environment-variables#advanced-settings)). `enforce` is the default. In `report-only` mode the framing protection stays enforced and the rest of the policy moves to the `Content-Security-Policy-Report-Only` header, so violations show in the browser console without blocking anything, which is the way to check a customised deployment before enforcing. `off` sends only the framing directive. The other security headers are sent in every mode.
 
 #### CDNs that rewrite the page {#csp-and-html-rewriting}
 
@@ -626,7 +628,7 @@ The admin policy names a nonce that changes on every request, and only the scrip
 
 Cloudflare's Rocket Loader is the case operators hit. It rewrites the `type` of every script on the page so the browser skips it, then runs the scripts itself. Under the admin policy the external files still load, so the page renders and looks completely normal, while every inline script on it is blocked. The symptom is an admin interface where buttons do nothing and panels stay empty, with `Executing inline script violates the following Content Security Policy directive 'script-src ...'` repeated in the browser console.
 
-Turn the optimizer off for the hostname EmailEngine is served from - on Cloudflare, Rocket Loader is under **Speed** > **Optimization**, and a Configuration Rule can scope the change to one hostname without touching the rest of the zone. `EENGINE_CSP_MODE=off` also restores the pre-v2.79.9 behavior, at the cost of the protection.
+Turn the optimizer off for the hostname EmailEngine is served from - on Cloudflare, Rocket Loader is under **Speed** > **Optimization**, and a Configuration Rule can scope the change to one hostname without touching the rest of the zone. `EENGINE_CSP_MODE=off` also lets the rewritten scripts run, at the cost of the protection: only the framing directive (`frame-ancestors`) is still sent.
 
 Since v2.80.1 EmailEngine marks its own script tags `data-cfasync="false"`, which is Cloudflare's documented opt-out, so Rocket Loader leaves them alone. Other rewriting proxies have their own opt-out or none at all.
 

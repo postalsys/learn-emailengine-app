@@ -633,6 +633,35 @@ An export stopped with an error. There is no resume; start a new export.
 
 Key fields: `data.exportId`, `data.error`, `data.errorCode` (optional), `data.phase` (`pending` before indexing started, `indexing`, `exporting`, or `unknown` when the export record could not be read), `data.messagesExported`, `data.messagesQueued`. Full schema: [exportFailed](/docs/webhooks/exportfailed).
 
+## Calendars, Contacts and Tasks
+
+Since v2.93.0, EmailEngine syncs the calendars, address books and task lists of the accounts that have them and sends these events when something changes at the provider. They are sent only while the calendar, contacts and tasks feature is on (`EENGINE_CALENDAR_CONTACTS_ENABLED`, on by default) and the account syncs that kind of data (`calendarSync`, `contactSync`, `taskSync` on the account). The first sync of a collection is silent, so connecting an account does not announce everything it already holds. None of these events carries a `path` or `specialUse`. Payload details and the per-provider behavior are in [Calendar, contact and task webhooks](/docs/calendars-contacts/webhooks).
+
+| Event | Trigger | `data` |
+|-------|---------|--------|
+| `calendarEventNew` | A calendar event was created | The event, with `calendar` naming its calendar |
+| `calendarEventUpdated` | A calendar event was changed | The event, with `calendar` |
+| `calendarEventDeleted` | A calendar event, or one occurrence of a series, was deleted | `id` and `calendar`, plus `seriesId`, `uid`, `recurrenceId`, `title` and `start` when they were known |
+| `calendarNew` | A calendar was added to the account | `calendar` and `name` |
+| `calendarDeleted` | A calendar was removed from the account | `calendar` and `name` |
+| `calendarReset` | The provider could not report changes for a calendar, so it was synced again from the start | `calendar` |
+| `contactNew` | A contact was created | The contact, with `addressBook` |
+| `contactUpdated` | A contact was changed | The contact, with `addressBook` |
+| `contactDeleted` | A contact was deleted | `id` and `addressBook`, plus `name` when it was known |
+| `addressBookNew` | An address book or contact group was added | `addressBook` and `name` |
+| `addressBookDeleted` | An address book or contact group was removed | `addressBook` and `name` |
+| `addressBookReset` | An address book was synced again from the start | `addressBook` |
+| `taskNew` | A task was created | The task, with `taskList` |
+| `taskUpdated` | A task was changed, completed or reopened | The task, with `taskList` |
+| `taskDeleted` | A task was deleted | `id` and `taskList`, plus `title` when it was known |
+| `taskListNew` | A task list was added to the account | `taskList` and `name` |
+| `taskListDeleted` | A task list was removed from the account | `taskList` and `name` |
+| `taskListReset` | A task list was synced again from the start | `taskList` |
+| `accountScopesMissing` | Sync is enabled for the account, but its authorization does not include the access it needs | `feature`: `calendar`, `contacts` or `tasks` |
+| `pimSyncError` | Sync of one kind of data stopped for the account, because its index grew past the `pimIndexLimit` setting | `feature`, `code` (`IndexLimitExceeded`) and `error` |
+
+A `*Reset` event means previously stored ids for that collection may no longer match; read the collection again.
+
 ## Complete Event List
 
 | Event | Category | Trigger |
@@ -661,6 +690,16 @@ Key fields: `data.exportId`, `data.error`, `data.errorCode` (optional), `data.ph
 | `mailboxReset` | Mailbox | Stored message IDs for a folder are no longer valid |
 | `exportCompleted` | Export | Export finished |
 | `exportFailed` | Export | Export failed |
+| `calendarEventNew`, `calendarEventUpdated`, `calendarEventDeleted` | Calendar | Event created, changed or deleted |
+| `calendarNew`, `calendarDeleted`, `calendarReset` | Calendar | Calendar added, removed or resynced |
+| `contactNew`, `contactUpdated`, `contactDeleted` | Contacts | Contact created, changed or deleted |
+| `addressBookNew`, `addressBookDeleted`, `addressBookReset` | Contacts | Address book added, removed or resynced |
+| `taskNew`, `taskUpdated`, `taskDeleted` | Tasks | Task created, changed or deleted |
+| `taskListNew`, `taskListDeleted`, `taskListReset` | Tasks | Task list added, removed or resynced |
+| `accountScopesMissing` | Calendar, contacts and tasks | The account's authorization lacks the access sync needs |
+| `pimSyncError` | Calendar, contacts and tasks | Sync stopped for the account |
+
+The calendar, contacts and tasks events exist since v2.93.0 and only while that feature is on. A delivery from **Send test webhook** or `POST /v1/webhooks/test` carries the event name `test`, which is not in this list and cannot be subscribed to.
 
 ## Event Filtering
 
@@ -697,7 +736,7 @@ Fields that appear only under a condition. The setting names are `POST /v1/setti
 
 ## Delivery and Retries
 
-Webhooks are queued and delivered by the `notify` queue. A delivery counts as successful on any `2xx` response. Every other outcome, a `4xx` or `5xx` answer included, is retried up to 10 attempts in total, with exponential backoff starting at 5 seconds and 20% jitter; each attempt is capped at 30 seconds (`EENGINE_WEBHOOK_TIMEOUT`). After the last attempt the job stays in the queue's failed set, visible under System > Queues in the admin interface. Details, the two failures that are not retried, and the handler pattern this calls for are under [Delivery and retries](/docs/webhooks/overview#delivery-and-retries).
+Webhooks are queued and delivered by the `notify` queue. A delivery counts as successful on any `2xx` response. Every other outcome, a `4xx` or `5xx` answer included, is retried up to 10 attempts in total, with exponential backoff starting at 5 seconds and 20% jitter; each attempt is capped at 30 seconds (`EENGINE_WEBHOOK_TIMEOUT`). After the last attempt the job stays in the queue's failed set, visible under **System** > **Queues** in the admin interface, and listed by `GET /v1/webhooks/failed`, from where it can be retried. Details, the two failures that are not retried, and the handler pattern this calls for are under [Delivery and retries](/docs/webhooks/overview#delivery-and-retries).
 
 ## See Also
 

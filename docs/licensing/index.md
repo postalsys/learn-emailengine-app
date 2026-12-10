@@ -16,6 +16,7 @@ Complete information about EmailEngine subscription-based licensing, free trial,
 - **Production:** Yearly or monthly subscription with unlimited license keys
 - **Pricing:** Flat subscription<Price monthly />, excluding VAT - [view current plans](https://postalsys.com/plans)
 - **License Keys:** Generate unlimited keys per subscription
+- **Limited licenses:** Developer plan and Starter keys carry an account cap and other limits; see [Limited licenses](#limited-licenses-developer-plan-and-starter)
 
 :::
 
@@ -59,10 +60,11 @@ emailengine
 - The API and the admin interface keep running, so a key can still be activated, and `GET /v1/license` reports `"suspended": true`
 - Accounts and their data stay in Redis
 - Activating a license key restarts the workers without a restart of the process
+- Since v2.94.0 the missing-license card on the dashboard and the License page can offer the free [Developer plan](#limited-licenses-developer-plan-and-starter) (**Get a free developer license**), when the license server offers it to the instance
 
 **One trial per instance:**
 
-A trial key is tied to the Redis database it was activated in. Activating a second, different trial key on the same instance is refused with `Trial already activated`. The key is time-limited and verified offline, so a trial instance makes no validation calls.
+A trial key is tied to the Redis database it was activated in. Activating a second, different trial key on the same instance is refused with `Trial already activated`. The key is time-limited and verified offline: nothing the license server answers ends, suspends or shortens a trial. Since v2.94.0 an active trial checks in with `postalsys.com` once a day, carrying the usage report described under [What a Licensed Instance Sends Home](#what-a-licensed-instance-sends-home); `EENGINE_BEACON_DISABLED=true` stops the check-in.
 
 A trial also switches on error reporting to the Sentry instance run by the EmailEngine developers (the `sentryEnabled` setting) until you set that setting yourself or activate a full license. See [Logging and monitoring](/docs/configuration/environment-variables) under the environment variables for how to point it at your own Sentry or keep it off.
 
@@ -87,7 +89,7 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 - **Unlimited EmailEngine instances** - Run as many as needed
 - **Unlimited license keys** - Generate keys for all instances
 - **Unlimited API calls** - No rate limits beyond technical constraints
-- **All features included** - Same as trial, no feature tiers
+- **All features included** - Same as trial, no feature tiers (the [limited licenses](#limited-licenses-developer-plan-and-starter) below are the exception)
 - **Priority support** - Email support with faster response
 - **Commercial use** - Deploy in production environments
 - **Updates included** - All updates during subscription period
@@ -113,6 +115,28 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 2. Generate **unlimited license keys** for your EmailEngine instances
 3. All keys remain valid as long as subscription is active
 4. No additional costs per key, instance, account, or API call
+
+## Limited licenses (Developer plan and Starter)
+
+Since v2.94.0 EmailEngine also accepts limited license keys, issued for the free Developer plan and for the Starter tier. Such a key carries its tier and its limits, and the **License** page (`/admin/config/license`) lists them. A key that is not a limited one is not affected by anything in this section.
+
+| Limit | Effect |
+|-------|--------|
+| Account cap | Adding an account at the cap is refused with `EAccountLimit`. Above the cap, for example after switching from a full license, the oldest accounts (by creation time) keep syncing and the rest are held: they do not connect, every operation on them answers `EAccountLimit` (HTTP 403), and a message queued for one is retried and goes out once the cap allows the account again. Nothing is deleted. The License page shows how many accounts are not connected |
+| One worker of each kind | Every worker pool runs one worker and each queue runs with concurrency 1, whatever `EENGINE_WORKERS` and the other worker settings say. A change of this limit at runtime restarts the affected workers; the API worker follows at the next start |
+| Error reports | Error reports go to the EmailEngine developers' Sentry, with email addresses and message content removed, whatever `sentryEnabled`, `sentryDsn` or `SENTRY_DSN` say. The **Configuration** > **Logging** page shows the setting as managed by the license |
+| Usage report | The usage report is sent with every license check, even with `EENGINE_BEACON_DISABLED=true` |
+| Developer plan notice | Admin pages show the banner "Developer plan: for development and evaluation only, not for production use", the hosted authentication form shows a footer saying the same, and the log carries the line at startup |
+
+Which of these a key carries is decided when the key is issued; the License page shows the ones that apply.
+
+**Online check.** A limited key is checked online like a subscription key, and works on one EmailEngine server at a time. The License page shows the **Server ID** that `postalsys.com` knows the instance by. EmailEngine pauses (syncing, sending and webhooks stop, the key, accounts and data are kept) when:
+
+- the license server reports that the Developer plan behind the key has ended
+- the license server reports that the key is tied to another server; release it on the [License keys](https://postalsys.com/licenses) page first
+- the instance has not completed a successful online check for 14 days, counted from registration or the last success. It resumes as soon as a check succeeds, so make sure the instance can reach `postalsys.com`, directly or through the [HTTP proxy](/docs/deployment/security#outbound-connection-whitelist)
+
+The License page names the reason and offers **Check again**; on a limited key that is not paused, **Check license now** runs a check on demand. The check state is kept per key, so switching to another key and back does not reset the 14 days.
 
 ## How Subscriptions Work
 
@@ -160,7 +184,9 @@ graph TB
 
 A subscription license is validated against `postalsys.com` at startup after an upgrade and periodically after that: the validation response sets the next check, at most 30 days out, and checks are never closer together than 24 hours. That request carries the license key, the EmailEngine version, a stable instance ID, and an anonymized feature beacon: which features are on, coarse magnitude tiers rather than exact counts, the mail providers in use, and runtime facts such as the Node.js version. It never carries email content, addresses, URLs, or credentials.
 
-Set `EENGINE_BEACON_DISABLED=true` to drop the beacon from the request while keeping validation. A perpetual license, a trial key and any other time-limited key are verified offline and make no request at all.
+Set `EENGINE_BEACON_DISABLED=true` to drop the beacon from the request while keeping validation; a [limited license](#limited-licenses-developer-plan-and-starter) may require the beacon, and then ignores the variable. A perpetual license and a time-limited key other than a trial are verified offline and make no request at all. An active trial checks in once a day with the usage report, unless `EENGINE_BEACON_DISABLED` is set, and the answer never changes the trial.
+
+An instance with no license or with a trial also asks `postalsys.com` which plans it is offered (`POST /licenses/offers`, carrying the EmailEngine version and the instance ID) when an admin opens the License page or the missing-license card, at most once a day. `EENGINE_BEACON_DISABLED=true` switches that off too.
 
 Since EmailEngine 2.88.0, licenses of monthly plans are also checked at every start (at most once an hour). If the validation service reports that the subscription is not in good standing, it names a deadline, and the instance keeps working until then while rechecking hourly. See [Payment window](#payment-window) for how long that is and what happens after it. A network failure during validation is logged and retried; it never pauses anything.
 
@@ -388,7 +414,7 @@ A: 14 days from when you click the "Start a 14-day trial" button. Full functiona
 
 **Q: What happens when trial expires?**
 
-A: The IMAP, sending, SMTP server, webhook and IMAP proxy workers are stopped at the next license check; the API and the admin interface stay up and all data is preserved. Activate a license key to restart the workers.
+A: The IMAP, sending, SMTP server, webhook and IMAP proxy workers are stopped at the next license check; the API and the admin interface stay up and all data is preserved. Activate a license key, or a free [Developer plan](#limited-licenses-developer-plan-and-starter) key for development use, to restart the workers.
 
 **Q: Can I extend the trial?**
 

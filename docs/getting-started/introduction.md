@@ -61,7 +61,7 @@ Access all email accounts through a single, consistent REST API regardless of th
 
 ### Real-time Webhooks
 
-Receive instant notifications about new emails, email updates, and account changes through webhooks.
+Receive notifications about new emails, email updates, and account changes through webhooks.
 
 ### OAuth2 Support
 
@@ -83,9 +83,13 @@ Register and manage multiple email accounts with automatic connection handling a
 - Delete messages
 - Download attachments
 
+### Calendars, Contacts and Tasks
+
+Read and change the calendars, contacts and tasks of a registered account through the same API, with webhooks when they change. Microsoft 365 and Outlook accounts use Microsoft Graph, Google accounts use the Google APIs, and other accounts use CalDAV and CardDAV. The feature is on by default; see [Calendars and Contacts](/docs/calendars-contacts).
+
 ### AI Agent Access (MCP)
 
-Serve the [Model Context Protocol](/docs/mcp) so AI assistants can search, read, organize and send mail through a curated tool set, using narrowed access tokens rather than mailbox credentials.
+Serve the [Model Context Protocol](/docs/mcp) so AI assistants can search, read, organize and send mail through a curated tool set, using narrowed access tokens rather than mailbox credentials. The endpoint is off until an administrator enables it.
 
 ### Self-hosted
 

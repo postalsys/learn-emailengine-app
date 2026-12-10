@@ -39,9 +39,24 @@ const OUTLOOK_APP = {
     name: 'Production Outlook',
     clientId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
     clientSecret: 'Xyz~8Kj2mN9pQ3rS5tU7vW0xY2zA4bC6dE8fG0hI',
-    redirectUrl: 'https://localdev.kreata.ee/oauth',
+    redirectUrl: 'https://emailengine.example.com/oauth',
     authority: 'common'
 };
+
+// Whole-page capture of a form taller than the viewport. The viewport is grown to the document
+// height instead of using fullPage, because the admin sidebar and top bar are fixed and a fullPage
+// capture repaints them part way down the image
+async function tallShot(page, file) {
+    const viewport = page.viewportSize();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, height) });
+    try {
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: file });
+    } finally {
+        await page.setViewportSize(viewport);
+    }
+}
 
 async function login(page) {
     await page.goto(`${BASE_URL}/admin`, { waitUntil: 'load' });
@@ -107,10 +122,7 @@ async function captureScreenshots() {
         console.log('Navigating to Outlook form...');
         await page.goto(`${BASE_URL}/admin/config/oauth/new?provider=outlook`, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForTimeout(1000);
-        await page.screenshot({
-            path: path.join(OUTPUT_DIR, '03-oauth2-outlook-form-empty.png'),
-            fullPage: true
-        });
+        await tallShot(page, path.join(OUTPUT_DIR, '03-oauth2-outlook-form-empty.png'));
         console.log('Captured: 03-oauth2-outlook-form-empty.png');
 
         // Screenshot 4: Fill in the form with fake credentials
@@ -135,10 +147,7 @@ async function captureScreenshots() {
         await page.fill('input[name="redirectUrl"]', OUTLOOK_APP.redirectUrl);
 
         await page.waitForTimeout(500);
-        await page.screenshot({
-            path: path.join(OUTPUT_DIR, '04-oauth2-outlook-form-filled.png'),
-            fullPage: true
-        });
+        await tallShot(page, path.join(OUTPUT_DIR, '04-oauth2-outlook-form-filled.png'));
         console.log('Captured: 04-oauth2-outlook-form-filled.png');
 
         // Screenshot 5: Submit the form

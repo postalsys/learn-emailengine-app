@@ -6,7 +6,7 @@ description: "Webhook event triggered when EmailEngine fails to deliver an email
 
 # messageDeliveryError
 
-The `messageDeliveryError` webhook event is triggered when an SMTP delivery attempt for a queued email fails. It is sent for every failed attempt, including the last one. Whether the attempt is retried depends on the error; when EmailEngine gives up, a [`messageFailed`](/docs/webhooks/messagefailed) event follows.
+The `messageDeliveryError` webhook event is triggered when a delivery attempt for a queued email fails. It is sent for every failed attempt, including the last one. Whether the attempt is retried depends on the error; when EmailEngine gives up, a [`messageFailed`](/docs/webhooks/messagefailed) event follows.
 
 ## When This Event is Triggered
 
@@ -14,13 +14,16 @@ The `messageDeliveryError` event fires when an attempt to hand a queued message 
 
 - The SMTP server rejects the sender, a recipient or the message content
 - The connection times out, or the TCP connection cannot be established
+- The whole delivery takes longer than `EENGINE_SMTP_SEND_DEADLINE` (8 minutes by default), see [Retry Behavior](#retry-behavior)
 - TLS negotiation or certificate validation fails
 - DNS resolution fails for the SMTP hostname
 - Authentication with the SMTP server fails, or an OAuth2 access token cannot be obtained
 
-This event covers SMTP submissions only, including messages routed through an [SMTP gateway](/docs/sending/transactional-service). A Gmail API or MS Graph account that submits through a gateway takes the SMTP path too, so it produces this event.
+SMTP submissions include messages routed through an [SMTP gateway](/docs/sending/transactional-service). A Gmail API or MS Graph account that submits through a gateway takes the SMTP path too.
 
-A submission handed to the Gmail API or the Microsoft Graph API does not produce it. Such a failure is retried by the queue in the same way, but only the final outcome is reported, as [`messageFailed`](/docs/webhooks/messagefailed). A submission that names a gateway which no longer exists does not produce it either: the lookup fails before any connection is made, and the job ends with `messageFailed` at once.
+Since v2.79.8 the event is also sent when the Gmail API or the Microsoft Graph API refuses a submission. Such a payload has no `smtpResponse`, `smtpResponseCode`, `smtpCommand` or `networkRouting`, because no SMTP server was involved, and `error` and `errorCode` carry what the provider API reported. Earlier releases reported only the final outcome of an API submission, as [`messageFailed`](/docs/webhooks/messagefailed).
+
+A submission that names a gateway which no longer exists does not produce this event: the lookup fails before any connection is made, and the job ends with `messageFailed` at once.
 
 ## Payload Schema
 
@@ -48,7 +51,7 @@ The event carries no `path` or `specialUse`. The unique event identifier is sent
 | `smtpResponse` | string | No | The server's response line, when the server answered |
 | `smtpResponseCode` | number | No | SMTP reply code from that response (for example `421`, `450`, `550`) |
 | `smtpCommand` | string | No | SMTP command the server rejected (for example `RCPT TO`, `DATA`, `AUTH PLAIN`) |
-| `networkRouting` | object or null | Yes | Local address and proxy used for the SMTP connection, `null` when neither was configured (see below) |
+| `networkRouting` | object or null | SMTP only | Local address and proxy used for the SMTP connection, `null` when neither was configured (see below). Absent for Gmail API and Graph submissions |
 | `job` | object | Yes | Queue job information including retry details (see below) |
 
 Fields whose value is not known (`errorCode`, `smtpResponse`, `smtpResponseCode`, `smtpCommand`) are omitted from the JSON.
@@ -67,7 +70,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 | Field | Type | Description |
 |-------|------|-------------|
 | `localAddress` | string | Local IP address used for the SMTP connection |
-| `proxy` | string | Proxy URL used for the connection |
+| `proxy` | string | Proxy URL used for the connection, with any user name and password removed (since v2.82.0; earlier releases sent the URL as configured) |
 | `name` | string | Hostname used in the `EHLO` greeting |
 | `requestedLocalAddress` | string | The `localAddress` requested in the submission, when a different one was used |
 
@@ -78,9 +81,9 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 | `id` | string | Queue job ID. The submit job is created with the queue ID as its job ID, so this is the same value as `queueId` |
 | `attemptsMade` | number | Attempts completed before this one. `0` on the first attempt |
 | `attempts` | number | Maximum number of attempts for this message: the `deliveryAttempts` of the submission, or the `deliveryAttempts` setting, or `10` |
-| `nextAttempt` | string or boolean | ISO 8601 time of the next attempt if this one is retried, or `false` when this was the last attempt |
+| `nextAttempt` | string or boolean | ISO 8601 time of the next attempt if this one is retried, or `false` when no further attempt follows |
 
-`nextAttempt` is computed before the attempt is made, from the attempt count alone. A permanent failure (see [Retry Behavior](#retry-behavior)) ends the job even when `nextAttempt` carries a time; in that case `messageFailed` follows immediately.
+`nextAttempt` is `false` when the attempts are used up and, since v2.88.0, when the failure is permanent (see [Retry Behavior](#retry-behavior)); in both cases `messageFailed` follows. In earlier releases it was computed from the attempt count alone, so a permanent failure could report a retry time that never came. The time itself is computed without the random jitter, so the retry can come up to 20 percent sooner.
 
 ## Example Payload
 
@@ -115,7 +118,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 
 ### Authentication Failure
 
-A `535` reply is permanent, so the message is not retried even though `nextAttempt` carries a time:
+A `535` reply is permanent, so the message is not retried and `nextAttempt` is `false`:
 
 ```json
 {
@@ -140,7 +143,7 @@ A `535` reply is permanent, so the message is not retried even though `nextAttem
       "id": "184a5c29e1aaf988567",
       "attemptsMade": 0,
       "attempts": 10,
-      "nextAttempt": "2025-10-17T09:30:20.123Z"
+      "nextAttempt": false
     }
   }
 }
@@ -245,7 +248,7 @@ When EmailEngine uses a local address and a proxy for the SMTP connection:
 
 ## Error Codes Reference
 
-`errorCode` is the code set by the SMTP client library:
+For an SMTP submission, `errorCode` is the code set by the SMTP client library. For a Gmail API or Graph submission it is whatever code the API client attached to the error, and may be absent:
 
 | Error Code | Description |
 |------------|-------------|
@@ -304,7 +307,11 @@ Whether a failed attempt is retried depends on the error:
 
 - A server reply of `5xx` is permanent, except `503`. The job ends and `messageFailed` follows
 - A server reply of `4xx` (or `503`) is transient and the attempt is retried
+- When every recipient is rejected but some of them only with a `4xx` reply, the attempt is retried, even though the first reply was a `5xx`
 - Without a server reply, `EAUTH`, `ENOAUTH`, `EOAUTH2`, `ETLS`, `EENVELOPE`, `EMESSAGE` and `EPROTOCOL` are permanent; every other error is retried
+- A delivery that runs past `EENGINE_SMTP_SEND_DEADLINE` (8 minutes by default) fails with `ETIMEDOUT` and is not retried (since v2.88.0), because the server may already hold the whole message and a retry could deliver it twice. The message keeps its content, so it can be retried from the outbox. Every other `ETIMEDOUT` is retried
+
+An `ETIMEDOUT` from the send deadline also holds back the account's next messages for a while (`EENGINE_SUBMIT_PENALTY`, 10 minutes by default), so a stalling server does not cost the queue the same wait for every message.
 
 Retries follow an exponential backoff: 5 seconds after the first failure, doubling each time, with a random reduction of up to 20 percent. When the attempts are used up, `messageFailed` is sent. The full schedule, the `deliveryAttempts` setting and what the queue keeps afterwards are described on the [Outbox queue](/docs/sending/outbox-queue#delivery-attempts) page.
 

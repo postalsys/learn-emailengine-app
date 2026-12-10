@@ -107,7 +107,7 @@ The `state` value an account reports: `init`, `unset`, `connecting`, `syncing`, 
 
 ### Authentication Failure Safety Net
 
-The mechanism that stops an account from retrying forever once its credentials have been rejected continuously for longer than `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME` (3 days by default). It sets `imap.disabled`, records the time in the read-only `authFailureDisabledAt` field, closes the connection and sends an `authenticationError` webhook; the account then reports `unset`. Supplying working credentials (re-authorizing an OAuth2 account, or saving new IMAP settings) lifts it, as does the "Resume syncing" button on the account page in the admin interface. Since 2.79.3 it covers OAuth2 accounts as well as password accounts. See [Max IMAP auth failure time](/docs/configuration/environment-variables#max-imap-auth-failure-time).
+The mechanism that stops an account from retrying forever once its credentials have been rejected continuously for longer than `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME` (3 days by default). It sets `imap.disabled`, records the time in the read-only `authFailureDisabledAt` field, closes the connection and sends an `authenticationError` webhook; the account then reports `unset`. Supplying working credentials (re-authorizing an OAuth2 account, or saving new IMAP settings) lifts it, as do the **Resume syncing** button on the account page in the admin interface and `PUT /v1/account/{account}/resume`. Since 2.79.3 it covers OAuth2 accounts as well as password accounts. See [Max IMAP auth failure time](/docs/configuration/environment-variables#max-imap-auth-failure-time).
 
 ### Send-Only Account
 
@@ -139,7 +139,11 @@ A specific type of notification, such as `messageNew`, `messageSent`, `authentic
 
 ### Token (API)
 
-An authentication credential for accessing the EmailEngine API. Created in the web interface under Integrations > Access Tokens.
+An authentication credential for accessing the EmailEngine API. Created in the web interface under **Integrations** > **Access Tokens**, with the CLI, or with `POST /v1/tokens`. See [Access Tokens](/docs/api-reference/access-tokens).
+
+### Token Audit Log
+
+An opt-in record of the requests each access token made, allowed and refused, switched on with the `tokenAuditLog` setting (**Configuration** > **Security**) and read per token on its detail page or with `GET /v1/tokens/{token}/log`. Retention per token is bounded by `tokenLogEntries` and `tokenLogAge`, or the `EENGINE_TOKEN_LOG_ENTRIES` and `EENGINE_TOKEN_LOG_AGE` environment variables. See [Audit Log](/docs/api-reference/access-tokens#audit-log).
 
 ### Token Scope
 
@@ -147,7 +151,7 @@ Permissions assigned to an API token. Valid scopes: `*` (full access), `api` (AP
 
 ### MCP (Model Context Protocol)
 
-An open protocol that AI clients use to discover and call external tools. EmailEngine serves it at `POST /mcp`, exposing a curated tool set over the connected accounts. Off by default; see [MCP for AI Agents](/docs/mcp).
+An open protocol that AI clients use to discover and call external tools. EmailEngine serves it at `POST /mcp`, exposing a curated tool set over the connected accounts (mail, and calendars, contacts and tasks) and over the instance itself. Off by default; see [MCP for AI Agents](/docs/mcp).
 
 ### MCP Tool
 
@@ -155,7 +159,19 @@ One callable operation an MCP client is offered, such as `list_messages` or `sen
 
 ### MCP Access Level
 
-The narrowing chosen when an MCP token is issued, one per section. Instance management (`mcp-manage` scope) offers Observe, Operate and Administer; email access (`mcp` scope) offers Read-only, Mail agent and Full access; either section can be declined. The approved levels are stored as an ordinary token permissions record listing their exact (action, group) pairs. See [MCP access control](/docs/mcp/access-control).
+The narrowing chosen when an MCP token is issued, one per section. Instance management (`mcp-manage` scope) offers Observe, Operate and Administer; email access (`mcp` scope) offers Read-only, Drafts only, Mail agent and Full access; calendars, contacts and tasks (also on the `mcp` scope, since 2.93.0) offers Read-only, Calendar assistant and Full access. Every section can be declined. The approved levels are stored as an ordinary token permissions record listing their exact (action, group) pairs. See [MCP access control](/docs/mcp/access-control).
+
+### Calendars, Contacts and Tasks
+
+The calendars, address books and task lists of an account, which EmailEngine reads and changes through Microsoft Graph, the Google APIs or CalDAV and CardDAV, and syncs to send webhooks such as `calendarEventNew` and `contactUpdated` (since 2.93.0). Only ids and versions are kept in Redis; the content is read from the provider. Switched off for a deployment with `EENGINE_CALENDAR_CONTACTS_ENABLED=false`. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
+### CalDAV / CardDAV
+
+The standard protocols for calendars (CalDAV) and contacts (CardDAV), which EmailEngine uses for the calendars, contacts and tasks of IMAP accounts. The server URLs are discovered from the email domain unless set in the account's `dav` settings.
+
+### Meeting Invitation
+
+An iCalendar `REQUEST` carried by a received message, as a `text/calendar` part or an attached `.ics` file. `GET /v1/account/{account}/message/{message}/invitations` reads it and `POST /v1/account/{account}/message/{message}/rsvp` answers it (since 2.93.0).
 
 ### Service URL
 

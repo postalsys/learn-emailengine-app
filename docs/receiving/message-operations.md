@@ -74,6 +74,8 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
 }
 ```
 
+`path` takes a folder path or a special-use alias such as `\Sent`. The special value `\All` lists the whole account: every Gmail API and Microsoft Graph account supports it, and so do IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.
+
 Messages are returned newest first. Which fields an entry carries, and on which backends, is in the [message object reference](/docs/api-reference/messages-api#fields); `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for Graph accounts.
 
 ### Compact Listing
@@ -111,7 +113,7 @@ The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `fro
 The listing takes `pageSize` (default 20, maximum 1000) and either a `cursor` or a `page` number:
 
 - `cursor` takes the `nextPageCursor` or `prevPageCursor` value from a previous response. It works on every backend and is the form to prefer.
-- `page` is a zero-based page number, kept for callers written before cursors. IMAP accounts honor it, and so do Microsoft Graph accounts; a Gmail API account rejects a `page` above 0 with a 400 (`InvalidInput`). When both are supplied, the cursor wins.
+- `page` is a zero-based page number, kept for callers written before cursors. IMAP accounts honor it, and so do Microsoft Graph accounts; a Gmail API account rejects a `page` above 0 with a 400 (`InvalidInput`). When both are supplied, the cursor wins on IMAP and Graph accounts; a Gmail API account still rejects the `page` value.
 
 ```javascript
 async function listMessages(accountId, folderPath, cursor = null, pageSize = 20) {
@@ -166,7 +168,7 @@ console.log(`Total messages: ${allInbox.length}`);
 
 ### Filter by Flags
 
-The listing endpoint only accepts `path`, `cursor`, `page`, and `pageSize` query parameters - it does not support flag filters. To filter by flags, use the [search API](/docs/api/post-v-1-account-account-search) instead.
+The listing endpoint takes `path`, `cursor`, `page`, `pageSize` and `compact` query parameters and no filters. To filter by flags, use the [search API](/docs/api/post-v-1-account-account-search) instead.
 
 Find unseen messages:
 
@@ -302,7 +304,7 @@ If you intend to render the HTML body in a web page, request it with `webSafeHtm
 }
 ```
 
-The response is the [message object](/docs/api-reference/messages-api#the-message-object). Compared with a listing entry it adds `headers`, `sender`, `bcc` and, for a delivery failure report in the Inbox, `isBounce` with `relatedMessageId`; the field reference says which fields each backend returns.
+The response is the [message object](/docs/api-reference/messages-api#the-message-object). Compared with a listing entry it adds `headers`, `sender`, `bcc`, for a delivery failure report in the Inbox `isBounce` with `relatedMessageId`, and, when the message carries an `OTP-Token` header, `otp` with `code`, `origin` and `authenticated` (since v2.87.0, see [One-Time Passcodes](/docs/api-reference/messages-api#one-time-passcodes)). The field reference says which fields each backend returns.
 
 **JavaScript Example:**
 
@@ -580,7 +582,7 @@ What a delete does, and what the response says, depends on the backend:
 | Backend         | Default                                                                                                   | With `force=true`                                  |
 | --------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | IMAP            | Moves to the `\Trash` folder and returns `deleted: false` with `moved`. A message already in `\Trash` or `\Junk`, or on an account with no Trash folder, is expunged and returns `deleted: true` | Expunges wherever the message is; `deleted: true` |
-| Gmail API       | Adds the `TRASH` label and returns `deleted: true` with `moved.message`                                   | Not supported; the message still goes to Trash    |
+| Gmail API       | Adds the `TRASH` label and returns `deleted: true` with `moved` (`destination` and `message`)             | Not supported; the message still goes to Trash    |
 | Microsoft Graph | Moves to Deleted Items and returns `deleted: true` with `moved`. A message already in Deleted Items is deleted permanently (v2.79.8 and later) | Deletes permanently; `deleted: true`               |
 
 So `deleted: false` is the only reliable signal that a message was moved rather than removed, and it only occurs on IMAP accounts. Check for `moved` when the distinction matters.

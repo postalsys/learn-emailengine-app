@@ -86,7 +86,7 @@ Your authentication server is a single HTTP endpoint that EmailEngine calls with
 ```http
 GET /authenticate?account=user123&proto=imap HTTP/1.1
 Host: auth.example.com
-User-Agent: emailengine-app/2.82.0 (+https://emailengine.app/)
+User-Agent: emailengine-app/2.95.0 (+https://emailengine.app/)
 ```
 
 EmailEngine appends two query parameters to the configured URL, keeping any query string the URL already has:
@@ -438,11 +438,11 @@ curl -X POST https://emailengine.example.com/v1/account \
 
 - `provider` is the OAuth2 application ID in EmailEngine (shown under **Integrations** > **OAuth2 Apps**), not the provider's client ID
 - `oauth2.auth` is required here: `auth.user` names the mailbox and must be the address the server returns as `user`. A Microsoft 365 shared mailbox is still addressed by `auth.delegatedUser`, which takes precedence over the username the server returns
-- With an application that uses the **IMAP and SMTP** base scope, EmailEngine calls the server with `proto=imap` and `proto=smtp`; with a **Gmail API** or **MS Graph API** application, with `proto=api`
+- With an application whose **Connection** is **IMAP and SMTP**, EmailEngine calls the server with `proto=imap` and `proto=smtp`; with a **Gmail API** or **MS Graph API** application, with `proto=api`
 - Do not send `accessToken` or `refreshToken`; the server owns them
 
 :::info[OAuth2 Application Still Required]
-The application is still resolved on every connection, because the provider's host, port and base scope come from it. EmailEngine does not use the application's client ID and secret to refresh tokens for such an account; it fetches the token from your server instead.
+The application is still resolved on every connection, because the provider's host, port and connection type come from it. EmailEngine does not use the application's client ID and secret to refresh tokens for such an account; it fetches the token from your server instead.
 :::
 
 :::note[Version notes]

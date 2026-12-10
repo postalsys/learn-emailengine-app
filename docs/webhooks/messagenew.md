@@ -18,7 +18,7 @@ The `messageNew` event fires when:
 
 The event is triggered after EmailEngine has fetched and parsed the message metadata from the mail server. On IMAP accounts a message that the server does not return on the first fetch is retried three times before a [`messageMissing`](/docs/webhooks/messagemissing) event is sent instead.
 
-Nothing is sent for messages dated before the account's `notifyFrom` (IMAP), for accounts whose `webhookEvents` allowlist does not include `messageNew`, or, with `inboxNewOnly` set, for messages outside the Inbox. [Webhook routes](/docs/webhooks/webhook-routing) apply their own filters instead of the last two.
+Nothing is sent for messages dated before the account's `notifyFrom` (IMAP). The default webhook target also skips the event when the instance-wide `webhookEvents` allowlist does not include `messageNew`, or, with `inboxNewOnly` set, when the message is outside the Inbox. [Webhook routes](/docs/webhooks/webhook-routing) apply their own filters instead of those two.
 
 :::note[The initial sync does not replay the mailbox]
 A newly connected IMAP account only reports messages received after `notifyFrom`, which defaults to the moment the account was registered. The rest of the mailbox is indexed silently, and is reachable through the API without ever producing an event. Set `notifyFrom` to an earlier date, when [registering the account](/docs/api/post-v-1-account) or on a [flush](/docs/accounts/imap-indexers#changing-indexer-for-existing-account), to have older messages reported as well. Gmail API and MS Graph accounts ignore the field and never replay history.
@@ -80,13 +80,13 @@ The unique event identifier is sent as the HTTP header `X-EE-Wh-Event-Id`, not i
 | `isComplaint` | boolean | No | `true` when the message was recognized as an ARF complaint. A [`messageComplaint`](/docs/webhooks/messagecomplaint) event follows this one |
 | `otp` | object | No | One-time passcode from the message's `OTP-Token` header: `code`, `origin` and `authenticated`. Only present when `notifyHeaders` lists `otp-token` or `*`. Experimental, since v2.87.0. See [One-Time Passcodes](/docs/api-reference/messages-api#one-time-passcodes) |
 | `relatedMessageId` | string | No | Message-ID of the original message a bounce or complaint refers to. Set together with `isBounce` or `isComplaint` |
-| `seemsLikeNew` | boolean | Yes | `true` if EmailEngine has not seen this message on the account before, so it is probably new rather than moved or copied. The check is an approximate one, over `emailId` where the server supplies one and the Message-ID otherwise. Always `false` for messages in the Sent folder. Always `true` on Gmail API accounts, where moves are reported as label changes instead |
+| `seemsLikeNew` | boolean | Yes | `true` if EmailEngine has not seen this message on the account before, so it is probably new rather than moved or copied. The check is an approximate one, over `emailId` where the server supplies one and the Message-ID otherwise. Always `false` for a message the account sent itself: one in the Sent folder, or, on Gmail, one carrying the `\Sent` label even next to `\Inbox`. On Gmail API accounts, where a move is a label change and never produces this event, it is `true` for every other message. Before v2.87.1 Gmail API accounts reported `true` for sent messages as well |
 | `category` | string | No | Gmail inbox tab. Gmail API accounts report `primary`, `social`, `promotions`, `updates` or `forums`, derived from the message labels. Gmail over IMAP resolves it with a server-side search when `resolveGmailCategories` is enabled, and can additionally report `reservations` and `purchases` |
 | `messageSpecialUse` | string | No | Special use of the folder the message belongs to, for example `\Inbox`, `\Sent` or `\Junk`. Derived from the folder or, on Gmail, from the labels |
 | `missingRetries` | number | No | IMAP only. How many extra fetch attempts were needed before the server returned the message |
 | `missingDelay` | number | No | IMAP only. Milliseconds spent waiting between those attempts |
 | `calendarEvents` | array | No | Parsed calendar event data. Only when `notifyCalendarEvents` is enabled |
-| `summary` | object | No | What the AI model returned for the message, including its `riskAssessment`. Only when `generateEmailSummary` is enabled |
+| `summary` | object | No | What the AI model returned for the message, including its `riskAssessment`. Only when `generateEmailSummary` is enabled, for Inbox messages the AI pre-processing filter selects |
 
 ### Delivery Report Structure
 
@@ -311,7 +311,7 @@ Several settings shape the `messageNew` payload. All of them are set through the
 |---------|-------------|
 | `notifyText` | Include `text.plain` and `text.html`. Set to `true` at first start, so it is on unless switched off |
 | `notifyTextSize` | Maximum size in bytes of each text value. Set to `2097152` (2 MB) at first start. Longer content is truncated and `text.hasMore` is set |
-| `notifyWebSafeHtml` | Replace `text.html` with a sanitized [web-safe](/docs/receiving/web-safe-html) rendering and set `text.webSafe`. Quoted thread history is folded into a collapsed block, and the plain text body is rendered when the message has no HTML part. `cid:` references to inline images are left as they are in the webhook payload. Requires `notifyText` |
+| `notifyWebSafeHtml` | Replace `text.html` with a sanitized [web-safe](/docs/receiving/web-safe-html) rendering and set `text.webSafe`. Quoted thread history is folded into a collapsed block unless `disableThreadCollapse` is set, and the plain text body is rendered when the message has no HTML part. `cid:` references to inline images are left as they are in the webhook payload. Requires `notifyText` |
 
 ### Header Options
 
@@ -342,7 +342,7 @@ Listing `otp-token` (or `*`) also adds the `otp` field, the parsed one-time pass
 |---------|-------------|
 | `generateEmailSummary` | Add `summary` to Inbox messages |
 
-It needs `openAiAPIKey` to be set as well, and it applies only to messages in the Inbox. See [AI and ChatGPT Integration](/docs/receiving/ai-processing) for what the generated fields contain.
+It needs `openAiAPIKey` to be set as well, and it applies only to messages in the Inbox that have a text or HTML body. Which of those are sent to the AI provider is decided by the code-free `openAiPreProcessingFilter` setting (accounts, folders and conditions on this payload); the `openAiPreProcessingFn` script it replaces is deprecated. See [AI and ChatGPT Integration](/docs/receiving/ai-processing) for what the generated fields contain.
 
 ## Handling the Event
 

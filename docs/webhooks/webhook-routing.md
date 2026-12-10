@@ -341,14 +341,14 @@ To use only account-specific webhooks (no global fallback):
 
 1. Navigate to **Configuration** in the sidebar
 2. Click **Webhooks**
-3. Leave the **Webhook URL** field empty
-4. Keep **Enable Webhooks** checked, since it gates routes as well
-5. Click **Save Changes**
+3. Leave the **Webhook URL** field in the **Default webhook** card empty
+4. Keep **Send webhooks** switched on, since it gates routes as well
+5. Click **Save changes**
 
 ![Webhook Configuration Page](/img/screenshots/webhooks/webhook-config-page.png)
 
 :::warning[Important]
-The **Enable Webhooks** toggle must remain enabled for webhook routing to work. This setting controls the entire webhook system, including custom routes. Only clear the webhook URL field if you want to disable the default destination while keeping routes active.
+The **Send webhooks** switch (`webhooksEnabled`) must stay on for webhook routing to work. This setting controls the entire webhook system, including custom routes. Only clear the webhook URL field if you want to disable the default destination while keeping routes active.
 :::
 
 ### Via API
@@ -526,12 +526,12 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
    - **Target URL**: The webhook endpoint URL that will receive matching events. A route without a target URL sends nothing
    - **Enable this webhook route**: Check to activate the route
 
-4. Under **Which events to send**, choose how the route picks events. Since v2.92.0 the form offers two tabs:
+4. In the **Which events to send** card, choose how the route picks events. Since v2.92.0 the form offers two tabs:
 
    - **Event filter** (the default): the [event filter](#event-filter), described in the steps below
    - **Scripts (deprecated)**: the [filter](#filter-function) and [map](#mapping-function) functions. The tab carries a notice that scripts stop running after July 1, 2027. Scripts run inside EmailEngine with full server privileges, and access tokens other than unrestricted API tokens cannot create or change a route that uses them
 
-5. Pick the events. Tick the event types to send, or **All events**, which also takes event types added in later versions. Optionally list **Accounts** (not shown for a route bound to an account) and **Folders**, one per line. Leave a list empty to not filter on it
+5. Pick the events. Tick the event types to send, or **All events**, which also takes event types added in later versions. Since v2.95.0 the events are grouped by category (Messages, Folders, Sending, Account and connection, Tracking and lists, Exports) and shown by a short name, such as **New email** for `messageNew`; hovering a name shows the event's API name and what it means. The **Webhooks** settings page uses the same picker. Optionally list **Accounts** (not shown for a route bound to an account) and **Folders**, one per line. Leave a list empty to not filter on it
 
 6. Under **Conditions**, click **Add condition** for each test on the payload (since v2.92.0):
 
@@ -542,11 +542,11 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
 
    Every condition has to hold. **Remove condition** deletes a row. See [Conditions](#conditions) for how lists, empty values and headers are compared
 
-7. Under **What to send**, choose the body:
+7. Under **What to send**, pick a tab for the body (tabs since v2.95.0):
 
-   - **The whole event payload**: the default
-   - **Only selected fields**: list the **Payload fields**, one per line, such as `account` or `data.subject`
-   - **A custom JSON body**: write the [JSON template](#json-template) in **JSON body**. The **Slack**, **Discord**, **Microsoft Teams** and **flat JSON** links below the field fill it with a starting point
+   - **Whole event payload**: the default
+   - **Selected fields**: list the **Payload fields**, one per line, such as `account` or `data.subject`
+   - **Custom JSON body**: write the [JSON template](#json-template) in **JSON body**. The **Slack**, **Discord**, **Microsoft Teams** and **flat JSON** links below the field fill it with a starting point
 
 8. Expand **Test the filter with a sample event** to try the filter before saving. Pick an **Example event**, edit its **Event payload** if needed (for example, change the sender or the subject to exercise a condition), and click **Run test**. EmailEngine runs the filter on the server exactly as a delivery would, without sending anything, and answers either `Sent. The receiver gets this body:` followed by the body, or `Not sent:` followed by the reason, such as `condition 1 does not hold: data.subject contains "urgent"`
 
@@ -764,7 +764,7 @@ Send new email notifications to a Slack channel with a formatted message.
 }
 ```
 
-In the admin form: tick **messageNew**, enter `INBOX` and `\Inbox` under **Folders**, choose **A custom JSON body**, click the **Slack** example and adjust it. `{{data.from}}` renders as `Name <address>`, or the address alone when the sender has no name. `{{date}}` is the ISO 8601 time of the event; a template cannot reformat it.
+In the admin form: tick **New email** under **Messages**, enter `INBOX` and `\Inbox` under **Folders**, choose the **Custom JSON body** tab, click the **Slack** example and adjust it. `{{data.from}}` renders as `Name <address>`, or the address alone when the sender has no name. `{{date}}` is the ISO 8601 time of the event; a template cannot reformat it.
 
 ### Example 2: Route by Account for Multi-Tenant
 
@@ -1169,7 +1169,7 @@ Filter and mapping functions, which are [deprecated](#moving-from-scripts-to-the
 | `logger` | Writes to the EmailEngine log. Has `trace`, `debug`, `info`, `warn`, `error`, `fatal` and `silent` |
 | `fetch` | The Fetch API, for calling out to another service |
 | `URL` | URL constructor for URL manipulation |
-| `env` | The JSON object stored in the `scriptEnv` setting, edited as **Global variables** under **Webhook Scripts** on **Configuration > Webhooks** |
+| `env` | The JSON object stored in the `scriptEnv` setting, edited as **Script variables (JSON)** in the **Webhook scripts** card on **Configuration > Webhooks** |
 
 :::info[Keep the functions short]
 Filters and maps run inside the notify worker, which processes one delivery at a time by default, so every millisecond spent here is a millisecond no webhook is being posted. Synchronous execution is cut off at 30 seconds; awaiting is not bounded by that limit, so a `fetch` against an unresponsive service can hold the queue for as long as its own timeout allows.
@@ -1203,26 +1203,28 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 **Confirm webhooks are enabled globally:**
 
 - Go to **Configuration > Webhooks**
-- Ensure **Enable Webhooks** is checked
+- Ensure **Send webhooks** is switched on
 
 ### Webhooks Not Being Delivered
 
 **Check the target URL:**
 
 - Verify the URL is correct and publicly accessible
-- Test the URL with a simple curl request
+- Send a test event with [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test), which reports whether the receiver accepted it
 - Check for HTTPS certificate issues
+- Check that the [egress policy](/docs/webhooks/overview#blocked-destinations-and-redirects) does not block the destination, and that the endpoint does not answer with a redirect
 
 **Review the webhook queue:**
 
 - Go to **System > Queues**
-- Check the **Webhooks Queue** for failed jobs
-- Review error messages for delivery failures
+- Open the webhooks queue and check its **Failed** tab
+- Review error messages for delivery failures. The route page links straight to the route's failed and waiting deliveries
+- Over the API, [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists the failed deliveries with the reason the last attempt failed
 
 **Enable job retention:**
 
 - Go to **Configuration > General**
-- Set **Job History Limit** to 100
+- Set **Completed job history limit** to 100
 - Failed deliveries are kept without this; the setting adds the successful ones
 
 ### The Delivered Body Is Not What You Expected

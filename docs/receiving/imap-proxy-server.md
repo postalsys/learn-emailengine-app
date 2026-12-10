@@ -98,7 +98,7 @@ If you need to proxy such an account, register it again through an OAuth2 app wi
 
 ### Step 1: Enable IMAP Proxy in EmailEngine
 
-Navigate to **Configuration** > **IMAP Proxy** in the EmailEngine dashboard.
+Navigate to **Configuration** > **IMAP proxy** (`/admin/config/imap-proxy`) in the EmailEngine admin UI.
 
 ![IMAP Proxy configuration page](/img/screenshots/imap-proxy-config.png)
 _Enable the proxy and set the listen address, port and TLS options_
@@ -107,23 +107,25 @@ _Enable the proxy and set the listen address, port and TLS options_
 
 | Field | Setting | Purpose |
 |-------|---------|---------|
-| Enable IMAP Proxy | `imapProxyServerEnabled` | Starts the proxy server |
-| Port | `imapProxyServerPort` | The listening port, for example `2993` |
-| Listen Address | `imapProxyServerHost` | `0.0.0.0` or empty to accept external connections, `127.0.0.1` for localhost only |
-| Enable PROXY Protocol | `imapProxyServerProxy` | Expect the HAProxy PROXY protocol header on incoming connections. Needed behind HAProxy with `send-proxy`, so the proxy sees the client's address rather than the load balancer's |
-| Global Password | `imapProxyServerPassword` | An optional shared password accepted for every account instead of an access token |
-| Enable TLS Encryption | `imapProxyServerTLSEnabled` | Serve implicit TLS rather than plaintext |
+| Run the IMAP proxy | `imapProxyServerEnabled` | Starts the proxy server |
+| Port | `imapProxyServerPort` | The listening port. Default `2993` |
+| Listen address | `imapProxyServerHost` | The IP address to bind to. Default `127.0.0.1` (localhost only); `0.0.0.0` accepts connections on all IPv4 interfaces |
+| Enable PROXY protocol | `imapProxyServerProxy` | Expect the HAProxy PROXY protocol header on incoming connections. Needed behind HAProxy with `send-proxy`, so the proxy sees the client's address rather than the load balancer's. The header is trusted from any peer, so enable it only when the port is reachable through the load balancer alone |
+| Global password | `imapProxyServerPassword` | An optional shared password accepted for every account instead of an access token |
+| Accept TLS connections | `imapProxyServerTLSEnabled` | Serve implicit TLS rather than plaintext |
+
+The same settings can be written through the [settings API](/docs/api/post-v-1-settings). On a first start, before any of them has been saved, `EENGINE_IMAP_PROXY_ENABLED`, `EENGINE_IMAP_PROXY_PORT`, `EENGINE_IMAP_PROXY_HOST`, `EENGINE_IMAP_PROXY_PROXY` and `EENGINE_IMAP_PROXY_SECRET` seed them; after that the stored settings win. See [Environment Variables](/docs/configuration/environment-variables).
 
 After saving, EmailEngine starts the proxy on the given host and port. The plaintext listener does not offer STARTTLS; TLS is either on for the whole listener or off.
 
 This page configures the listener your clients connect to. Routing EmailEngine's own outbound connections through a SOCKS or HTTP proxy is a different setting, `proxyUrl`, described under [Proxy Configuration](/docs/accounts/imap-smtp#proxy-configuration).
 
 :::note[Which certificate the proxy serves]
-The checkbox only decides whether the listener speaks TLS. Which certificate it presents is decided on the **TLS Certificates** page (`/admin/config/tls`), which is also where a certificate is uploaded or ordered from Let's Encrypt. The listener always has something to serve - a self-signed certificate if nothing better exists - so enabling TLS never leaves it unable to start.
+The checkbox only decides whether the listener speaks TLS. Which certificate it presents is decided on the **Configuration** > **TLS certificates** page (`/admin/config/tls`), which is also where a certificate is uploaded or ordered from Let's Encrypt, and where the **Listeners** card picks the default certificate of the IMAP proxy. The listener always has something to serve - a self-signed certificate if nothing better exists - so enabling TLS never leaves it unable to start.
 
-Add the name your mail clients connect to under **Additional hostnames** there if it differs from the Service URL hostname. Each name gets its own certificate, selected by SNI.
+Add the name your mail clients connect to in the **Hostnames** card there if it differs from the Service URL hostname. Each name gets its own certificate, selected by SNI.
 
-`EENGINE_IMAPPROXY_TLS_KEY` and `EENGINE_IMAPPROXY_TLS_CERT` supply a certificate of your own, and since v2.80.0 they take precedence over anything EmailEngine manages. See [TLS Certificates](/docs/deployment/tls-certificates).
+`EENGINE_IMAPPROXY_TLS_KEY` and `EENGINE_IMAPPROXY_TLS_CERT` (plus `_CA`, `_PASSPHRASE`, `_CIPHERS`, `_MIN_VERSION`, `_MAX_VERSION` and the other `EENGINE_IMAPPROXY_TLS_*` names) supply a certificate of your own, either as PEM in the variable or from a file with the `_FILE` suffix, for example `EENGINE_IMAPPROXY_TLS_CERT_FILE=/etc/emailengine/imap.pem`. Since v2.80.0 this material takes precedence over anything EmailEngine manages. See [TLS Certificates](/docs/deployment/tls-certificates).
 :::
 
 ### Step 2: Verify Proxy is Running
@@ -421,9 +423,9 @@ curl -X DELETE https://emailengine.example.com/v1/tokens/1bc12baf7f0d5e51fe0a4e0
 
 After revocation:
 
-- Token can no longer authenticate
-- Active connections using that token remain open until they disconnect
-- Client will be unable to reconnect with that token
+- The token can no longer authenticate
+- Since v2.88.0, open proxy sessions that logged in with the token are closed at once with `* BYE Credentials are no longer valid`. Deleting or disabling the account, or changing the global password, ends the sessions it admitted the same way. Every open session is also re-checked once a minute, which catches what is not announced, such as an expired token. Before v2.88.0 a session stayed open until the client disconnected
+- The client is unable to reconnect with that token
 
 ### Token Rotation
 
@@ -511,7 +513,11 @@ Every refusal is a tagged `NO` with a response code and one of these texts:
 | `NO [AUTHENTICATIONFAILED] Access denied, this token can only send replies through the API` | The token is [reply-only](/docs/api-reference/access-tokens#reply-only). Since v2.92.0, because an `APPEND` could store a message whose `From` and `Cc` a reply-all would then answer. Minting a reply-only token with the `imap-proxy` scope is refused as well |
 | `NO [AUTHENTICATIONFAILED] Too many failed authentication attempts, try again later` | The [login budget](#connection-and-login-limits) for this client address is spent |
 | `NO [ACCOUNTDISABLED] IMAP is not supported for API-based accounts` | The account syncs through the Gmail API or Microsoft Graph, so there is no IMAP session to relay |
+| `NO [ACCOUNTDISABLED] IMAP is disabled for this account` | IMAP is switched off for the account (a send-only account) |
+| `NO [ACCOUNTDISABLED] Account is disabled after repeated authentication failures` | EmailEngine stopped connecting the account after its upstream credentials kept failing. Fix the credentials to bring it back |
+| `NO [UNAVAILABLE] This account is not connected: the license allows ...` | Since v2.94.0. The instance runs a license with an account cap, and this account is above it. Accounts above the cap are not connected through the proxy either |
 | `NO [UNAVAILABLE] Invalid response: 503 Service Unavailable` | The text names the failure. The account's credentials come from an [authentication server](/docs/accounts/authentication-server) that is unreachable or answering `408`, `429` or `5xx`. Since v2.80.0 this is answered as a temporary failure rather than as a wrong password, so a mail client retries instead of asking the user to retype the token |
+| `NO [UNAVAILABLE] Temporary failure, try again later` | An internal fault, such as an upstream connection that failed to open. The details are in the EmailEngine log, not in the response |
 
 ## Use Cases
 
@@ -615,13 +621,13 @@ EmailEngine also provides an SMTP proxy. With both enabled, email clients get fu
 
 ### Enable SMTP Proxy
 
-In EmailEngine: **Configuration** > **SMTP Server**
+In EmailEngine: **Configuration** > **SMTP server** (`/admin/config/smtp`)
 
 **Settings:**
 
 - **Listen Address**: `0.0.0.0`
 - **Port**: `2587` (or your choice)
-- **Enable TLS Encryption**: checked (recommended). Like the IMAP proxy, this is implicit TLS on the whole listener; the plaintext listener has STARTTLS disabled
+- **Accept TLS connections**: checked (recommended). Like the IMAP proxy, this is implicit TLS on the whole listener; the plaintext listener has STARTTLS disabled
 
 ### Generate Token with Both Scopes
 
@@ -673,7 +679,7 @@ The arithmetic follows from that:
 | Limit | Value | Past the limit |
 |-------|-------|----------------|
 | Concurrent client connections | 1000 per instance, set with `EENGINE_IMAPPROXY_MAX_CLIENTS` or `[imap] maxClients` | A new connection is answered `* BYE Too many connections, try again later` and closed |
-| Failed logins | 20 per client address and username within 5 minutes, plus 100 per client address for passwords that are not 64-character hex tokens | The login is answered `NO [AUTHENTICATIONFAILED] Too many failed authentication attempts, try again later` for the rest of the window |
+| Failed logins | 20 per client address and username within 5 minutes (the window is set with `EENGINE_PROXY_AUTH_FAILURE_WINDOW`), plus 100 per client address for passwords that are not 64-character hex tokens | The login is answered `NO [AUTHENTICATIONFAILED] Too many failed authentication attempts, try again later` for the rest of the window |
 | Literals per command | 32 | The command is refused. A command the connection's state does not allow is refused before any literal it announces is accepted, so an unauthenticated client cannot make the proxy buffer APPEND data |
 | PROXY protocol header | 10 seconds | With **Enable PROXY Protocol** on, a connection that has not sent the header by then is closed |
 

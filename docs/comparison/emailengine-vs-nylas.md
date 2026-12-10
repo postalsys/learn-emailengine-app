@@ -20,7 +20,7 @@ This comparison covers features, pricing models, and deployment options for two 
 A shorter, decision-focused version, covering architecture, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Nylas](https://emailengine.app/nylas-alternative).
 
 :::info[About the Nylas figures on this page]
-Statements about Nylas describe its public [product page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 26 August 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.82.0.
+Statements about Nylas describe its public [product page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 26 August 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.95.0.
 :::
 
 :::info[Summary]
@@ -42,7 +42,7 @@ Choose based on your priorities: operational overhead vs control and cost.
 | **Data Residency**       | Your infrastructure         | Nylas cloud                        |
 | **Read Performance**     | On demand from the mail server | Served from the synced copy     |
 | **Parallelism**          | One IMAP connection per mailbox, requests queued | Parallel at the API layer |
-| **AI features**          | MCP endpoint for AI agents; summary and sentiment of incoming messages through your own OpenAI API key | AI message cleaning, threading, bounce detection |
+| **AI features**          | MCP endpoint for AI agents; summary and sentiment of incoming messages through your own OpenAI API key, or a compatible endpoint you configure | AI message cleaning, threading, bounce detection |
 | **Compliance**           | Your controls, your audits  | SOC 2 Type II, ISO 27001, HIPAA, GDPR and CCPA listed |
 | **Support**              | Direct from the developers  | Tiered, enterprise plans with SLAs |
 
@@ -113,7 +113,7 @@ graph LR
     style API fill:#e8f5e9
 ```
 
-- **Stores:** Message UIDs, flags, folder structure only
+- **Stores:** Message UIDs, flags, folder structure only; for calendars, contacts and tasks, their IDs and versions
 - **Advantages:** Minimal data exposure, no third-party storage
 - **Disadvantages:** Every read goes to the mail server, so it is bounded by the server's speed and limits
 
@@ -152,6 +152,8 @@ graph LR
 | Labels/Tags      | Yes                            | Yes             |
 | Bounce detection | Yes                            | Yes             |
 | Threading        | Partial (Gmail, Microsoft Graph, Yahoo) | Yes    |
+| Calendars        | Yes, since v2.93.0 (Microsoft Graph, Google, CalDAV), read live from the provider | Yes |
+| Contacts and tasks | Yes, since v2.93.0 (Microsoft Graph, Google, CardDAV/CalDAV) | Not compared here |
 
 :::info[EmailEngine Threading Support]
 EmailEngine provides native threading only where the provider does:
@@ -165,6 +167,8 @@ Nylas advertises threading across providers, managed on its side.
 
 See [Provider-Specific Threading Support](/docs/sending/threading/provider-support) for details.
 :::
+
+EmailEngine serves calendars (events, free/busy, RSVP), contacts and tasks through the same accounts and access tokens as mail, with webhooks for changes. Microsoft 365 contact lists are not covered, because Graph has no API for them. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
 ### Integration Features
 
@@ -317,7 +321,7 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 
 - AI message cleaning
 - Threading across every provider
-- Scheduler and calendar products
+- The Scheduler product
 
 **- You need parallel performance**
 
@@ -332,11 +336,12 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 - Professional services
 - Compliance documentation
 
-**- You're building a calendar app**
+**- You're building a scheduling product**
 
-- Calendar API needed
 - Scheduler integration
 - Complex meeting workflows
+
+EmailEngine reads and writes calendar events and answers free/busy queries, but has no scheduling product of its own.
 
 ## Bottom Line
 
@@ -351,7 +356,7 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 
 - Zero-ops preference
 - Vendor-side AI processing and threading
-- Calendar-heavy applications
+- Scheduling products built on its Scheduler
 - Enterprise compliance needs
 
 Choose based on your specific constraints and priorities, not on generic "best" claims.

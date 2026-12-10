@@ -19,6 +19,8 @@ UIDVALIDITY is the IMAP mechanism that tells a client whether previously assigne
 
 :::note[No message events are replayed]
 Rebuilding the baseline deliberately does not emit `messageNew` for the messages it re-indexes. Without that suppression, a reset on a large folder would replay the entire mailbox to your webhook endpoint. Treat `mailboxReset` itself as the signal to reconcile, and fetch the folder's messages through the API if you need them.
+
+This behavior was introduced in v2.69.0, together with the `syncStateLost` case and the `reason` field. Earlier releases sent `mailboxReset` only for a UIDVALIDITY change, without `reason`, and then sent `messageNew` for every message in the folder; a lost index replayed the folder as `messageNew` events with no `mailboxReset` at all.
 :::
 
 :::note[IMAP accounts only]
@@ -166,7 +168,7 @@ UIDVALIDITY is an IMAP concept that guarantees message UID uniqueness within a m
 When EmailEngine detects a UIDVALIDITY change, or finds its index for the folder missing, it:
 
 1. Discards the stored message index for the folder
-2. Records every message currently on the server as already seen, without sending `messageNew` for any of them
+2. Under the full [indexer](/docs/accounts/imap-indexers), records every message currently on the server as already seen, without sending `messageNew` for any of them. The fast indexer keeps no per-message index, so it only records the folder's current UIDNEXT
 3. Stores the server's current state as the new baseline
 4. Sends this webhook
 

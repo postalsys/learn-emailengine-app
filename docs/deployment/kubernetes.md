@@ -85,13 +85,13 @@ spec:
             cpu: "2"
         livenessProbe:
           httpGet:
-            path: /health
+            path: /health/live
             port: 3000
           initialDelaySeconds: 30
           periodSeconds: 10
         readinessProbe:
           httpGet:
-            path: /health
+            path: /health/ready
             port: 3000
           initialDelaySeconds: 10
           periodSeconds: 5
@@ -294,7 +294,7 @@ spec:
 
 Do not use `RollingUpdate` with `maxSurge` - that briefly runs two EmailEngine instances against the same Redis database, which EmailEngine does not support. The `Recreate` strategy means a short downtime during each deployment, but this is the safe trade-off for a single-instance application.
 
-Roll out a new release by changing the image tag, for example `kubectl set image deployment/emailengine emailengine=postalsys/emailengine:v2.82.0`. A floating tag such as `v2` does not change the pod template, so nothing is rolled out.
+Roll out a new release by changing the image tag, for example `kubectl set image deployment/emailengine emailengine=postalsys/emailengine:v2.95.0`. A floating tag such as `v2` does not change the pod template, so nothing is rolled out.
 
 ## Monitoring
 
@@ -324,10 +324,15 @@ spec:
 
 ### Health Check Endpoints
 
-`/health` needs no authentication. It returns `{"success": true}` once the API worker is serving, every configured IMAP worker thread is running, and a Redis write-read-delete round trip succeeds; otherwise it returns a 500 whose message is `Not all IMAP workers available` or `Database check failed`. Nothing answers on the port until the API worker is up, which is what makes it usable for both probes:
+Three endpoints answer without authentication. Nothing answers on the port until the API worker is up.
 
-- **Liveness:** `/health` - a pod that keeps failing after `initialDelaySeconds` is restarted
-- **Readiness:** `/health` - the Service does not route to the pod until the API answers
+| Endpoint | Checks | Use as |
+|----------|--------|--------|
+| `/health/live` | Only that the process runs. Returns `{"success": true}`, with `"draining": true` added while it shuts down. It does not touch Redis, so a Redis outage does not get the pod restarted | Liveness probe |
+| `/health/ready` | Every IMAP worker thread is running, an enabled SMTP server or IMAP proxy has bound its port, and a Redis write-read-delete round trip succeeds. A failure answers `503` with a `code`: `WorkersUnavailable`, `ListenersStarting`, `DatabaseCheckFailed`, `WorkerCheckFailed`, or `ShuttingDown` while the pod drains | Readiness probe |
+| `/health` | The same as `/health/ready`, kept for probes already pointed at it | Either, on releases before v2.92.0 |
+
+`/health/live` and `/health/ready` exist since v2.92.0. On earlier releases point both probes at `/health`; a liveness probe on `/health` restarts the pod whenever Redis is unreachable.
 
 The check says nothing about individual accounts: an instance whose accounts are all in `authenticationError` is still healthy. Watch the `imap_connections` metric or the account list for that.
 

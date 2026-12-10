@@ -46,7 +46,7 @@ EmailEngine supports multiple ways to connect to email accounts, each with diffe
 - Required for Outlook/Microsoft 365 IMAP access
 
 **Cons:**
-- Requires OAuth app registration (Google Cloud Console or Azure AD)
+- Requires OAuth app registration (Google Cloud console or Microsoft Entra ID)
 - OAuth app verification needed for production
 
 **Use Cases:**
@@ -74,7 +74,7 @@ EmailEngine supports multiple ways to connect to email accounts, each with diffe
 
 **Cons:**
 - Message listing slower than IMAP (due to data enrichment)
-- Requires Cloud Pub/Sub setup
+- Real-time change notifications need a Cloud Pub/Sub app in the same Google Cloud project; without one, changes are checked about every 10 minutes
 - Only works with Gmail
 - More complex configuration
 
@@ -103,7 +103,7 @@ IMAP/SMTP requires the full `https://mail.google.com/` scope. Gmail API can use 
 
 **Cons:**
 - Very limited search capabilities compared to IMAP
-- Requires Microsoft Graph subscription setup
+- Change notifications need two endpoints of the EmailEngine instance reachable over public HTTPS (EmailEngine creates the Graph subscriptions itself)
 - Only works with Microsoft accounts
 - More complex configuration
 
@@ -127,7 +127,7 @@ IMAP/SMTP requires the full `https://mail.google.com/` scope. Gmail API can use 
 
 **Cons:**
 - Microsoft 365 only (no personal accounts)
-- Requires Azure AD admin privileges and admin consent
+- Requires Microsoft Entra admin privileges and admin consent
 - MS Graph API only (no IMAP/SMTP)
 - Client secret has maximum 2-year lifetime
 
@@ -218,6 +218,10 @@ The lifecycle of a registered account, from registration to deletion, is on [Man
 ## OAuth2 Token Management
 
 EmailEngine refreshes the access token of an OAuth2 account itself, before a connection or API request that needs it. The current token can be read through [`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken) for use with other Google or Microsoft APIs; the endpoint is off by default and is switched on under **Configuration** > **Security**. See [OAuth2 Token Management](/docs/accounts/oauth2-token-management) for the refresh rules, the token lifetimes per provider and the endpoint.
+
+## Calendars, Contacts and Tasks
+
+Google, Microsoft and CalDAV/CardDAV accounts can also expose their calendars, contacts and tasks. For OAuth2 accounts the access is chosen per OAuth2 application, on the **Calendars**, **Contacts** and **Tasks** rows of the app form's **Access** card. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
 ## Service Accounts (Google Workspace)
 

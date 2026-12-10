@@ -29,15 +29,23 @@ Quick lookup tables for common EmailEngine configuration and API usage.
 | `connectError` | Connection error | Network or protocol error |
 | `mailboxNew` | Mailbox created | New folder detected |
 | `mailboxDeleted` | Mailbox removed | Folder deleted |
-| `mailboxReset` | Mailbox reset | Folder contents changed significantly |
+| `mailboxReset` | Mailbox reset | Stored message IDs for a folder are no longer valid (UIDVALIDITY changed or the index was rebuilt) |
 | `trackOpen` | Email opened | Tracking pixel loaded |
 | `trackClick` | Link clicked | Tracked link accessed |
 | `listUnsubscribe` | Unsubscribe request | User unsubscribed via List-Unsubscribe |
 | `listSubscribe` | Subscribe request | User re-subscribed to a list |
 | `exportCompleted` | Export finished | A mailbox export job completed successfully |
 | `exportFailed` | Export failed | A mailbox export job stopped with an error |
+| `calendarEventNew`, `calendarEventUpdated`, `calendarEventDeleted` | Calendar event changed | An event was created, changed or deleted at the provider |
+| `calendarNew`, `calendarDeleted`, `calendarReset` | Calendar changed | A calendar was added, removed, or synced again from the start |
+| `contactNew`, `contactUpdated`, `contactDeleted` | Contact changed | A contact was created, changed or deleted |
+| `addressBookNew`, `addressBookDeleted`, `addressBookReset` | Address book changed | An address book was added, removed, or synced again from the start |
+| `taskNew`, `taskUpdated`, `taskDeleted` | Task changed | A task was created, changed or deleted |
+| `taskListNew`, `taskListDeleted`, `taskListReset` | Task list changed | A task list was added, removed, or synced again from the start |
+| `accountScopesMissing` | Calendar access missing | Sync is on, but the account's authorization lacks the access it needs |
+| `pimSyncError` | Calendar sync stopped | Calendar, contacts or tasks sync stopped for the account |
 
-See [Webhook Events Reference](/docs/reference/webhook-events) for complete payload documentation.
+The calendar, contacts and tasks events exist since v2.93.0, while that feature is on. See [Webhook Events Reference](/docs/reference/webhook-events) for complete payload documentation.
 
 ## API Endpoints Summary
 
@@ -51,8 +59,10 @@ See [Webhook Events Reference](/docs/reference/webhook-events) for complete payl
 | `DELETE` | `/v1/account/{account}` | Delete account |
 | `GET` | `/v1/accounts` | List all accounts |
 | `PUT` | `/v1/account/{account}/reconnect` | Force reconnect |
+| `PUT` | `/v1/account/{account}/sync` | Sync now |
+| `PUT` | `/v1/account/{account}/resume` | Resume an account switched off after authentication failures |
 
-`PUT /v1/account/{account}/reconnect` answers `{"reconnect": false}` for an account whose syncing was switched off after repeated authentication failures (`authFailureDisabledAt` is set). Supplying working credentials lifts that; a reconnect request does not.
+`PUT /v1/account/{account}/reconnect` answers `{"reconnect": false}` for an account whose syncing was switched off after repeated authentication failures (`authFailureDisabledAt` is set). Supplying working credentials, or `PUT /v1/account/{account}/resume`, lifts that; a reconnect request does not.
 
 ### Message Operations
 
@@ -62,17 +72,24 @@ See [Webhook Events Reference](/docs/reference/webhook-events) for complete payl
 | `GET` | `/v1/account/{account}/message/{message}` | Get message details |
 | `GET` | `/v1/account/{account}/message/{message}/source` | Get raw email |
 | `DELETE` | `/v1/account/{account}/message/{message}` | Delete message |
-| `PUT` | `/v1/account/{account}/message/{message}` | Update flags/move |
+| `PUT` | `/v1/account/{account}/message/{message}` | Update flags and labels |
+| `PUT` | `/v1/account/{account}/message/{message}/move` | Move message |
 | `POST` | `/v1/account/{account}/search` | Search messages |
+| `GET` | `/v1/account/{account}/thread/{thread}` | Get a whole conversation |
+| `GET` | `/v1/account/{account}/message/{message}/invitations` | Read the meeting invitations a message carries |
 
 ### Sending Emails
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/v1/account/{account}/submit` | Send email |
+| `POST` | `/v1/account/{account}/message/{message}/submit` | Send a stored draft |
+| `POST` | `/v1/account/{account}/message/{message}/rsvp` | Answer a meeting invitation received by email |
 | `GET` | `/v1/outbox` | List queued emails |
 | `GET` | `/v1/outbox/{queueId}` | Get queued email |
 | `DELETE` | `/v1/outbox/{queueId}` | Cancel queued email |
+| `POST` | `/v1/outbox/{queueId}/retry` | Retry a failed email |
+| `POST` | `/v1/outbox/{queueId}/promote` | Send a delayed email now |
 
 ### Mailbox Operations
 
@@ -88,6 +105,40 @@ See [Webhook Events Reference](/docs/reference/webhook-events) for complete payl
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/v1/account/{account}/attachment/{attachment}` | Download attachment |
+
+### Calendars, Contacts and Tasks
+
+Since v2.93.0, for accounts that have them (Microsoft 365, Google, and IMAP accounts with CalDAV and CardDAV). `primary` names the default calendar, address book or task list. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/account/{account}/calendar-contacts` | Which backend serves the account, its calendar, contacts and tasks access, and the sync status |
+| `GET`, `POST` | `/v1/account/{account}/calendars` | List calendars, create a calendar |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}` | Get, update or delete a calendar |
+| `GET` | `/v1/account/{account}/events` | List events of every calendar in a time window |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/events` | List events of one calendar |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event` | Create an event |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event/import` | Import an event from iCalendar |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Get, update or delete an event |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` | Answer an event invitation |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/ics` | Download an event as iCalendar |
+| `GET`, `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | List or add event attachments |
+| `GET`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Download or delete an event attachment |
+| `POST` | `/v1/account/{account}/freebusy` | Check free/busy |
+| `GET`, `POST` | `/v1/account/{account}/addressbooks` | List address books, create one |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}` | Get, rename or delete an address book |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contacts` | List contacts |
+| `GET` | `/v1/account/{account}/contacts/search` | Search contacts in every address book |
+| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contact` | Create a contact |
+| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contacts/import` | Import contacts from vCard |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Get, update or delete a contact |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/vcf` | Download a contact as vCard |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Download, set or remove a contact photo |
+| `GET`, `POST` | `/v1/account/{account}/tasklists` | List task lists, create one |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}` | Get, rename or delete a task list |
+| `GET` | `/v1/account/{account}/tasklist/{taskList}/tasks` | List tasks |
+| `POST` | `/v1/account/{account}/tasklist/{taskList}/task` | Create a task |
+| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get, change or delete a task |
 
 ### MCP (AI Agents)
 
@@ -125,6 +176,7 @@ See [Webhook Events Reference](/docs/reference/webhook-events) for complete payl
 | `EENGINE_REQUIRE_API_AUTH` | `true` | Require API authentication |
 | `EENGINE_LOG_RAW` | `false` | Log the IMAP conversation byte for byte, message content included, and unmask the OAuth2 token exchange. IMAP login frames stay hidden. Debug only |
 | `EENGINE_MCP_ENABLED` | `true` | Register the [MCP endpoint](/docs/mcp) routes (the `mcpEnabled` setting is the on switch) |
+| `EENGINE_CALENDAR_CONTACTS_ENABLED` | `true` | Register the calendar, contacts and tasks routes, fields, webhook events and MCP tools. `false` leaves the feature out |
 
 ### Pre-configured Settings
 
@@ -150,8 +202,9 @@ See [Environment Variables](/docs/configuration/environment-variables) for compl
 | `200` | Success | Request completed |
 | `400` | Bad Request | Invalid parameters (`fields` names them), or an OAuth2 user already bound to another account (`AccountAlreadyExists`) |
 | `401` | Unauthorized | Missing/invalid token |
-| `403` | Forbidden | The token's scope, account binding, `permissions` record, address allowlist or referrer allowlist refused the request |
-| `404` | Not Found | Account, message or folder does not exist, or the account has no SMTP configuration (`SMTPUnavailable`) |
+| `403` | Forbidden | The token's scope, account binding, `permissions` record, address allowlist or referrer allowlist refused the request, or the instance has no valid license (`LicenseRequired`) |
+| `404` | Not Found | Account, message, folder, calendar, event, contact or task does not exist, or the account has no SMTP configuration (`SMTPUnavailable`) |
+| `409` | Conflict | The entity is not in a state that allows the action, for example retrying a queued message that has not failed (`NotFailed`) |
 | `422` | Unprocessable Entity | The request is valid but the account cannot satisfy it, such as a label search on a non-Gmail mailbox |
 | `429` | Too Many Requests | Rate limited. The body carries `ttl` seconds |
 | `500` | Server Error | Internal error |
@@ -285,6 +338,7 @@ curl -X POST https://emailengine.example.com/v1/account \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
+    "name": "Example User",
     "email": "user@gmail.com",
     "oauth2": {
       "provider": "OAUTH_APP_ID",

@@ -105,6 +105,9 @@ When an IMAP server answers `NO` to a mailbox operation (creating, renaming or d
 | `InvalidInput`                            | Gmail API accounts: a `page` number instead of a cursor                                                                                                                               |
 | `ForceRequired`                           | `DELETE /v1/templates/account/{account}` without `force=true`                                                                                                                         |
 | `EOTP`                                    | `POST /v1/account/{account}/submit`: an `otp` value the `OTP-Token` header cannot carry (since v2.87.0). An `otp` combined with `useStructuredFormat` is also a `400`, without a code |
+| `DraftHasNoRecipients`                    | `POST /v1/account/{account}/message/{message}/submit` on a draft that names no recipients                                                                                              |
+| Calendar, contacts and tasks codes        | Input the provider or EmailEngine cannot store, such as `InvalidWindow`, `InvalidEventTimes` or `InvalidVCard`. See [Calendars, contacts and tasks codes](#calendars-contacts-and-tasks-codes) (since v2.93.0)                         |
+| Meeting invitation codes                  | `POST /v1/account/{account}/message/{message}/rsvp` on a calendar part it cannot answer: `NotAnInvitation`, `NoOrganizer`, `NoAttendee`, `InvalidStatus` (since v2.93.0)                                                            |
 
 **OAuth2 user already bound:**
 
@@ -171,10 +174,14 @@ The token is valid but is not allowed to do this. A 403 carries a descriptive `m
 | `Unauthorized referrer`                                                                  | The `Referer` header is not in the token's referrer restrictions                                                                                                                                                                                                                                   |
 | `A token with restricted permissions can not change ...` (or `read ...`)                 | `GET` or `POST /v1/settings` named a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch) with a token that has a `permissions` record. The message lists the keys. Since v2.80.1                                                                             |
 | `The new token would be less restricted than the token creating it: ...`                 | `POST /v1/tokens` asked for an address or referrer allowlist, a rate limit or an expiry wider than the calling token's own. Carries the code `MintWidensRestrictions`. Since v2.82.0                                                                                                               |
+| `EmailEngine needs a valid license key to serve the API. ...`                           | Any API route other than the license endpoints, while the instance has no valid license key. Carries the code `LicenseRequired`. Since v2.92.0; before that the refusal was a `500`                                                       |
+| `This license allows N accounts. ...` or `This account is not connected: the license ...` | A [limited license](/docs/licensing) caps the number of accounts: `POST /v1/account` past the cap, or an operation on an account held above it. Carries the code `EAccountLimit`; the refusal of a new account also carries `upgradeUrl`. Since v2.94.0 |
+| `Disabled API endpoint`                                                                  | `GET /v1/account/{account}/oauth-token` while the endpoint is not enabled. Carries the code `ApiEndpointDisabled`                                                                                                                         |
+| `The account's authorization does not include ... access` / `The account has read-only ... access` | Calendar, contacts and tasks routes on an account whose OAuth2 grant lacks that access, or allows reading only. Carries `CalendarAccessMissing`, `ContactsAccessMissing`, `TasksAccessMissing` or `ReadOnlyAccess`. Since v2.93.0 |
 | `This token can only send replies to stored messages: ...` | A [reply-only](/docs/api-reference/access-tokens#reply-only) token sent something other than a plain reply. Carries the code `ReplyOnly` and a `field` naming what to drop. Since v2.92.0 |
 | Webhook route write refusals | `POST`, `PUT` and `DELETE` on `/v1/webhookRoutes` with a restricted token. Carries the code `ScriptsNotAllowed`, `ScriptedRouteLocked`, `TargetHostNotAllowed`, `SelfTarget`, `RouteLimitReached` or `AccountMismatch`; see [Custom webhook routes](/docs/webhooks/webhook-routing#restricted-credentials). Since v2.92.0 |
 | `OAuth2 request failed`                                                                  | Gmail API and MS Graph accounts: the provider answered `401` to a request made with a freshly renewed access token. Carries the code `OAuthTokenRejected`                                                                                                                                          |
-| `EmailEngine is paused: the subscription behind its license key is not in good standing` | Any API route other than the license endpoints, while the instance is paused after the [payment window](/docs/licensing#payment-window) of its subscription license passed. Carries the code `ESubscriptionSuspended`. Pay the open invoice; the instance resumes at its next check. Since v2.88.0 |
+| `EmailEngine is paused: the subscription behind its license key is not in good standing` | Any API route other than the license endpoints, while the license is suspended: the [payment window](/docs/licensing#payment-window) of its subscription passed, or the license server refused the key. Carries the code `ESubscriptionSuspended`. Resolve the cause shown on the License page; the instance resumes at its next successful check. Since v2.88.0 |
 
 ```json
 {
@@ -201,7 +208,7 @@ The addressed entity does not exist. A missing account is a plain 404 with no `c
 }
 ```
 
-So is a missing SMTP gateway (`Gateway "x" was not found`). A missing message, folder, template, webhook route or OAuth2 application carries a `code`:
+So is a missing SMTP gateway (`Gateway "x" was not found`). A path under `/v1` that matches no route answers a JSON 404 with the message `Requested API endpoint not found` and no `code` (since v2.92.0; earlier releases answered with an HTML error page). A missing message, folder, template, webhook route or OAuth2 application carries a `code`:
 
 ```json
 {
@@ -212,7 +219,7 @@ So is a missing SMTP gateway (`Gateway "x" was not found`). A missing message, f
 }
 ```
 
-Two more 404 codes come from a submission rather than from the path: `ReferenceNotFound` when the message a reply or forward refers to no longer exists, and `TemplateNotFound` when `template` names a template that does not exist or belongs to another account. `SMTPUnavailable` is also a 404: the account has no SMTP or OAuth2 configuration to send with. On MS Graph accounts, a delete that cannot find the Deleted Items folder answers `TrashNotFound`. Listing or searching the `\All` path on an IMAP account whose server has no All Mail folder answers `AllMailNotAvailable` (since v2.92.0; earlier releases answered `FolderNotFound`): the account has no whole-account view, and has to be read one folder at a time.
+Two more 404 codes come from a submission rather than from the path: `ReferenceNotFound` when the message a reply or forward refers to no longer exists, and `TemplateNotFound` when `template` names a template that does not exist or belongs to another account. `SMTPUnavailable` is also a 404: the account has no SMTP or OAuth2 configuration to send with. On MS Graph accounts, a delete that cannot find the Deleted Items folder answers `TrashNotFound`. Listing or searching the `\All` path on an IMAP account whose server has no All Mail folder answers `AllMailNotAvailable` (since v2.92.0; earlier releases answered `FolderNotFound`): the account has no whole-account view, and has to be read one folder at a time. A meeting invitation that the message does not carry answers `InvitationNotFound`, and the calendar, contacts and tasks routes have not-found codes of their own, listed [below](#calendars-contacts-and-tasks-codes).
 
 ---
 
@@ -226,12 +233,16 @@ The request is valid but the entity is not in a state that allows it. The `code`
 | `NotDelayed`             | Sending a queued message now that is not delayed                                                                                                                                                                                      |
 | `ContentGone`            | Retrying a failed queued message whose content is no longer kept. Submit the message again                                                                                                                                            |
 | `RevocationNotConfirmed` | `DELETE /v1/account/{account}?revoke=required` when nothing could be asked to revoke the grant, such as a Microsoft account or one without a stored token. The account is kept; `info.revocation` carries the outcome (since v2.87.0) |
+| `NotSwitchedOff`         | `PUT /v1/account/{account}/resume` on an account EmailEngine did not switch off after authentication failures, including one an operator set to send-only                                                                              |
+| `Locked`                 | `DELETE /v1/webhooks/failed/{delivery}` while that delivery is being processed                                                                                                                                                         |
+| `MissingServiceURLSetup` | `POST /v1/authentication/form` while `serviceUrl` is unset. Set the Service URL under **Configuration** > **General** or with `POST /v1/settings`. Since v2.92.0; earlier releases answered `500`                                       |
+| `EventExists`            | Importing a CalDAV event whose UID the calendar already holds (since v2.93.0)                                                                                                                                                          |
 
 ---
 
 #### 413 Payload Too Large
 
-Two sources. A request body over the route's limit is refused by the HTTP server before the handler runs; message upload routes accept up to `EENGINE_MAX_BODY_SIZE` (50 MB by default), other routes 1 MB. A Microsoft Graph account whose provider rejects an outgoing message for size answers with the mapped code `MessageTooLarge`.
+Three sources. A request body over the route's limit is refused by the HTTP server before the handler runs; message upload routes accept up to `EENGINE_MAX_BODY_SIZE` (50 MB by default), other routes 1 MB. A Microsoft Graph account whose provider rejects an outgoing message for size answers with the mapped code `MessageTooLarge`. Adding an event attachment on a CalDAV server that keeps no attachments of its own answers `AttachmentTooLarge` when the file is too large to store inside the event (since v2.93.0).
 
 ---
 
@@ -311,13 +322,15 @@ An error the handler did not classify. The body is the generic Boom message; a `
 }
 ```
 
-Retry after a delay, then check the EmailEngine log for the request. Three configuration faults surface this way with a `code` and no better status: `AppNotFound` (the OAuth2 application the account references was deleted or disabled), `InvalidBaseScopes` (that application is registered for the API rather than for IMAP) and `MissingServiceURLSetup` (`POST /v1/authentication/form` while `serviceUrl` is unset).
+Retry after a delay, then check the EmailEngine log for the request. Two configuration faults surface this way with a `code` and no better status: `AppNotFound` (the OAuth2 application the account references was deleted or disabled) and `InvalidBaseScopes` (that application is registered for the API rather than for IMAP). `MissingServiceURLSetup` answered `500` before v2.92.0 and is now a [`409`](#409-conflict).
 
 ---
 
 #### 502 Bad Gateway
 
 The IMAP server rejected an `APPEND` while `POST /v1/account/{account}/message` was uploading a message, after the target folder was confirmed to exist. The body carries the code `UploadFail` and the IMAP client's message for the failed command. A folder that does not exist is a `404` instead.
+
+The calendar, contacts and tasks routes answer `502` when the provider's answer cannot be used: `InvalidICalendar` (a CalDAV server returned iCalendar data that cannot be parsed), `UploadFailed` (Microsoft 365 refused an event attachment upload), `PhotoUnavailable` (a contact photo could not be downloaded) and `InvalidGraphUrl` (Microsoft Graph pointed at a link outside the configured API origin). Since v2.93.0.
 
 `DELETE /v1/account/{account}?revoke=required` answers `502` with the code `RevocationNotConfirmed` when the provider was asked to revoke the OAuth2 grant and did not confirm it. The account is kept and a retry can succeed; `info.revocation` carries the provider's answer. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts) (since v2.87.0).
 
@@ -382,8 +395,13 @@ Every `code` the API itself puts in an error body, by status:
 | `InvalidInput`                                                                                                  | 400      | Gmail API accounts: a `page` number instead of a cursor                                                                                             |
 | `ForceRequired`                                                                                                 | 400      | Flushing an account's templates without `force=true`                                                                                                |
 | `EOTP`                                                                                                          | 400      | A submission's `otp` cannot be written as an `OTP-Token` header (since v2.87.0)                                                                     |
+| `DraftHasNoRecipients`                                                                                          | 400      | A stored draft submitted for sending names no recipients                                                                                            |
+| `NotAnInvitation`, `NoOrganizer`, `NoAttendee`, `InvalidStatus`                                                 | 400      | A meeting invitation answer the calendar part cannot take (since v2.93.0)                                                                           |
 | `ALREADYEXISTS`, `NONEXISTENT`, `CANNOT`, `LIMIT` and other IMAP response codes, `DeleteFailed`, `RenameFailed` | 400      | The IMAP server refused a mailbox operation; `info.response` carries its text                                                                       |
 | `FilterAccountMismatch`                                                                                         | 400      | A webhook route bound to one account names other accounts in `filter.accounts` (since v2.92.0)                                                      |
+| `LicenseRequired`                                                                                               | 403      | The instance has no valid license key (since v2.92.0)                                                                                               |
+| `EAccountLimit`                                                                                                 | 403      | A limited license's account cap refuses a new account, or the account is held above the cap (since v2.94.0)                                       |
+| `ApiEndpointDisabled`                                                                                           | 403      | `GET /v1/account/{account}/oauth-token` while that endpoint is not enabled                                                                          |
 | `MintWidensRestrictions`                                                                                        | 403      | `POST /v1/tokens` asked for restrictions wider than the calling token's (since v2.82.0)                                                             |
 | `ReplyOnly`                                                                                                     | 403      | A reply-only token sent something other than a plain reply; `field` names what to drop (since v2.92.0)                                              |
 | `ScriptsNotAllowed`, `ScriptedRouteLocked`                                                                      | 403      | A restricted token set webhook route scripts, or changed a route that runs them (since v2.92.0)                                                     |
@@ -391,7 +409,7 @@ Every `code` the API itself puts in an error body, by status:
 | `RouteLimitReached`                                                                                             | 403      | A restricted token would hold more webhook routes than allowed (since v2.92.0)                                                                      |
 | `AccountMismatch`                                                                                               | 403      | An account-bound token named another account on a webhook route (since v2.92.0)                                                                     |
 | `OAuthTokenRejected`                                                                                            | 403      | The provider rejected a freshly renewed access token                                                                                                |
-| `ESubscriptionSuspended`                                                                                        | 403      | The instance is paused because the payment window of its subscription license passed (since v2.88.0)                                                |
+| `ESubscriptionSuspended`                                                                                        | 403      | The instance is paused because its license is suspended, for example after the payment window of its subscription passed (since v2.88.0)           |
 | `AccountNotFound`                                                                                               | 404      | Export endpoints only: the account does not exist                                                                                                   |
 | `MessageNotFound`                                                                                               | 404      | The message ID does not exist in the mailbox                                                                                                        |
 | `FolderNotFound`                                                                                                | 404      | The mailbox path does not exist                                                                                                                     |
@@ -399,13 +417,17 @@ Every `code` the API itself puts in an error body, by status:
 | `ReferenceNotFound`                                                                                             | 404      | The message a reply or forward refers to does not exist                                                                                             |
 | `TemplateNotFound`                                                                                              | 404      | A submission names a template that does not exist or belongs to another account                                                                     |
 | `TrashNotFound`                                                                                                 | 404      | MS Graph accounts: the Deleted Items folder cannot be resolved                                                                                      |
+| `InvitationNotFound`                                                                                            | 404      | The message carries no matching meeting invitation (since v2.93.0)                                                                                  |
 | `NotFound`                                                                                                      | 404      | The template, webhook route or OAuth2 application does not exist                                                                                    |
 | `SMTPUnavailable`                                                                                               | 404      | The account has no SMTP or OAuth2 configuration to send with                                                                                        |
 | `NotFailed`, `NotDelayed`, `ContentGone`                                                                        | 409      | A queued message or webhook delivery is not in the state the action needs, or a failed message's content is gone                                    |
+| `Locked`                                                                                                        | 409      | A failed webhook delivery is being processed and cannot be removed                                                                                  |
+| `NotSwitchedOff`                                                                                                | 409      | Resuming an account EmailEngine did not switch off                                                                                                  |
+| `MissingServiceURLSetup`                                                                                        | 409      | A hosted form link was requested while `serviceUrl` is unset (since v2.92.0; `500` before)                                                         |
 | `RevocationNotConfirmed`                                                                                        | 409, 502 | `revoke=required` on an account delete, and the grant was not revoked; the account is kept (since v2.87.0)                                          |
 | `MissingServerExtension`                                                                                        | 422      | The IMAP server lacks an extension the operation needs                                                                                              |
 | `SendRateLimited`                                                                                               | 429      | The token's send limit is used up; retry after `ttl` seconds (since v2.92.0)                                                                       |
-| `AppNotFound`, `InvalidBaseScopes`, `MissingServiceURLSetup`                                                    | 500      | A configuration fault: a missing or disabled OAuth2 application, one registered for the wrong connection type, or no `serviceUrl` for a hosted form |
+| `AppNotFound`, `InvalidBaseScopes`                                                                              | 500      | A configuration fault: a missing or disabled OAuth2 application, or one registered for the wrong connection type                                    |
 | `UploadFail`                                                                                                    | 502      | The IMAP server rejected the `APPEND` of an uploaded message                                                                                        |
 | `NotYetConnected`                                                                                               | 503      | The account has not connected yet                                                                                                                   |
 | `AuthenticationFails`                                                                                           | 503      | The account's credentials are rejected                                                                                                              |
@@ -417,6 +439,31 @@ Every `code` the API itself puts in an error body, by status:
 | `Timeout`                                                                                                       | 504      | A worker thread did not answer within `EENGINE_TIMEOUT`                                                                                             |
 
 A missing account or SMTP gateway is a plain 404 without a code, and a 401 never carries one.
+
+### Calendars, contacts and tasks codes
+
+The calendar, contacts and tasks routes (since v2.93.0) answer with codes of their own. See [Calendars, Contacts and Tasks](/docs/calendars-contacts) for the routes.
+
+| Code | Status | When |
+|------|--------|------|
+| `CalendarNotFound`, `EventNotFound`, `AddressBookNotFound`, `ContactNotFound`, `TaskListNotFound`, `TaskNotFound`, `AttachmentNotFound`, `PhotoNotFound` | 404 | The calendar, event, address book, contact, task list, task, event attachment or contact photo does not exist. `primary` answers the collection's not-found code when the account has no collection of that kind |
+| `DavNotFound` | 404 | No CalDAV or CardDAV server was found for the account; set its URL in the account's DAV settings |
+| `CalendarAccessMissing`, `ContactsAccessMissing`, `TasksAccessMissing` | 403 | The account's OAuth2 grant does not include that access. Enable it on the OAuth2 application and have the user sign in again |
+| `ReadOnlyAccess` | 403 | A change on an account whose grant allows reading only |
+| `DavAuthenticationFailed` | 403 | The CalDAV or CardDAV server refused the login. Many providers need an app password for it |
+| `GraphTokenUnavailable` | 403 | A Microsoft 365 account with no refresh token to request a Graph token with |
+| `DavNotConfigured` | 400 | The account has no login to use for CalDAV and CardDAV |
+| `InvalidWindow` | 400 | An event listing window whose end is not after its start, or that spans more days than allowed |
+| `InvalidEventTimes`, `InvalidDateTime`, `InvalidTimeZone` | 400 | Event times that end before they start, mix dates with date-times, or cannot be parsed |
+| `InvalidICalendar`, `InvalidVCard` | 400 | Imported iCalendar or vCard data that cannot be parsed or holds nothing to import |
+| `NotAnAttendee` | 400 | Answering an event the account is not an attendee of |
+| `NotifyNotSupported` | 400 | `notify=none` on a Microsoft 365 account, which always notifies attendees |
+| `UnsupportedRecurrence` | 400 | A recurrence rule Microsoft 365 cannot store |
+| `UnsupportedOperation` | 400 | An operation the provider has no equivalent for, such as cancelling a Microsoft To Do task or deleting Google's main contact list |
+| `LinkAttachment`, `UnsupportedAttachment` | 400 | Downloading an event attachment that is a link or an item rather than a stored file |
+| `EventExists` | 409 | Importing an event whose UID the CalDAV calendar already holds |
+| `AttachmentTooLarge` | 413 | An event attachment too large to store inside the event on a CalDAV server without attachment storage |
+| `InvalidICalendar`, `UploadFailed`, `PhotoUnavailable`, `InvalidGraphUrl` | 502 | The provider's answer cannot be used |
 
 ## Provider-Mapped Codes
 

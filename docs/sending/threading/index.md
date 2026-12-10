@@ -128,14 +128,14 @@ IMAP servers without either extension give EmailEngine nothing to pass on. For t
 
 The `threadId` property is a string whose format depends on the provider:
 
-| Provider                        | Format                                            | Example                 |
-| ------------------------------- | ------------------------------------------------- | ----------------------- |
-| Gmail API                       | Long numeric string                               | `"1759349012996310407"` |
-| Gmail over IMAP (X-GM-EXT-1)    | Long numeric string                               | `"1759349012996310407"` |
-| Microsoft Graph API             | Graph `conversationId`, a long base64 string       | `"AAQkAGI2THY2..."`     |
-| IMAP with OBJECTID (Yahoo, AOL) | Short numeric string                              | `"501"`                 |
+| Provider                        | Format                                       | Example                 |
+| ------------------------------- | -------------------------------------------- | ----------------------- |
+| Gmail API                       | Hexadecimal string                           | `"186a769b1b944587"`    |
+| Gmail over IMAP (X-GM-EXT-1)    | Long decimal string                          | `"1759349012996310407"` |
+| Microsoft Graph API             | Graph `conversationId`, a long base64 string | `"AAQkAGI2THY2..."`     |
+| IMAP with OBJECTID (Yahoo, AOL) | Short numeric string                         | `"501"`                 |
 
-Treat every one of them as an opaque string. [Provider support](/docs/sending/threading/provider-support) has a full Graph conversation ID in context.
+Treat every one of them as an opaque string. The two Gmail backends format the thread ID differently, so use the value the account's own backend reported. [Provider support](/docs/sending/threading/provider-support) has a full Graph conversation ID in context.
 
 A `threadId` is only meaningful within the account it came from. See [Message IDs](/docs/receiving/ids-explained) for how it relates to the other identifiers.
 
@@ -219,7 +219,7 @@ Keeping a sequence you send in one conversation:
 
 - Setting `messageId` and extending `References` with each message
 - When to use `reference` instead
-- Detecting a `Message-ID` the receiving server rewrote
+- Detecting a `Message-ID` the sending server rewrote
 
 ## See Also
 

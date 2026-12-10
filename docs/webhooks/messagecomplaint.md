@@ -15,7 +15,11 @@ The `messageComplaint` event fires when a message arriving in the Inbox is recog
 A message is checked for complaint content when one of these holds:
 
 - It has a `message/feedback-report` part (an ARF report, [RFC 5965](https://www.rfc-editor.org/rfc/rfc5965))
-- It comes from `staff@hotmail.com`, embeds the original message as `message/rfc822` or `message/rfc822-headers`, and has `complaint` in the subject (Microsoft JMRP reports)
+- It comes from `staff@hotmail.com` and has `complaint` in the subject (Microsoft JMRP reports)
+- It comes from a `feedbackloop@`, `fbl@`, `complaints@` or `abuse@` address, and either embeds the original message or has `abuse`, `complaint`, `feedback` or `report` in the subject
+- It embeds the original message and its subject contains `abuse report`, `feedback report` or `spam report`
+
+The original message counts as embedded when the report carries a `message/rfc822`, `message/rfc822-headers`, `text/rfc822-headers` or `text/rfc822-header` part. Only these parts and the feedback report part are downloaded and read, so a report matched by its sender or subject alone still needs a recipient in one of them to produce the event.
 
 Messages in other folders are not checked.
 

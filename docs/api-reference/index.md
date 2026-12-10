@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # EmailEngine API Reference
 
-The EmailEngine API is a REST interface for managing email accounts, sending and receiving messages, and configuring webhooks, so an application never has to speak IMAP or SMTP itself.
+The EmailEngine API is a REST interface for managing email accounts, sending and receiving messages, reading and changing calendars, contacts and tasks, and configuring webhooks, so an application never has to speak IMAP, SMTP, CalDAV or CardDAV itself.
 
 ## Overview
 
@@ -19,6 +19,7 @@ The EmailEngine API is a RESTful HTTP API that:
 
 - Manages email accounts across multiple providers (Gmail, Outlook, IMAP/SMTP)
 - Sends and receives emails programmatically
+- Reads and changes the calendars, contacts and tasks of accounts that have them (since v2.93.0)
 - Provides real-time notifications via webhooks
 - Handles OAuth2 authentication automatically
 - Maintains mailbox synchronization in the background
@@ -61,10 +62,10 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 **Via Settings Page (System-Wide Tokens):**
 
 1. Log in to the EmailEngine web interface
-2. Navigate to Integrations > Access Tokens
+2. Navigate to **Integrations** > **Access Tokens**
 3. Click **Create access token**
-4. Assign a description, choose the scopes, and optionally bind the token to an account or narrow what it may do
-5. Click **Generate a token** and copy the value, which is shown only once
+4. Assign a description, choose the scopes, and optionally bind the token to an account, set an expiry or narrow what it may do
+5. Click **Create access token** at the bottom of the form and copy the value, which is shown only once
 
 **Via API (Narrowed Tokens Only):**
 
@@ -571,11 +572,23 @@ Configure webhooks and event notifications.
 
 [View Webhooks API documentation](./webhooks-api.md)
 
+### Calendars, Contacts and Tasks API
+
+Read and change the calendars, address books and task lists of an account, through Microsoft Graph, the Google APIs or CalDAV and CardDAV, depending on the account (since v2.93.0).
+
+- List events across calendars, create, change and delete events, and answer invitations
+- Check free/busy
+- List, search, create and change contacts
+- List, create and complete tasks
+- Read and answer meeting invitations received by email (`GET /v1/account/{account}/message/{message}/invitations`, `POST /v1/account/{account}/message/{message}/rsvp`)
+
+[View Calendars, Contacts and Tasks documentation](/docs/calendars-contacts)
+
 ### MCP Endpoint
 
 Not part of the REST API, but the same functionality for a different caller: `POST /mcp` serves the Model Context Protocol, so an AI agent can call a curated tool set with an access token you narrow and revoke like any other.
 
-- A curated tool set over accounts, folders, messages, sending and templates
+- A curated tool set over accounts, folders, messages, sending, templates, calendars, contacts and tasks, plus instance management tools
 - Every tool call is dispatched as the equivalent REST request, with the same permission checks
 - Off by default
 

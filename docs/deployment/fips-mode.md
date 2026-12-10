@@ -69,7 +69,7 @@ An [export file](/docs/receiving/exporting) is encrypted when `EENGINE_SECRET` i
 
 ### 3. Re-register older passkeys
 
-A passkey registered by an earlier release may hold an Ed25519 key, because those releases listed EdDSA first among the accepted algorithms. It keeps working on a host without FIPS mode and fails to sign in on a FIPS host: the browser prompt completes, the server answers `Authentication failed`, and the attempt is logged as `Failed to verify passkey authentication`. Remove such a passkey under **Account** > **Security** and register it again on the FIPS host; registration now accepts ES256 and RS256 keys only, on every host.
+A passkey registered by an earlier release may hold an Ed25519 key, because those releases listed EdDSA first among the accepted algorithms. It keeps working on a host without FIPS mode and fails to sign in on a FIPS host: the browser prompt completes, the server answers `Authentication failed`, and the attempt is logged as `Failed to verify passkey authentication`. Remove such a passkey under **Account** > **Security** > **Manage passkeys** (`/admin/account/passkeys`) and register it again on the FIPS host; registration now accepts ES256 and RS256 keys only, on every host.
 
 ## Limitations
 

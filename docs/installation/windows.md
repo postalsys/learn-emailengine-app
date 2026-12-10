@@ -95,8 +95,8 @@ Open PowerShell and download the Windows executable:
 # Download latest version
 Invoke-WebRequest -Uri "https://go.emailengine.app/emailengine.exe" -OutFile "emailengine.exe"
 
-# Or for specific version (e.g., 2.82.0)
-Invoke-WebRequest -Uri "https://go.emailengine.app/download/v2.82.0/emailengine.exe" -OutFile "emailengine.exe"
+# Or for specific version (e.g., 2.95.0)
+Invoke-WebRequest -Uri "https://go.emailengine.app/download/v2.95.0/emailengine.exe" -OutFile "emailengine.exe"
 ```
 
 **Alternative: Browser download**
@@ -107,7 +107,7 @@ Invoke-WebRequest -Uri "https://go.emailengine.app/download/v2.82.0/emailengine.
 
 ### Step 3: Configure EmailEngine
 
-Generate secrets and create `.env` file in the same directory as `emailengine.exe`:
+Generate secrets and create a `.env` file in the directory you will start `emailengine.exe` from (for the service in Step 5, `C:\Program Files\EmailEngine\`):
 
 ```powershell
 # Generate a random secret (32 random bytes as 64 hex characters)
@@ -120,13 +120,15 @@ EENGINE_SECRET=$secret
 EENGINE_WORKERS=4
 EENGINE_PORT=3000
 EENGINE_LOG_LEVEL=info
-"@ | Out-File -FilePath ".env" -Encoding UTF8
+"@ | Out-File -FilePath ".env" -Encoding ascii
 
 Write-Host "Configuration saved to .env file"
 Write-Host "EENGINE_SECRET=$secret"
 ```
 
 **Important:** EmailEngine reads a `.env` file from the directory it is started in (the working directory, not the directory the executable sits in), and variables already set in the environment take precedence over the file. Keep this file secure and back it up.
+
+The example writes the file as ASCII on purpose. Windows PowerShell 5.1 writes `-Encoding UTF8` with a byte order mark, and the parser EmailEngine uses (Node.js `process.loadEnvFile()`) keeps the mark as part of the first variable name, so the first line of the file is silently ignored. Any editor works as long as it saves the file without a byte order mark.
 
 ### Step 4: Test Run
 
@@ -292,7 +294,7 @@ The second line assumes EmailEngine is installed as a SystemD service inside WSL
 
 ### Using .env File (Recommended)
 
-Create `.env` file in the same directory as `emailengine.exe`:
+Create a `.env` file in the working directory EmailEngine is started from (the NSSM `AppDirectory` for a service), saved without a byte order mark:
 
 ```bash
 # Required

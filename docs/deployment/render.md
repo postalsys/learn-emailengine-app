@@ -18,13 +18,13 @@ The button creates the two services described in the blueprint below and generat
 
 ## What the Blueprint Provisions
 
-`render.yaml` in the EmailEngine repository declares the following. The values are the ones the file carries at v2.82.0; the file itself is the reference if the two differ.
+`render.yaml` in the EmailEngine repository declares the following. The values are the ones the file carries at v2.95.0; the file itself is the reference if the two differ.
 
 **Web service `emailengine`:**
 
 | Setting | Value | Notes |
 |---------|-------|-------|
-| Runtime | `node` | Builds from the GitHub repository |
+| Runtime | `node` | Builds from the GitHub repository. EmailEngine refuses to start on a Node.js older than 22.19, so make sure the Node.js version Render selects is at least that (Render's documentation describes how to pin it) |
 | Plan | `pro` (`standard` for preview environments) | Pick the size from Render's current plan list; see [System Requirements](/docs/installation#system-requirements) for what EmailEngine needs |
 | Instances | `1` | EmailEngine does not support more than one instance per Redis database |
 | Build command | `npm install --omit=dev` | |
@@ -97,7 +97,7 @@ The internal connection string keeps Redis traffic inside Render's network. The 
    |---------|-------|
    | Name | `emailengine`, or any name |
    | Region | Same as the Redis instance |
-   | Branch | `master`, or a release tag such as `v2.82.0` |
+   | Branch | `master`, or a release tag such as `v2.95.0` |
    | Runtime | Node |
    | Build command | `npm install --omit=dev` |
    | Start command | `npm start` |
@@ -130,7 +130,7 @@ Three things are not part of the blueprint and are done in the admin interface o
 
 1. **Set an admin password.** Until one is set, the admin interface opens without a login, and it refuses to issue access tokens. Open **Account** > **Security** from the username menu in the top-right corner, or set `EENGINE_PREPARED_PASSWORD` as described in [Prepared Admin Password](/docs/configuration/environment-variables#prepared-admin-password)
 2. **Set the Service URL** under **Configuration** > **General** to the public URL of the service. OAuth2 callbacks, hosted authentication forms and passkeys are all built from it
-3. **Add the license** under **Configuration** > **License**, or pass it as `EENGINE_PREPARED_LICENSE`. Without one the instance runs on the trial
+3. **Add the license** on the **License** page (the last item of the sidebar, `/admin/config/license`), or pass it as `EENGINE_PREPARED_LICENSE`. Without one the workers do not run until a 14-day trial is started or a key is registered; see [Licensing](/docs/licensing)
 
 ### Custom Domain
 
@@ -156,7 +156,7 @@ OAuth2 applications and webhook targets are settings rather than individual envi
 
 ### Health Checks
 
-EmailEngine serves `GET /health` without authentication. It returns `{"success":true}` when every configured IMAP worker thread is running and a Redis write-read-delete round trip succeeds, and `500` otherwise.
+EmailEngine serves `GET /health` without authentication. It returns `{"success":true}` when every IMAP worker thread is running, an enabled SMTP server or IMAP proxy has bound its port, and a Redis write-read-delete round trip succeeds, and `503` with a `code` naming the failed check otherwise. Since v2.92.0 `/health/ready` answers the same check and `/health/live` only reports that the process runs; see [Health Check Endpoint](/docs/deployment#health-check-endpoint).
 
 The blueprint leaves `healthCheckPath` commented out, so Render only checks that the port answers. To have Render restart the service on a failing check, enable it on the **Settings** tab or uncomment the line in your copy of the blueprint:
 

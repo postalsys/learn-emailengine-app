@@ -86,7 +86,7 @@ services:
       - EENGINE_REDIS=redis://redis:6379
 ```
 
-`REDIS_URL` is accepted as a fallback when `EENGINE_REDIS` is unset, and `PORT` as a fallback for `EENGINE_PORT`, which is what makes EmailEngine work unchanged on platforms that inject those variables. Most variables can also be supplied as a file path by appending `_FILE` to the name, the usual way to mount secrets in containers; see [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files) for the few that cannot.
+`REDIS_URL` is accepted as a fallback when `EENGINE_REDIS` is unset, and `PORT` as a fallback for `EENGINE_PORT`, which is what makes EmailEngine work unchanged on platforms that inject those variables. Any `EENGINE_*` variable, and `REDIS_URL`, can also be supplied as a file path by appending `_FILE` to the name, the usual way to mount secrets in containers; a file that cannot be read stops EmailEngine at startup. See [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files).
 
 :::tip[Interchangeable Configuration]
 Environment variables and CLI arguments can be used together. Environment variables take precedence over CLI arguments. See the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) for equivalents.
@@ -169,7 +169,7 @@ Runtime settings are also editable in the admin interface:
 
 1. Open the admin interface at your service URL and log in
 2. Open **Configuration** in the menu and pick the page for the setting (General, Webhooks, and so on)
-3. Change the value and click **Save Changes**
+3. Change the value and click **Save changes**
 
 ## Configuration Precedence
 
@@ -181,9 +181,9 @@ When multiple configuration methods are used, they follow this precedence (highe
 4. **Configuration file**, given with `--config` or the `NODE_CONFIG_PATH` environment variable
 5. **Default values** (lowest priority, from the bundled `config/default.toml`)
 
-The configuration file and the command line can set any key; environment variables cover the keys listed in the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) and the other `EENGINE_*` variables on the environment variables page. A key with no environment variable, such as `smtp.maxMessageSize`, is set on the command line or in the file.
+The configuration file and the command line can set any key; environment variables cover the keys listed in the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) and the other `EENGINE_*` variables on the environment variables page. A key with no environment variable, such as `api.tls.certPath`, is set on the command line or in the file.
 
-Runtime settings are not part of this order. They live in Redis and are read from there, so an environment variable that seeds one has an effect only on the first start, before a stored value exists. See [Configuration Options Reference](/docs/configuration/settings) for those.
+Runtime settings are not part of this order. They live in Redis and are read from there, so an environment variable that seeds one has an effect only on the first start, before a stored value exists. Two exceptions: `EENGINE_SETTINGS` writes its keys on every start, and a few limits, such as the failed-job retention and the token audit log size, are settings that an environment variable overrides for as long as it is set (see [Settings an Environment Variable Overrides](/docs/configuration/settings#settings-an-environment-variable-overrides)). See the [Settings Reference](/docs/configuration/settings) for those.
 
 **Example:**
 
@@ -389,7 +389,7 @@ Configure HTTP server, base URL, and proxy settings.
 
 ### Redis
 
-Redis connection, clustering, and persistence.
+Redis connection, key prefix, persistence and memory.
 
 [View details →](./redis.md)
 

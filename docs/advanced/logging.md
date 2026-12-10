@@ -22,7 +22,8 @@ EmailEngine writes structured JSON log lines to standard output through [Pino](h
 - **Newline-delimited JSON** - One object per line, so any NDJSON-aware tool can filter and reshape it
 - **Levels from `trace` to `fatal`** - Set with `EENGINE_LOG_LEVEL`; the default is `trace`
 - **Per-account logs** - A separate, capped record of one account's activity, stored in Redis and downloadable through the API
-- **Redaction** - Authorization headers, cookies and `access_token` query values are replaced before a line is written
+- **Redaction** - Authorization headers, cookies, `access_token` query values and any headers listed in `EENGINE_LOG_REDACT_HEADERS` are replaced before a line is written
+- **Error reporting** - Unhandled errors can also be sent to Sentry, configured on the same admin page as the per-account logs
 
 ## Log Output
 
@@ -76,11 +77,19 @@ EENGINE_LOG_LEVEL=error emailengine
 
 The default is `trace`, which is the right setting for a first run and a poor one for production: it is verbose enough to fill a disk. Set `info` once the deployment works.
 
-The same value can be given on the command line as `--log.level=info` or in the configuration file under `[log]`; the environment variable wins when more than one is set. Raw IMAP protocol logging is a separate switch, `EENGINE_LOG_RAW` (`--log.raw=true`), covered under [Environment variables](/docs/configuration/environment-variables#advanced-settings).
+The same value can be given on the command line as `--log.level=info` or in the configuration file under `[log]`; the environment variable wins when more than one is set. Like other environment values it can be read from a file with `EENGINE_LOG_LEVEL_FILE`; before v2.91.0 the main process could ignore a file-backed level and log at `trace`. Raw IMAP protocol logging is a separate switch, `EENGINE_LOG_RAW` (`--log.raw=true`), covered under [Environment variables](/docs/configuration/environment-variables#advanced-settings).
 
 ### Redaction
 
 Before a line is written, Pino replaces the values of `req.headers.authorization`, `req.headers.cookie` and `req.query.access_token` with `[Redacted]`, along with the fields of an error that can carry submitted values: `err.rawPacket`, `err._original`, the `context.value` of each validation error detail and, since v2.79.9, `err.input`, the string the URL parser attaches to a rejected URL, which for a stored proxy or webhook URL carries its credentials inline. Account passwords and OAuth2 tokens are not logged in the first place. `EENGINE_LOG_RAW` records the IMAP conversation byte for byte, including message content, but withholds the client frames of the authentication exchange: those entries carry `hidden: true` and a placeholder in place of the data. It does lift the masking on the OAuth2 token exchange, where `refresh_token`, `client_secret` and `code` in the request and `access_token`, `refresh_token` and `id_token` in the response are otherwise shortened to a fingerprint. Keep it off outside a debugging session, and treat a log captured with it as a credential.
+
+Since v2.91.0, `EENGINE_LOG_REDACT_HEADERS` adds request headers of your own to the redaction list, for example a shared-secret header that a WAF or proxy in front of EmailEngine requires:
+
+```bash
+EENGINE_LOG_REDACT_HEADERS="X-Proxy-Secret,X-Api-Gateway-Key" emailengine
+```
+
+The value is a comma-separated list of header names, matched case-insensitively. An entry that is not a valid header name, such as one written as `Name: value`, stops EmailEngine at startup; the error names the entry's position, never its text.
 
 ### Pretty Printing
 
@@ -123,8 +132,8 @@ _Configuration > Logging, with the account log settings and the Sentry error rep
 
 | Setting | UI label | Default | Purpose |
 |---------|----------|---------|---------|
-| `logs.all` | Enable Logging for All Accounts | `false` | Collect logs for every account. Without it, each account is switched on individually. Changing it requires a restart |
-| `logs.maxLogLines` | Log Storage Limit (per account) | `10000` | Entries retained per account, oldest dropped first. One value for the whole server, `0` to `1000000` |
+| `logs.all` | Enable logging for all accounts | `false` | Collect logs for every account. Without it, each account is switched on individually. Changing it requires a restart |
+| `logs.maxLogLines` | Log storage limit (per account) | `10000` | Entries retained per account, oldest dropped first. One value for the whole server; the settings API accepts `0` to `1000000`, and `0` stores nothing |
 
 Switch it on for one account with the account's own `logs` flag, which is a boolean:
 
@@ -152,13 +161,35 @@ An account with nothing recorded returns the single line `No logs found for user
 
 What the log contains is every line the account's connection client wrote to the main log, whichever backend the account uses: for IMAP accounts that includes the IMAP conversation as ImapFlow logs it, for Gmail API and MS Graph accounts the API calls and their outcomes, and for any account that sends over SMTP the SMTP transactions of its submissions. The `level` is the level name rather than Pino's number, `t` is the timestamp and `cid` the connection ID; lines from the IMAP conversation also carry `src` (`c` for the client, `s` for the server) and `lo`, a per-connection sequence number.
 
+Clear the stored log with `DELETE /v1/logs/{account}` (since v2.86.0). It answers `{"deleted": true}` when there was something to remove, and logging carries on if it is still enabled for the account or the instance:
+
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/logs/user123" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
 The account's page in the admin UI offers the same download, and a control to clear the stored log. Since v2.79.7 both are offered only while the account has entries; before that, downloading an empty log produced the single-line notice above.
 
 :::warning[These logs live in Redis]
 Every retained entry consumes RAM on the Redis instance, and `logs.all` multiplies that by your account count. Switch logging on for the one account you are investigating and turn it back off afterwards. The record is kept as a Redis list under the account's key, so deleting the account deletes its log.
 :::
 
-The same page holds the Sentry error reporting settings (`sentryDsn`); see [Environment variables](/docs/configuration/environment-variables#logging--monitoring) for the `SENTRY_DSN` variable that overrides them.
+## Error Reporting (Sentry)
+
+EmailEngine can send unhandled errors to a [Sentry](https://sentry.io/) server: crashes caught by the process-wide handlers, and logged `TypeError` and `RangeError` errors that are not network failures. The **Error reporting** card on **Configuration** > **Logging** (`/admin/config/logging`) holds two settings, applied within a minute and without a restart:
+
+| Setting | UI label | Purpose |
+|---------|----------|---------|
+| `sentryEnabled` | Report unhandled errors to Sentry | Turns reporting on |
+| `sentryDsn` | Sentry DSN | Where reports go. Empty sends them to `sentry.emailengine.dev`, the Sentry instance run by the EmailEngine developers; set your own DSN to keep reports in-house |
+
+Which configuration applies, first match wins:
+
+1. **A license that requires error reports** (the Developer plan). Reports always go to the EmailEngine developers' Sentry, with email addresses, hostnames, subjects and message content removed. The settings and `SENTRY_DSN` are ignored, and the page says so
+2. **The `SENTRY_DSN` environment variable**. It pins the DSN and the settings are ignored. See [Environment variables](/docs/configuration/environment-variables#logging--monitoring)
+3. **The two settings above**
+
+A trial license switches `sentryEnabled` on when it is activated, as long as the setting has never been saved, so that problems on evaluation instances reach the developers. Activating a full license switches that default off again; saving the setting yourself makes your choice permanent.
 
 ## Log Rotation
 
@@ -360,13 +391,13 @@ For a single misbehaving mailbox, the [per-account log](#per-account-logs) is us
 1. **Run production at `info`.** `trace` and `debug` cost CPU and disk on every operation. Raise the level for one investigation and lower it again
 2. **Ship the JSON, not a reformatted copy.** The structured fields are what make `account`, `event` and `err.message` searchable later
 3. **Let the supervisor rotate.** journald, the Docker logging driver, or `pm2-logrotate`, with a size cap
-4. **Alert on messages, not on level alone.** `Notification queue entry failed` and `Connection retry failed` are the lines that mean something broke for a user
+4. **Alert on messages, not on level alone.** `Notification queue entry failed` is logged at `error` only once a webhook has used its last delivery attempt, which is the line that means an event was lost for a receiver
 5. **Use per-account logs for one account, not `logs.all`.** They are held in Redis memory
 
 ## See Also
 
 - [Monitoring](/docs/advanced/monitoring) - Metrics and health checks alongside the log stream
 - [Account troubleshooting](/docs/accounts/troubleshooting) - Reading a per-account log to diagnose a connection
-- [Environment variables](/docs/configuration/environment-variables#logging--monitoring) - Log level, raw protocol logging and Sentry
+- [Environment variables](/docs/configuration/environment-variables#logging--monitoring) - Log level, raw protocol logging, header redaction and Sentry
 - [Compliance](/docs/deployment/compliance) - What the logs retain, and for how long
 - [SystemD deployment](/docs/deployment/systemd) - Where stdout goes under the shipped unit file

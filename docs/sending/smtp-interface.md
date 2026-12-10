@@ -27,7 +27,7 @@ The SMTP reply to a successful `DATA` command names the queue entry, for example
 
 ### Via Web Interface
 
-Open **Configuration > SMTP Server** in the admin interface, tick **Enable SMTP Server**, and save. Saving from this page restarts the SMTP worker when the enabled flag, port, listen address, or TLS setting changed, so the new values apply without restarting EmailEngine.
+Open **Configuration > SMTP server** in the admin interface (`/admin/config/smtp`), switch on **Run the SMTP server**, and save. The page also holds the **Listener** card (**Port**, **Listen address**, **Enable PROXY protocol**), the **Authentication** card (**Require authentication**, **Global password**) and the **Security (TLS)** card (**Accept TLS connections**). Saving restarts the SMTP worker when the enabled flag, port, listen address, or TLS setting changed, so the new values apply without restarting EmailEngine.
 
 ![SMTP Server configuration page](/img/screenshots/smtp-interface-config.png)
 _Enable the SMTP server and set the listen address, port and authentication options_
@@ -49,7 +49,7 @@ curl -XPOST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-The Settings API stores the values but does not restart the SMTP worker. After changing `smtpServerEnabled`, `smtpServerPort`, `smtpServerHost`, or `smtpServerTLSEnabled` through the API, restart EmailEngine (or save the admin page once). The authentication settings and the PROXY protocol flag are read on every new connection, so those take effect immediately either way. A change to what the listener serves (`smtpServerTLSCertificate`, `tlsProvisioning`, `tlsHostnames`, or `serviceUrl`) swaps the certificate on the running listener without a restart.
+Since v2.82.0 the Settings API restarts the SMTP worker the same way when a request changes `smtpServerEnabled`, `smtpServerPort`, `smtpServerHost`, or `smtpServerTLSEnabled`; before that it only stored the values, and the listener kept its old address until EmailEngine was restarted or the admin page was saved. The authentication settings and the PROXY protocol flag are read on every new connection, so those take effect immediately either way. A change to what the listener serves (`smtpServerTLSCertificate`, `tlsProvisioning`, `tlsHostnames`, or `serviceUrl`) swaps the certificate on the running listener without a restart.
 
 ### Configuration Options
 
@@ -64,7 +64,7 @@ The Settings API stores the values but does not restart the SMTP worker. After c
 | `smtpServerTLSCertificate` | The certificate the listener presents by default, as an ID from the [TLS Certificates](/docs/deployment/tls-certificates) page: `manual`, `self-signed`, `acme:<hostname>`, or `env:smtp`. Empty or `auto` lets EmailEngine choose. v2.80.1 and later | not set |
 | `smtpServerProxy` | Expect the PROXY protocol header, for HAProxy `send-proxy` and similar | `false` |
 
-On the first start, `EENGINE_SMTP_ENABLED`, `EENGINE_SMTP_PORT`, `EENGINE_SMTP_HOST`, `EENGINE_SMTP_SECRET`, and `EENGINE_SMTP_PROXY` seed these settings when they have no stored value yet. They are documented under [environment variables](/docs/configuration/environment-variables); once a value is stored, the setting wins.
+On the first start, `EENGINE_SMTP_ENABLED`, `EENGINE_SMTP_PORT`, `EENGINE_SMTP_HOST`, `EENGINE_SMTP_SECRET`, and `EENGINE_SMTP_PROXY` seed these settings when they have no stored value yet. They are documented under [environment variables](/docs/configuration/environment-variables); once a value is stored, the setting wins. These five variables are deprecated and will be removed after 2027-01-01; configure the server on the admin page or through the Settings API instead.
 
 ## Authentication
 
@@ -341,7 +341,7 @@ The other `EENGINE_SMTP_TLS_` variables (`CA`, `PASSPHRASE`, `DHPARAM`, `CIPHERS
 
 Messages larger than 25 MB are refused with `552 Message exceeds fixed maximum message size`. `EENGINE_MAX_SMTP_MESSAGE_SIZE` changes the limit. A message the MIME parser cannot read is refused with a `552 Failed to parse message` reply as well, so a conforming client does not keep retrying it.
 
-At most 100 clients are connected at a time, because each connection buffers its message in memory up to the size limit. A further connection is answered with `421 Too many connected clients, try again in a moment`, which SMTP clients retry. `EENGINE_SMTP_MAX_CLIENTS` changes the limit.
+At most 100 clients are connected at a time, because each connection buffers its message in memory up to the size limit. A further connection is answered with `421 Too many connected clients, try again in a moment`, which SMTP clients retry. `EENGINE_SMTP_MAX_CLIENTS` (or `maxClients` in the `[smtp]` section of the configuration file) changes the limit.
 
 ### EmailEngine Options as Headers
 
@@ -377,10 +377,10 @@ Messages sent via the SMTP interface are treated the same as messages sent via t
 - Webhook notifications (`messageSent`, `messageDeliveryError`, `messageFailed`)
 - Visible in the queue browser under **System > Queues > Outgoing messages**
 
-Query queue status (the outbox is a single global queue, not scoped per account):
+Query the queue of one account (since v2.86.0; `GET /v1/outbox` lists the whole instance):
 
 ```bash
-curl "https://emailengine.example.com/v1/outbox" \
+curl "https://emailengine.example.com/v1/account/example-account/outbox" \
   -H "Authorization: Bearer <token>"
 ```
 

@@ -20,7 +20,8 @@ EmailEngine exposes a health check endpoint, a stats endpoint, a Prometheus metr
 
 | Signal | Where | Authentication |
 | ------ | ----- | -------------- |
-| Health check | `GET /health` | None |
+| Health check (readiness) | `GET /health`, `GET /health/ready` | None |
+| Liveness check | `GET /health/live` | None |
 | Instance stats | `GET /v1/stats` | Access token |
 | Prometheus metrics | `GET /metrics` | Access token with the `metrics` scope |
 | Queue browser | `/admin/queues` | Admin login |
@@ -28,12 +29,20 @@ EmailEngine exposes a health check endpoint, a stats endpoint, a Prometheus metr
 
 ## Health Check Endpoints
 
-### Basic Health Check
+Three unauthenticated endpoints answer two different questions. Readiness asks whether the instance should get traffic; liveness asks whether the process should be restarted.
 
-`GET /health` needs no authentication and is the endpoint to give an uptime monitor or a container orchestrator:
+| Endpoint | Checks | Use for |
+|----------|--------|---------|
+| `GET /health` | Readiness. Kept with its original meaning for the monitors already pointed at it | An uptime monitor |
+| `GET /health/ready` | Readiness, the same checks as `/health` | A readiness probe or a load balancer health check |
+| `GET /health/live` | Only that the process answers | A liveness probe |
+
+`/health/ready` and `/health/live` were added in v2.86.0.
+
+### Readiness
 
 ```bash
-curl https://emailengine.example.com/health
+curl https://emailengine.example.com/health/ready
 ```
 
 ```json
@@ -42,7 +51,39 @@ curl https://emailengine.example.com/health
 }
 ```
 
-The check passes when every configured account worker thread has started and Redis answers a write-read-delete round trip. Either failing returns HTTP 500 with a Boom error body (`Not all IMAP workers available` or `Database check failed`). During startup the endpoint returns 500 until the last worker is up, so give a readiness probe a few seconds of slack.
+The check passes when all of the following hold:
+
+- Every IMAP worker thread the instance runs has started. When a license limits the instance to single workers, the expected count is the clamped one (since v2.94.0)
+- An enabled SMTP server or IMAP proxy has bound its port (since v2.92.0)
+- Redis answers a write-read-delete round trip
+- The API worker is not shutting down
+
+A failed check answers HTTP `503` with a Boom error body whose `code` names the failure:
+
+```json
+{
+  "statusCode": 503,
+  "error": "Service Unavailable",
+  "message": "Not all IMAP workers available",
+  "code": "WorkersUnavailable"
+}
+```
+
+| `code` | `message` |
+|--------|-----------|
+| `WorkersUnavailable` | `Not all IMAP workers available` |
+| `WorkerCheckFailed` | `Worker check failed: ...` or `Listener check failed: ...`, the main thread did not answer |
+| `ListenersStarting` | `Listeners still starting: ...`, naming the SMTP server or IMAP proxy that is not listening yet |
+| `DatabaseCheckFailed` | `Database check failed`, optionally followed by the Redis error |
+| `ShuttingDown` | `Shutting down`. The API worker is draining its requests in flight before it exits |
+
+During startup the endpoint returns `503` until the last worker is up, so give a readiness probe a few seconds of slack. The `x-ee-timeout` header raises the time the check waits for the main thread.
+
+Before v2.86.0 failures answered `500` without a `code`, and a missing IMAP worker was never reported because of a comparison bug; only a Redis failure turned the check red.
+
+### Liveness
+
+`GET /health/live` answers `{"success": true}` whenever the API worker can respond, and `{"success": true, "draining": true}` while it shuts down. It does not touch Redis or the workers, so a liveness probe pointed at it does not restart a pod over a Redis outage. The Docker image's own health check uses it.
 
 ### Instance Stats
 
@@ -55,7 +96,7 @@ curl "https://emailengine.example.com/v1/stats" \
 
 ```json
 {
-  "version": "2.82.0",
+  "version": "2.95.0",
   "license": "LICENSE_EMAILENGINE",
   "accounts": 15,
   "node": "24.5.0",
@@ -108,7 +149,7 @@ curl "https://emailengine.example.com/v1/stats" \
 }
 ```
 
-`counters` covers the last hour by default; the `seconds` query parameter widens or narrows the window. The keys are `events:<event>`, `webhooks:success|fail`, `apiCall:success|fail` and `<queue>:success|fail`. `queues` reports the `notify` and `submit` queues; releases before v2.82.0 also listed `documents`, the indexing queue of the removed Document Store. See the [stats endpoint reference](/docs/api/get-v-1-stats) for every field.
+`counters` covers the last hour by default; the `seconds` query parameter widens or narrows the window. The keys are `events:<event>`, `webhooks:success|fail`, `apiCall:success|fail` and `<queue>:success|fail`. `queues` reports the `notify` and `submit` queues (the `paused` count is always `0`, see [Queue Metrics](#queue-metrics)); releases before v2.82.0 also listed `documents`, the indexing queue of the removed Document Store. See the [stats endpoint reference](/docs/api/get-v-1-stats) for every field.
 
 ## Prometheus Metrics
 
@@ -178,7 +219,7 @@ Open the Prometheus targets page (`/targets`) and confirm the EmailEngine job sh
 
 ### Metric Reference
 
-The tables below list every metric EmailEngine registers, from `server.js`. The Prometheus client's default Node.js process metrics (`process_cpu_seconds_total`, `process_resident_memory_bytes`, `nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds` and the rest of the `process_*` and `nodejs_*` family) are exposed alongside them; the Grafana dashboard's memory and CPU panels read those. They describe the process and its main thread only: `nodejs_eventloop_lag_seconds` does not see a blocked worker thread, which the per-thread gauges below do.
+The tables below list every metric EmailEngine registers, from `lib/metrics.js`. The Prometheus client's default Node.js process metrics (`process_cpu_seconds_total`, `process_resident_memory_bytes`, `nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds` and the rest of the `process_*` and `nodejs_*` family) are exposed alongside them; the Grafana dashboard's memory and CPU panels read those. They describe the process and its main thread only: `nodejs_eventloop_lag_seconds` does not see a blocked worker thread, which the per-thread gauges below do.
 
 #### Worker and Thread Metrics
 
@@ -190,6 +231,8 @@ The tables below list every metric EmailEngine registers, from `server.js`. The 
 | `unresponsive_workers` | Gauge | none | Worker threads that did not answer the last resource-usage poll |
 | `thread_event_loop_delay_max_seconds` | Gauge | `type`, `thread` | Longest event loop delay of one thread over the last 15 seconds. Since v2.85.0 |
 | `thread_event_loop_delay_p99_seconds` | Gauge | `type`, `thread` | 99th percentile event loop delay of one thread over the last 15 seconds. Since v2.85.0 |
+| `thread_heap_used_bytes` | Gauge | `type`, `thread` | V8 heap in use by one thread, as of the last 15-second reading. Since v2.86.0 |
+| `thread_heap_total_bytes` | Gauge | `type`, `thread` | V8 heap allocated by one thread, as of the last 15-second reading. Since v2.86.0 |
 
 `type` is one of `main`, `api`, `imap`, `webhooks`, `submit`, `export`, `smtp` and `imapProxy`; a type only appears once such a worker has run. `thread` is the thread ID shown on the Workers page; a replaced thread's series disappears with it. A thread whose event loop stays blocked for 60 seconds misses its heartbeats and is restarted, so a delay climbing toward that is the warning sign. Releases before v2.82.0 also had a `documents` type, the Document Store indexing worker.
 
@@ -209,6 +252,8 @@ The tables below list every metric EmailEngine registers, from `server.js`. The 
 | `oauth2_token_refresh` | Counter | `status`, `provider`, `statusCode` | Access token refresh attempts. `status` is `success` or `failure`; `provider` is `gmail`, the OAuth2 app's provider for Microsoft accounts (`outlook`), or `unknown` for a failed refresh requested through `GET /v1/account/{account}/oauth-token`; `statusCode` is the HTTP status of the token endpoint |
 | `oauth2_api_request` | Counter | `status`, `provider`, `statusCode` | Gmail API and MS Graph requests, with the same labels |
 | `outlook_subscriptions` | Gauge | `status` | MS Graph change-notification subscriptions by state: `valid`, `expired`, `unset`, `failed`, `pending` |
+| `outlook_missed_recovery` | Counter | `reason`, `outcome` | MS Graph missed-notification recovery passes. `reason` names what asked for the pass, for example `periodic` (the timer set by `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`), `missed` (a Graph `missed` lifecycle event) or `manual`; `outcome` is `recovered` when the pass found messages no change notification had announced, `none` otherwise. Since v2.82.1 |
+| `outlook_missed_recovered_messages` | Counter | `reason` | New messages announced by a recovery pass instead of by a change notification. Since v2.82.1 |
 
 The OAuth2 and subscription metrics, along with the Grafana dashboard, were added in EmailEngine v2.59.0.
 
@@ -233,23 +278,25 @@ Both were added in EmailEngine v2.82.0 and stay at zero until AI processing is e
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `queue_size` | Gauge | `queue`, `state` | Jobs in the `notify` and `submit` queues by state: `waiting`, `active`, `delayed`, `paused` |
+| `queue_size` | Gauge | `queue`, `state` | Jobs in the `notify`, `submit` and `export` queues by state: `waiting`, `active`, `delayed`, `paused`. The `export` series since v2.86.0 |
+| `queue_failed_jobs` | Gauge | `queue` | Failed jobs a queue still retains, that is deliveries that were given up on, for the same three queues. Since v2.86.0 |
 | `queues_processed` | Counter | `queue`, `status` | Jobs finished in the `notify` and `submit` queues; `status` is `completed` or `failed` |
 
-Since v2.79.1 the gauges are read from BullMQ's own counters. A paused queue holds its jobs in `waiting`, so the `paused` series stays at 0 and is kept only so existing dashboards do not break. Releases before v2.82.0 also reported a `documents` series for the indexing queue of the Document Store, which was removed with that feature.
+Since v2.79.1 the gauges are read from BullMQ's own counters. A queue whose count fails is skipped for that update and logged as `Queue length count failed`; the other queues and the Redis gauges still update. A paused queue holds its jobs in `waiting`, so the `paused` series stays at 0 and is kept only so existing dashboards do not break. Releases before v2.82.0 also reported a `documents` series for the indexing queue of the Document Store, which was removed with that feature.
 
 #### API Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `api_call` | Counter | `method`, `statusCode`, `route` | REST API calls by lowercase HTTP method, response status and route pattern, for example `route="/v1/account/{account}/submit"`. Admin UI requests are not counted |
+| `api_call_duration_seconds` | Histogram | `method`, `route` | Time from receiving a REST API request to sending the response, in seconds. Buckets: 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60. Since v2.86.0 |
 
 #### License and Configuration Metrics
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `license_days_remaining` | Gauge | none | Days until the license expires. `-1` for a license without an expiry, `0` when no license is registered |
-| `emailengine_config` | Gauge | `version`, `config` | Always `1` for the `version` series (`version="v2.82.0"`). The `config` series carry the values of `uvThreadpoolSize`, `workersImap`, `workersWebhooks` and `workersSubmission` |
+| `license_days_remaining` | Gauge | none | Days until the license expires. `-1` for a lifetime license or a subscription license without a fixed expiry, `0` when no license is active |
+| `emailengine_config` | Gauge | `version`, `config` | Always `1` for the `version` series (`version="v2.95.0"`). The `config` series carry the values of `uvThreadpoolSize`, `workersImap`, `workersWebhooks` and `workersSubmission` |
 
 #### Redis Metrics
 
@@ -356,6 +403,19 @@ queue_size{queue="notify",state="waiting"}
 queue_size{queue="submit",state="waiting"}
 ```
 
+**API latency, 95th percentile per route (seconds)**
+
+```promql
+histogram_quantile(0.95, sum by (le, route) (rate(api_call_duration_seconds_bucket[5m])))
+```
+
+**Event loop delay and heap per thread**
+
+```promql
+max by (type, thread) (thread_event_loop_delay_max_seconds)
+sum by (type) (thread_heap_used_bytes)
+```
+
 ## Key Metrics to Monitor
 
 ### Account Health
@@ -388,6 +448,15 @@ histogram_quantile(0.99, sum by (le) (rate(webhook_req_bucket[5m]))) > 5000
 ```
 
 The buckets are in milliseconds, so this fires when the slowest one percent of requests take more than five seconds.
+
+### Given-Up Deliveries
+
+```promql
+increase(queue_failed_jobs{queue="notify"}[1h]) > 0
+queue_failed_jobs{queue="submit"} > 0
+```
+
+A failed job is the record that a webhook or an outgoing message was given up on after its last attempt. Retry or inspect it in the [queue browser](#queue-browser). The gauge falls again as the retention limits remove old failed jobs (`EENGINE_QUEUE_KEEP_FAILED`, `EENGINE_QUEUE_KEEP_FAILED_AGE`), so alert on an increase rather than on the absolute count.
 
 ### Redis
 
@@ -553,7 +622,7 @@ Language-level APM agents instrument an application you build and run yourself. 
 
 The webhook, submission and export queues are BullMQ queues, and the admin interface has a browser for them at `/admin/queues`, reachable from the admin menu under **System** > **Queues**. It requires an admin login like the rest of `/admin`. Releases before v2.84.0 bundled the third-party Bull Board page at `/admin/bull-board`; that address now redirects to the queue browser.
 
-The overview shows every queue with the number of entries in each state, refreshed every few seconds. A queue's own page lists its entries one state at a time - as webhook deliveries, outgoing messages or exports rather than raw jobs - and an entry's page explains a failure in the worker's own terms, with the raw job record underneath for support cases. From there a failed delivery can be retried, a scheduled message sent now, an entry removed, and a queue paused or cleaned. [Queue management](/docs/advanced/queue-management) explains what each queue holds, and [Debugging webhooks](/docs/webhooks/overview#debugging-webhooks) walks through a failed delivery.
+The overview shows every queue with the number of entries in each state, refreshed every few seconds. A queue's own page lists its entries one state at a time - as webhook deliveries, outgoing messages or exports rather than raw jobs - and an entry's page explains a failure in the worker's own terms, with the raw job record underneath for support cases. From there a failed delivery can be retried, a scheduled message sent now, an entry removed, and a queue paused or cleaned. The export queue is read-only in the browser: an export is managed, and cancelled, from its account's page. [Queue management](/docs/advanced/queue-management) explains what each queue holds, and [Debugging webhooks](/docs/webhooks/overview#debugging-webhooks) walks through a failed delivery.
 
 ## Workers Page
 

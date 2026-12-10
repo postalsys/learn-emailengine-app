@@ -6,7 +6,7 @@ description: How to send multiple emails in the same conversation thread
 
 # Sending Threaded Messages
 
-To keep a sequence of outgoing messages in one conversation, control the `Message-ID` and `References` headers. This page walks through a three-message sequence, then covers when to let EmailEngine build the headers instead, and how to find out when a receiving server rewrote a `Message-ID`.
+To keep a sequence of outgoing messages in one conversation, control the `Message-ID` and `References` headers. This page walks through a three-message sequence, then covers when to let EmailEngine build the headers instead, and how to find out when the server that accepted a message rewrote its `Message-ID`.
 
 ## Why Manual Threading is Needed
 
@@ -123,9 +123,9 @@ EmailEngine then:
 - Sets `In-Reply-To` to the referenced message's `Message-ID` for `reply` and `reply-all`
 - Derives the subject with a `Re:` or `Fwd:` prefix unless you supply one
 - Fills in the recipients of a reply
-- Flags the referenced message `\Answered` once a reply is sent, or `$Forwarded` once a forward is sent
+- Flags the referenced message `\Answered` once a reply is sent, or `$Forwarded` once a forward is sent, when the message is delivered over SMTP. Gmail API and Microsoft Graph accounts send through the provider's API and leave the referenced message's flags unchanged
 
-On a **Gmail API** account, `reference.threadId` attaches the outgoing message to a Gmail thread directly. It is the thread ID from the message listing, and it can stand on its own without `reference.message`; a `reference` object has to carry one or the other. When both are given, `threadId` wins over the thread of the referenced message. IMAP and Microsoft Graph accounts ignore it, because those backends thread on the headers.
+On a **Gmail API** account, `reference.threadId` attaches the outgoing message to a Gmail thread directly. It is the thread ID from the message listing, and it can stand on its own without `reference.message`; a `reference` object has to carry one or the other. With `reference.message` alone, the outgoing message joins the thread of the referenced message. When both are given, `threadId` wins over the thread of the referenced message. IMAP and Microsoft Graph accounts ignore it, because those backends thread on the headers.
 
 **When to use the reference API:**
 
@@ -169,9 +169,9 @@ See [Replies and forwards](/docs/sending/replies-forwards) for every `reference`
 
 ### Message-ID Rewriting by Mail Servers
 
-**Problem:** Some servers replace the `Message-ID` you set. The recipient then sees a different ID from the one you stored, and a follow-up that references the stored one does not thread.
+**Problem:** Some sending servers replace the `Message-ID` you set. The recipient then sees a different ID from the one you stored, and a follow-up that references the stored one does not thread.
 
-**Detection:** the `messageSent` webhook carries the final `Message-ID` as `messageId` and the one EmailEngine sent as `originalMessageId`. The two differ when the receiving server rewrote it:
+**Detection:** the `messageSent` webhook carries the final `Message-ID` as `messageId` and the one EmailEngine sent as `originalMessageId`. The two differ when the server that accepted the message rewrote it:
 
 ```json
 {
@@ -194,8 +194,10 @@ See [Replies and forwards](/docs/sending/replies-forwards) for every `reference`
 EmailEngine learns the final ID in these cases:
 
 - **Outlook and Microsoft 365 SMTP**: the `250 2.0.0 OK` reply names the new ID when it ends in `.prod.outlook.com`, and EmailEngine reads it from there
-- **Amazon SES SMTP**: the `250 Ok <uuid>` reply carries the SES message ID, from which EmailEngine builds `<uuid@<region>.amazonses.com>`. Recognized when the SMTP host ends in `.amazonaws.com` or `.awsapps.com`
+- **Amazon SES SMTP**: the `250 Ok <uuid>` reply carries the SES message ID, from which EmailEngine builds `<uuid@<region>.amazonses.com>` (`<uuid@email.amazonses.com>` in `us-east-1`). Recognized when the SMTP host ends in `.amazonaws.com` or `.awsapps.com` and names an AWS region
 - **Gmail API**: EmailEngine reads the sent message back to get the `Message-ID` Gmail stored
+
+On Microsoft Graph accounts the sent message is not read back, so both fields carry the ID EmailEngine sent.
 
 **Solution:** Handle `messageSent`, and whenever `messageId` differs from `originalMessageId`, replace the stored ID with `messageId`. Use that value in every later `References` header. On an SMTP delivery `originalMessageId` is present only when the ID was rewritten; on Gmail API and Microsoft Graph accounts it is always present, so compare the two rather than testing for its presence.
 

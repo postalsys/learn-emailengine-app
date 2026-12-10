@@ -14,7 +14,7 @@ EmailEngine manages the certificates for the listeners it runs itself:
 | [IMAP proxy](/docs/receiving/imap-proxy-server) | The `imapProxyServerTLSEnabled` setting is on |
 | API and admin interface | `EENGINE_API_TLS=true` |
 
-All three are configured on one page, **Configuration > TLS Certificates** (`/admin/config/tls`), and all three ask the same resolver which certificate to serve.
+All three are configured on one page, **Configuration > TLS certificates** (`/admin/config/tls`), and all three ask the same resolver which certificate to serve.
 
 This page is about certificates EmailEngine *presents*. Whether a connection *to* a mail server is encrypted, and whether its certificate is checked, is a per-account setting covered in [IMAP and SMTP configuration](/docs/accounts/imap-smtp#ssltls-configuration).
 
@@ -26,7 +26,7 @@ Since v2.80.0 certificate handling is unified across the three listeners, and th
 
 ## Where a certificate comes from
 
-Every certificate the instance holds is listed in the **Certificates** table of the TLS Certificates page, under an id the settings refer to it by:
+Every certificate the instance holds is listed in the **Certificates** table of the TLS certificates page, under an id the settings refer to it by:
 
 | Id | Certificate | Where it lives |
 |----|-------------|----------------|
@@ -54,7 +54,7 @@ Choosing a default never takes a name's own certificate away. A default of `manu
 
 ## Which hostnames get a certificate
 
-The list is the hostname of the **Service URL**, followed by anything in the `tlsHostnames` setting (**Additional hostnames** on the TLS Certificates page, one per line). Names are lower-cased and deduplicated, and the Service URL hostname is always first.
+The list is the hostname of the **Service URL**, followed by anything in the `tlsHostnames` setting. On the TLS certificates page each name is a row of the **Hostnames** table: the input in the table header adds a name, and **Remove hostname** in a row's menu removes it. Both take effect immediately, without a separate save. The Service URL hostname is set on **Configuration > General** and cannot be removed here. Names are lower-cased and deduplicated, and the Service URL hostname is always first.
 
 Each name gets **its own certificate**, selected per connection by SNI. That is what lets the built-in SMTP server on `smtp.example.com` hold a certificate for that name while the admin interface is on `emailengine.example.com`.
 
@@ -70,7 +70,7 @@ These are skipped when ordering, and served from the uploaded or self-signed sou
 - Single-label names with no dot, such as `mailserver`
 - Names ending in `.local`, `.lan`, `.internal`, `.home.arpa` or `.localhost`
 
-The admin page says so on the hostname's card rather than offering a button whose only outcome is an error.
+The admin page says so on the hostname's row rather than offering a button whose only outcome is an error.
 
 ## Default certificate per listener
 
@@ -113,15 +113,15 @@ Nothing else is required. There is no DNS API to configure and no separate ACME 
 
 ### Check reachability
 
-The **Check reachability** button on each hostname's card arms a short-lived token, then makes the exact request Let's Encrypt will make against the instance's own public name. It reports what actually failed - no DNS record, a port 80 answered by something else, a path that returns content from a different server - instead of leaving you with an opaque ACME error minutes later. The probe is valid for 120 seconds and the request times out after 20.
+**Check reachability** in a hostname's row menu arms a short-lived token, then makes the exact request Let's Encrypt will make against the instance's own public name. It reports what actually failed - no DNS record, a port 80 answered by something else, a path that returns content from a different server - instead of leaving you with an opaque ACME error minutes later. The probe is valid for 120 seconds and the request times out after 20.
 
 ### Ordering and renewal
 
-Nothing orders a certificate on a page render or a checkbox click. A background reconciler in the primary API worker owns every reason a certificate might be ordered, including renewal, and the **Request certificate** button asks it to run now rather than doing the work itself. Progress arrives in the admin interface over the change feed, so no request is held open for the length of an order.
+Nothing orders a certificate on a page render or a checkbox click. A background reconciler in the primary API worker owns every reason a certificate might be ordered, including renewal, and the **Request** button on a hostname's row (**Renew now** in its menu once a certificate exists, **Request certificates** in the page header for every name) asks it to run now rather than doing the work itself. Progress arrives in the admin interface over the change feed, so no request is held open for the length of an order.
 
 The reconciler runs every 10 minutes and, per hostname:
 
-- Orders when there is no valid certificate, retrying at most every 15 minutes after a failure.
+- Orders when there is no valid certificate, retrying at most every 15 minutes after a failure. A *first* order is placed automatically only while some listener has TLS switched on (`EENGINE_API_TLS`, or TLS enabled on the SMTP server or the IMAP proxy). Behind a TLS-terminating reverse proxy, with no listener serving TLS, nothing is ordered and the hostname's status reads **Not requested**. The **Request** button is not gated, and neither is the renewal of a certificate that already exists.
 - Skips a certificate that was checked within the last 8 hours.
 - Otherwise asks Let's Encrypt through [ACME Renewal Information](https://datatracker.ietf.org/doc/draft-ietf-acme-ari/) whether the certificate should be replaced yet, falling back to a threshold scaled to the lifetime the certificate authority issued. Asking matters for the one case a fixed threshold handles badly: a mass revocation, where the CA needs certificates replaced well before their own schedule.
 
@@ -144,11 +144,11 @@ EENGINE_ACME_DIRECTORY_URL=https://acme-staging-v02.api.letsencrypt.org/director
 EENGINE_ACME_ENVIRONMENT=emailengine-staging
 ```
 
-Staging certificates are signed by a root nobody trusts, so every client refuses them. The TLS Certificates page shows a warning banner for as long as an instance is pointed at a staging directory.
+Staging certificates are signed by a root nobody trusts, so every client refuses them. The TLS certificates page shows a warning banner for as long as an instance is pointed at a staging directory.
 
 ## Uploading your own certificate
 
-**Upload a certificate** on the TLS Certificates page takes a PEM certificate, an optional chain, a PEM private key, and a passphrase if the key is encrypted. The passphrase is used to read the key and is not stored.
+**Upload a certificate** in the Certificates table of the TLS certificates page (`/admin/config/tls/upload`, **Replace uploaded certificate** once one is stored) takes a PEM certificate, an optional chain, a PEM private key, and a passphrase if the key is encrypted. The passphrase is used to read the key and is not stored.
 
 Everything is validated before anything is written. A certificate that does not parse, a key that does not parse, or a pair that does not match is refused at upload time rather than stored and discovered at the next restart, with the listener down and the admin interface still showing the certificate as installed.
 
@@ -166,7 +166,7 @@ The key is unique to the installation and stored encrypted; no other copy of Ema
 Clients have no way to establish that it is genuine. Either pin the SHA-256 fingerprint shown on the page, or configure the client to accept the certificate. Do not treat a listener on a self-signed certificate as equivalent to one on an issued certificate.
 :::
 
-**Generate a new one** on the page replaces it. Anything that pinned the old fingerprint has to be updated.
+**Regenerate** in the self-signed certificate's row menu replaces it. Anything that pinned the old fingerprint has to be updated.
 
 Before this fallback existed, a listener with TLS switched on and no certificate refused to start with `ETLSNOCERT` and crash-looped, while the admin interface described a self-signed certificate that was never generated.
 

@@ -50,7 +50,7 @@ f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc
 
 This is the value API clients send in the `Authorization: Bearer` header. It is shown once; EmailEngine keeps only its hash.
 
-`-s` picks the scope (`*`, `api`, `metrics`, `smtp`, `imap-proxy` or `mcp`, repeatable), `-d` sets the description and `-a` binds the token to one account. See [Token Scopes](/docs/api-reference/access-tokens#token-scopes) and [Account-Specific Tokens](/docs/api-reference/access-tokens#account-specific-tokens) for what each choice allows.
+`-s` picks the scope (`*`, `api`, `metrics`, `smtp`, `imap-proxy`, or an MCP scope with its access level such as `mcp:read` or `mcp-manage:observe`; repeatable), `-d` sets the description and `-a` binds the token to one account. An MCP scope cannot be combined with the others. See [Token Scopes](/docs/api-reference/access-tokens#token-scopes) and [Account-Specific Tokens](/docs/api-reference/access-tokens#account-specific-tokens) for what each choice allows.
 
 ### 2. Export the token
 

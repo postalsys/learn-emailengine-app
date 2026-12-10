@@ -35,6 +35,7 @@ EmailEngine offers **field-level encryption** that encrypts all sensitive fields
 - SMTP passwords
 - OAuth access tokens
 - OAuth refresh tokens
+- The CalDAV and CardDAV password of an IMAP account (see [Calendars, contacts and tasks](/docs/calendars-contacts))
 
 **OAuth2 applications** (`clientSecret`, `serviceKey`, `externalAccount` and `accessToken` in the app record):
 
@@ -91,6 +92,8 @@ When you enable `EENGINE_SECRET` on an instance with existing accounts:
 
 This means you can enable encryption without downtime, but for full protection you should run the `emailengine encrypt` migration tool to encrypt all existing credentials.
 
+**Configuration** > **Security** shows the current state as **Data encryption: On** or **Off** in the **Secrets and encryption** card, with a **Not recommended** warning while it is off. It is a status line, not a control: only `EENGINE_SECRET` changes it, at startup.
+
 ## Enabling Encryption on New Instance
 
 If you don't have any email accounts set up yet, this is the easiest approach.
@@ -124,11 +127,11 @@ Every credential stored from now on is encrypted.
 :::tip
 Don't provide environment variables using the `export` command in production. Instead:
 
-**SystemD Service**:
+**SystemD Service** (a root-only file named by `EnvironmentFile=` in the unit, because unit files are world-readable; see [SystemD Service](/docs/deployment/systemd#3-write-the-environment-file)):
 
 ```ini
-[Service]
-Environment="EENGINE_SECRET=secret-password"
+# /etc/emailengine/emailengine.env
+EENGINE_SECRET=secret-password
 ```
 
 **Docker Compose**:
@@ -289,6 +292,8 @@ The first number in each count is how many records were rewritten, the second ho
 
 :::warning[Check for "Could not process" lines before starting EmailEngine again]
 A value that none of the supplied secrets could decrypt is reported on stderr as `Could not process "imap.auth.pass" for user123. Check decryption secrets.` (the field and record vary) and is left untouched, so it remains readable only with the **old** secret. Whatever owns it breaks on next use, with no self-healing path. Keep the old secret until a run completes without such lines.
+
+The `encrypt` command does not rewrite the CalDAV and CardDAV password of an account (v2.95.0). After a rotation that password stays under the old secret and fails to decrypt; enter it again on the account afterwards.
 
 Rotating everything requires EmailEngine v2.77.0 or newer. Earlier versions reported `Updated 0/0 SMTP gateways` because they read the wrong index and never visited a gateway, left the `externalAccount` field of OAuth2 apps using workload identity federation under the old secret, and never touched the TLS private keys, while exiting successfully.
 :::
@@ -547,10 +552,11 @@ If migration fails:
 
    `redis-cli --rdb` only takes a snapshot; it cannot load one. Restoring means stopping Redis, replacing its `dump.rdb` with the backup, and starting Redis again. See [Redis Configuration](/docs/configuration/redis) for where that file lives on your install.
 
-3. **Start without encryption**
+3. **Start with the configuration the backup was taken under**
+
+   Remove `EENGINE_SECRET` from the service's environment (or restore the old value, if the backup was already encrypted), then start:
 
    ```bash
-   unset EENGINE_SECRET
    sudo systemctl start emailengine
    ```
 

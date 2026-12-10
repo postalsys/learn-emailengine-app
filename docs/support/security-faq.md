@@ -12,7 +12,7 @@ Common questions about how EmailEngine stores, secures, and encrypts email accou
 
 EmailEngine stores every credential it holds in **Redis**:
 
-- IMAP and SMTP passwords
+- IMAP and SMTP passwords, and the CalDAV and CardDAV password of an account
 - OAuth2 access tokens and refresh tokens
 - OAuth2 application client secrets, service account keys, and external account configurations
 - SMTP gateway passwords
@@ -24,7 +24,7 @@ Not as a copy of the mailbox. EmailEngine reads messages from the mail server on
 
 Content does pass through Redis in two cases:
 
-- A submitted message is stored in Redis, in full, from submission until it is delivered, so that the queue can retry it. It is removed once delivery succeeds or the attempts run out
+- A submitted message is stored in Redis, in full, from submission until it is delivered, so that the queue can retry it. It is removed once delivery succeeds. When the attempts run out, the content of the newest failed messages is kept so they can be retried by hand: by default 100 messages and at most 100MB in total, removed oldest first and once the failed job itself expires (7 days by default). `queueKeepFailedContent` set to `0` (or `EENGINE_QUEUE_KEEP_FAILED_CONTENT=0`) keeps none; see [Compliance](/docs/deployment/compliance#what-emailengine-stores)
 - Webhook payloads waiting in the notify queue carry whatever the payload includes; with `notifyText` or `notifyAttachments` enabled, that is message content
 
 Neither is encrypted by `EENGINE_SECRET`, which covers credentials only. The Document Store, which indexed message content in Elasticsearch, was removed in EmailEngine v2.82.0.
@@ -85,7 +85,9 @@ Only as a SHA-256 hash. The token value is shown once, when it is created, and c
 
 ## How are admin sessions protected?
 
-The admin interface sets a session cookie named `ee`. It is sealed with a key EmailEngine generates on first start and stores encrypted in Redis, so it cannot be read or forged without that key. The cookie is marked `Secure` when `serviceUrl` uses `https://`, and `SameSite=Lax`. Changing the admin password ends every existing session at once.
+The admin interface sets a session cookie named `ee`. It is sealed with a key EmailEngine generates on first start and stores encrypted in Redis, so it cannot be read or forged without that key. The cookie is marked `Secure` when `serviceUrl` uses `https://`, and `SameSite=Lax`. Changing the admin password ends every existing session at once, and **Sign out everywhere** on **Account** > **Security** does the same without a password change.
+
+A copied session cookie works from any machine until the session ends. Since v2.87.2 the `dbscEnabled` setting (**Device-bound admin sessions** on **Configuration** > **Security**, beta, off by default) binds each session to a key held in the device's security hardware on browsers that support it, so a copied cookie stops working within ten minutes. See [Device-Bound Sessions](/docs/deployment/admin-authentication#device-bound-sessions-beta).
 
 ## What do the logs contain?
 
@@ -95,7 +97,7 @@ The exception is raw protocol logging: `EENGINE_LOG_RAW=true` writes the IMAP co
 
 ## What does EmailEngine send out?
 
-An instance with a subscription license validates the key against `postalsys.com` at startup after an upgrade and then on the schedule the validation response sets: at most 30 days apart, and never closer together than 24 hours. That request carries the license key, the EmailEngine version, an instance ID, and an anonymized feature beacon; `EENGINE_BEACON_DISABLED=true` removes the beacon. The beacon itself holds enable flags, provider type names, coarse magnitude tiers rather than counts, usage booleans, and runtime context such as the Node.js version and CPU architecture. No email content, addresses, URLs, or credentials leave the server. A trial key and any other time-limited key are verified offline and make no request at all. [Licensing](/docs/licensing#what-a-licensed-instance-sends-home) and [Compliance](/docs/deployment/compliance#no-developer-access) describe the request in full.
+An instance with a subscription license validates the key against `postalsys.com` at startup after an upgrade and then on the schedule the validation response sets: at most 30 days apart, and never closer together than 24 hours. That request carries the license key, the EmailEngine version, an instance ID, and an anonymized feature beacon; `EENGINE_BEACON_DISABLED=true` removes the beacon. The beacon itself holds enable flags, provider type names, coarse magnitude tiers rather than counts, usage booleans, and runtime context such as the Node.js version and CPU architecture. No email content, addresses, URLs, or credentials leave the server. A perpetual license makes no request at all. A trial is verified offline, and since v2.94.0 an active trial checks in once a day with the beacon unless `EENGINE_BEACON_DISABLED` is set. A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) (Developer plan or Starter) may require the beacon and error reports to the EmailEngine developers whatever the settings say, and pauses the instance after 14 days without a successful online check. [Licensing](/docs/licensing#what-a-licensed-instance-sends-home) and [Compliance](/docs/deployment/compliance#no-developer-access) describe the request in full.
 
 ## Is there a software bill of materials?
 

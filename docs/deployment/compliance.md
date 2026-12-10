@@ -21,12 +21,13 @@ EmailEngine stores the following data in [Redis](/docs/configuration/redis):
 | **Message index** | Message UIDs, flags, email IDs, labels, folder structure | No | Until account deleted or [flushed](/docs/api/put-v-1-account-account-flush) |
 | **OAuth2 applications** | Client IDs, client secrets, service account keys | Secrets and keys yes, client IDs no | Until removed |
 | **Application settings** | Webhook URLs, [API tokens](/docs/api-reference/access-tokens) | No | Persistent |
-| **Queue jobs** | Pending emails, webhook deliveries | No | Until delivered; jobs that failed every attempt are kept for 7 days, the newest 500 per queue (`EENGINE_QUEUE_KEEP_FAILED_AGE`, `EENGINE_QUEUE_KEEP_FAILED`) |
+| **Queue jobs** | Pending emails, webhook deliveries | No | Until delivered; jobs that failed every attempt are kept for 7 days, at least the newest 500 per queue, and the raw content of the newest 100 failed messages (up to 100MB in total) is kept so they can be retried |
+| **Calendar, contact and task index** | Item IDs and versions, used to detect changes | No | Until account deleted. Item content is read from the provider and not stored; see [Calendars, contacts and tasks](/docs/calendars-contacts) |
 | **Logs** | Connection events, errors | No | [Configurable](/docs/advanced/logging) (off by default; 10,000 entries per account when enabled) |
 
 \* Encryption requires [`EENGINE_SECRET`](/docs/deployment/encryption) to be configured. Without it, all data is stored in cleartext.
 
-Queue job entries are the one place message-derived data can linger. A completed job is removed as soon as it finishes unless the **Completed job history limit** setting (**Configuration** > **General**) keeps a bounded number for debugging. Failed jobs are kept by default, the newest 500 per queue for 7 days, and a failed webhook entry carries the payload it tried to deliver, so on a deployment with strict retention rules shorten `EENGINE_QUEUE_KEEP_FAILED_AGE`. See [Queue Management](/docs/advanced/queue-management).
+Queue job entries are the one place message-derived data can linger. A completed job is removed as soon as it finishes unless the **Completed job history limit** setting (**Configuration** > **General**) keeps a bounded number for debugging. Failed jobs are kept by default, at least the newest 500 per queue for 7 days, and a failed webhook entry carries the payload it tried to deliver. A failed outgoing message also keeps its raw content, for the newest 100 failed messages and up to 100MB in total, so it can be retried from the queue browser. On a deployment with strict retention rules, lower these on **Configuration** > **General** (**Failed job limit**, **Failed job retention (days)**, **Retryable failed messages**, **Retryable message content (MB)**; the `queueKeepFailed`, `queueKeepFailedAge`, `queueKeepFailedContent` and `queueKeepFailedContentSize` settings) or pin them with `EENGINE_QUEUE_KEEP_FAILED`, `EENGINE_QUEUE_KEEP_FAILED_AGE`, `EENGINE_QUEUE_KEEP_FAILED_CONTENT` and `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE`, which take precedence over the settings. `0` retryable messages keeps no content. See [Queue Management](/docs/advanced/queue-management).
 
 API access tokens are a special case: they are never stored in recoverable form. Only a SHA-256 hash of each token is kept, so a token cannot be read back after it is created (whether or not `EENGINE_SECRET` is set).
 
@@ -52,15 +53,15 @@ EmailEngine is fully self-hosted. EmailEngine developers have no access to your 
 
 **Outbound connections:** EmailEngine makes limited outbound requests for operational purposes:
 
-- `postalsys.com` - License validation for subscription licenses. The daily validation request sends your license key, a stable instance ID, and an anonymized feature beacon (described below). Perpetual licenses are verified offline and never make this request.
+- `postalsys.com` - License validation for subscription licenses, including the Developer plan and Starter keys. The validation request, at most daily, sends your license key, a stable instance ID, and an anonymized feature beacon (described below). An active trial checks in once a day with the beacon only (since v2.94.0), and an instance with no license or a trial asks which plans it is offered when an admin opens the License page, at most once a day. Perpetual licenses are verified offline and never make a request. See [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home).
 - `api.github.com` - Version update checks (optional, for admin dashboard notifications). Nothing is sent beyond a standard User-Agent header. Disable with `EENGINE_UPDATE_CHECK_DISABLED=true` (since EmailEngine v2.76.0).
 - `sentry.emailengine.dev` - Error reports, only while the `sentryEnabled` setting is on (described below). Reports go to this instance, run by the EmailEngine developers, unless `sentryDsn` or the `SENTRY_DSN` environment variable names your own Sentry server.
 
 None of these requests includes email content, message headers, or credentials. See [Outbound Connection Whitelist](/docs/deployment/security#outbound-connection-whitelist) for the complete list of external domains, including those used by optional features such as OAuth2 providers, AI processing, and account autodiscovery.
 
-**Error reporting (Sentry):** Off by default, with one exception: activating a trial license switches `sentryEnabled` on (since EmailEngine v2.79.0), so that failures on evaluation instances reach the developers. The trial default lasts only while you have never set `sentryEnabled` yourself; activating a full license or removing the license switches it back off, and any explicit write to the setting (the **Configuration** > **Logging** page, `POST /v1/settings`, or `EENGINE_SETTINGS`) makes your choice permanent. A report carries the exception message and stack trace, the EmailEngine version and worker name, the instance ID and license key, the ID of the account the error concerned when there is one, and a few fields of context such as the log message and the mailbox path involved. It does not carry message content or credentials. To keep reports in-house, set `sentryDsn` to your own server; setting the `SENTRY_DSN` environment variable pins that choice and makes the runtime settings irrelevant.
+**Error reporting (Sentry):** Off by default, with one exception: activating a trial license switches `sentryEnabled` on (since EmailEngine v2.79.0), so that failures on evaluation instances reach the developers. The trial default lasts only while you have never set `sentryEnabled` yourself; activating a full license or removing the license switches it back off, and any explicit write to the setting (the **Configuration** > **Logging** page, `POST /v1/settings`, or `EENGINE_SETTINGS`) makes your choice permanent. A report carries the exception message and stack trace, the EmailEngine version and worker name, the instance ID and license key, the ID of the account the error concerned when there is one, and a few fields of context such as the log message and the mailbox path involved. It does not carry message content or credentials. To keep reports in-house, set `sentryDsn` to your own server; setting the `SENTRY_DSN` environment variable pins that choice and makes the runtime settings irrelevant. A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) that requires error reports overrides all of this: reports go to the developers' Sentry, with email addresses and message content removed, whatever the settings and `SENTRY_DSN` say.
 
-**Anonymized feature beacon:** The license validation request includes a compact, anonymized snapshot of how the instance is configured - which features are enabled (for example webhooks, OAuth2 providers, or AI processing), coarse magnitude tiers (buckets, not exact counts) for accounts and other entities, the list of mail providers in use, and runtime context such as the Node.js version and CPU architecture. It never includes email content, email addresses, URLs, credentials, or other personal data. Set `EENGINE_BEACON_DISABLED=true` to disable it.
+**Anonymized feature beacon:** The license validation request includes a compact, anonymized snapshot of how the instance is configured - which features are enabled (for example webhooks, OAuth2 providers, or AI processing), coarse magnitude tiers (buckets, not exact counts) for accounts and other entities, the list of mail providers in use, and runtime context such as the Node.js version and CPU architecture. It never includes email content, email addresses, URLs, credentials, or other personal data. Set `EENGINE_BEACON_DISABLED=true` to disable it, which also stops a trial's daily check-in and the plan offers request. A limited license that requires the beacon ignores the variable.
 
 ### Data Flow
 
@@ -90,7 +91,7 @@ flowchart LR
 EmailEngine supports **AES-256-GCM** field-level encryption for all sensitive data.
 
 **Encrypted when [`EENGINE_SECRET`](/docs/deployment/encryption) is set:**
-- IMAP/SMTP passwords
+- IMAP/SMTP passwords, and the CalDAV/CardDAV password of an account
 - OAuth access and refresh tokens
 - OAuth2 application client secrets and service account keys
 - Secrets held in settings, such as the SMTP server password and the OpenAI API key
@@ -245,7 +246,7 @@ Since EmailEngine is self-hosted software, compliance certifications (SOC 2, ISO
 For compliance audits, EmailEngine provides:
 
 - **Structured logs** - JSON format on stdout, compatible with SIEM systems
-- **Token usage records** - Each access token records when it was last used and from where, visible under Access Tokens in the admin interface
+- **Token usage records** - Each access token records when it was last used and from where, visible under **Integrations** > **Access Tokens** in the admin interface. With the **Access token audit log** setting (`tokenAuditLog`, **Configuration** > **Security**, off by default) each token also keeps a log of its requests; see [Audit Log](/docs/api-reference/access-tokens#audit-log)
 - **Per-account connection logs** - IMAP session logs, when enabled for an account
 - **Account activity** - Connection states and sync state, via the API and the admin interface
 - **Dependency inventory** - An SPDX software bill of materials for the running build

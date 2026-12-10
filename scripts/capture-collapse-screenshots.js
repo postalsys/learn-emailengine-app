@@ -47,9 +47,9 @@ function fromEmailEngine(modulePath) {
 const { chromium, request: playwrightRequest } = fromEmailEngine(
   "node_modules/playwright",
 );
-const MailComposer = fromEmailEngine(
-  "node_modules/nodemailer/lib/mail-composer",
-);
+// resolved as a package subpath: nodemailer 10 serves it from dist/ through its exports map
+const MailComposer = require("module")
+  .createRequire(path.join(EE_REPO, "package.json"))("nodemailer/lib/mail-composer");
 const { createUsableTestAccount, etherealAccountPayload } = fromEmailEngine(
   "test/helpers/ethereal",
 );

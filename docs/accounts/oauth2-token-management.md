@@ -78,11 +78,11 @@ flowchart LR
 
 ### Step 1: Configure OAuth2 Scopes
 
-When creating your OAuth2 application (Google Cloud Console or Azure AD), request all scopes you need.
+When creating your OAuth2 application (Google Cloud console or Microsoft Entra), request all scopes you need.
 
 #### Google Example
 
-In Google Cloud Console, add all required scopes:
+In the Google Cloud console, add all required scopes on the **Data Access** page of the **Google Auth Platform**:
 
 | Scope | Purpose |
 |-------|---------|
@@ -93,7 +93,7 @@ In Google Cloud Console, add all required scopes:
 
 #### Microsoft Example
 
-In Azure AD, add all required permissions:
+In the Microsoft Entra app registration, under **API permissions**, add all required delegated permissions:
 
 | Permission | Purpose |
 |------------|---------|
@@ -104,18 +104,20 @@ In Azure AD, add all required permissions:
 | `offline_access` | Token refresh capability |
 
 :::warning[Microsoft Scope Compatibility]
-Additional OAuth2 scopes with Microsoft accounts are only supported when using the **MS Graph API backend** (Mail.\* scopes). If you configure EmailEngine to use IMAP/SMTP (IMAP.AccessAsUser.All, SMTP.Send scopes), those access tokens are valid **only for IMAP/SMTP** and cannot be used with other Microsoft Graph APIs like Calendars or Files.
+Additional OAuth2 scopes with Microsoft accounts are only supported when using the **MS Graph API backend** (Mail.\* scopes). If you configure EmailEngine to use IMAP/SMTP (IMAP.AccessAsUser.All, SMTP.Send scopes), the token the OAuth2 Token API returns is valid **only for IMAP/SMTP** and cannot be used with other Microsoft Graph APIs like Calendars or Files.
+
+The **Calendars**, **Contacts** and **Tasks** rows of the app's **Access** card are an exception for EmailEngine's own use: on an IMAP/SMTP app, EmailEngine obtains a separate Graph token for them internally. That token is not what the OAuth2 Token API returns. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
 :::
 
 ### Step 2: Configure Additional Scopes in EmailEngine
 
-When setting up the OAuth2 application in EmailEngine, add extra scopes to the **Additional scopes** field in the collapsible **Custom scopes** section at the bottom of the form.
+When setting up the OAuth2 application in EmailEngine, add extra scopes to the **Custom** row of the **Access** card: type each scope and press Enter. Through the API the same list is the `extraScopes` field of [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2) and [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app). Calendar, contacts and tasks scopes do not need to be typed: set the **Calendars**, **Contacts** or **Tasks** row to **Read only** or **Read and write** instead (API fields `calendarAccess`, `contactsAccess`, `tasksAccess`).
 
 **Google Example:**
 
 Navigate to **Integrations** > **OAuth2 Apps**, open your Gmail app and click **Edit app**.
 
-**Additional scopes** field:
+**Custom** scopes:
 
 ```
 https://www.googleapis.com/auth/calendar
@@ -124,14 +126,14 @@ https://www.googleapis.com/auth/postmaster.readonly
 
 **Microsoft Example:**
 
-The same field, with scopes from `https://graph.microsoft.com/`:
+The same row, with scopes from `https://graph.microsoft.com/`:
 
 ```
 https://graph.microsoft.com/Calendars.ReadWrite
 https://graph.microsoft.com/Files.Read
 ```
 
-Adding a delegated permission in Azure AD is not enough on its own: EmailEngine only requests the scopes it is configured with, so a permission the user is never asked to consent to does not end up in the token. The app must use the **MS Graph API** base scope; a Microsoft token is issued for one resource, so `graph.microsoft.com` scopes cannot be combined with the IMAP/SMTP base scope (see [Additional scopes](/docs/accounts/oauth2-setup#additional-scopes)).
+Adding a delegated permission in Microsoft Entra is not enough on its own: EmailEngine only requests the scopes it is configured with, so a permission the user is never asked to consent to does not end up in the token. The app must use the **MS Graph API** connection; a Microsoft token is issued for one resource, so `graph.microsoft.com` scopes cannot be combined with the IMAP/SMTP base scope (see [Additional scopes](/docs/accounts/oauth2-setup#additional-scopes)).
 
 ### Step 3: Enable OAuth2 Token API Endpoint
 
@@ -140,7 +142,7 @@ For security, the OAuth2 token API endpoint is **disabled by default**.
 **To enable via Web UI:**
 
 1. Navigate to **Configuration** > **Security**
-2. Check **Allow OAuth2 Token Access via API**
+2. Check **Allow OAuth2 token access via API**
 3. Click **Save**
 
 **To enable via environment variable:**
@@ -159,13 +161,13 @@ Make sure the APIs you want to use are enabled in the provider console.
 
 **Google Cloud Console:**
 
-Navigate to **APIs & Services** > **Enabled APIs and services**.
+Navigate to **APIs & Services** > **Enabled APIs & services**. For Gmail apps, the footer of the app's **Access** card in EmailEngine names the APIs its own scopes need (Gmail API, Google Calendar API, People API, Google Tasks API).
 
 Search for and enable required APIs (e.g., "Google Calendar API", "Gmail Postmaster API").
 
-**Azure AD:**
+**Microsoft Entra:**
 
-Permissions added in Azure AD are automatically linked to their respective APIs.
+Permissions added in Microsoft Entra are linked to their respective APIs; there is nothing to enable separately.
 
 ### Step 5: Add Accounts
 
@@ -239,7 +241,7 @@ A stored token that has expired, or expires within the next 30 seconds, is refre
 | **Gmail password changed**            | Token invalidated when Gmail scopes are present                                                         |
 | **Too many refresh tokens issued**    | Google keeps at most 100 refresh tokens per account per client ID; the oldest is invalidated when a new one is issued past that limit |
 | **Consent was time-bounded**          | If user granted time-based access, it expires accordingly                                               |
-| **OAuth consent screen in "Testing"** | For external apps in Testing mode, refresh tokens expire after 7 days. Move to Production to avoid this |
+| **App in "Testing" (Google Auth Platform > Audience)** | For external apps in Testing mode, refresh tokens expire after 7 days. Move to Production to avoid this |
 
 :::warning[Testing Mode Expiration]
 If your Google OAuth app is in "Testing" status, refresh tokens expire after **7 days**. Publish your app to "In production" status to get long-lived refresh tokens.
@@ -262,7 +264,7 @@ If your Google OAuth app is in "Testing" status, refresh tokens expire after **7
 | Condition                                   | Explanation                                                                                |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | **User revokes consent**                    | User removes app permissions via https://myapps.microsoft.com                              |
-| **Admin revokes or disables the app**       | Admin can revoke the service principal in Azure AD Enterprise Applications                 |
+| **Admin revokes or disables the app**       | Admin can revoke the service principal in Microsoft Entra Enterprise Applications          |
 | **Password change / account disabled**      | Changing password or disabling account invalidates existing refresh tokens                 |
 | **Conditional access or MFA policy change** | New tenant policies (MFA, location requirements) invalidate old refresh tokens             |
 | **Refresh token inactive for 90 days**      | If not used to get new access tokens for 90 days, it expires                               |
@@ -274,13 +276,13 @@ EmailEngine automatically uses refresh tokens to obtain new access tokens, which
 :::
 
 :::danger[Microsoft Client Secret Expiration]
-Microsoft OAuth2 **client secrets expire** and must be renewed regularly. The expiry is chosen when the secret is created in Azure AD, and the portal allows at most **24 months**. When a client secret expires, EmailEngine can no longer refresh access tokens, causing **all accounts using that OAuth2 app to fail** immediately.
+Microsoft OAuth2 **client secrets expire** and must be renewed regularly. The expiry is chosen when the secret is created in Microsoft Entra, and the portal allows at most **24 months**. When a client secret expires, EmailEngine can no longer refresh access tokens, causing **all accounts using that OAuth2 app to fail** immediately.
 
 **To prevent service disruption:**
-1. Monitor client secret expiration in Azure AD: **Certificates & secrets** section
+1. Monitor client secret expiration in Microsoft Entra: **Certificates & secrets** section
 2. Generate a new client secret **before** the current one expires
 3. Update EmailEngine configuration with the new client secret
-4. Azure AD allows multiple active secrets simultaneously, so you can add the new secret before removing the old one
+4. Microsoft Entra allows multiple active secrets simultaneously, so you can add the new secret before removing the old one
 
 **If the secret expires:**
 - Every account bound to that OAuth2 app fails authentication and stops syncing

@@ -14,8 +14,8 @@ Pre-configure license keys for automated license activation.
 1. Start EmailEngine
 2. Log into the admin interface
 3. Open **License** in the menu
-4. Paste the license key, or click **Upload License File**
-5. Click **Activate License**
+4. Click **Upload license file**, or paste the key into **Or paste license key here**
+5. Click **Activate license**
 
 **Prepared (automated):**
 ```bash
@@ -196,7 +196,7 @@ curl https://emailengine.example.com/v1/license \
 }
 ```
 
-Without a license, `active` is `false` and `details` is `false`. The startup log also reports the outcome: `License imported` on success, and `No active license. Running in limited mode.` when nothing valid is stored.
+Without a license, `active` is `false` and `details` is `false`. Two more fields appear only when they apply: `accountLimit` (`limit` and `held`) for a license that caps the number of accounts, and `subscription` while the subscription behind a subscription license is not in good standing. See [`GET /v1/license`](/docs/api/get-v-1-license) for every field. The startup log also reports the outcome: `License imported` on success, and `No active license. Running in limited mode.` when nothing valid is stored.
 
 ## License Management
 

@@ -37,7 +37,17 @@ With a handful of test accounts, a modest server on the default configuration is
 | API requests fail with 503 after a restart | [Warm-up](#connection-setup-delay) |
 | API requests time out (504) | [Overloaded account threads](#api-request-timeouts) |
 
-The worker and queue settings below are read from an environment variable or the configuration file at startup and cannot be changed at runtime; see [Environment variables](/docs/configuration/environment-variables#worker-threads) for the full list. The per-account settings (`path`, `subconnections`, `imapIndexer`, `imap.resyncDelay`) and the instance-wide settings (`notifyText`, `logs`, `exportMaxGlobalConcurrent` and the others named below) are changed through the API or the admin UI at runtime; see the [Settings reference](/docs/configuration/settings).
+The worker and queue settings below are read from an environment variable or the configuration file at startup and cannot be changed at runtime; see [Environment variables](/docs/configuration/environment-variables#worker-threads) for the full list. The per-account settings (`path`, `subconnections`, `imap.resyncDelay`, and `imapIndexer`, which is also an instance-wide setting that the account value overrides) and the instance-wide settings (`notifyText`, `logs`, `exportMaxGlobalConcurrent` and the others named below) are changed through the API or the admin UI at runtime; see the [Settings reference](/docs/configuration/settings).
+
+The **Workers** page (**System** > **Workers**, `/admin/internals`) shows every worker thread with its state, its heap and its longest event loop delay, the configuration value that sizes each pool, and a banner when a setting on this page was not applied as configured.
+
+### Node.js version
+
+Source and npm installs run on the Node.js installed on the host. Since v2.89.0, EmailEngine refuses to start on Node.js older than 22.19.0 and prints the commands to upgrade. The supported range is 22.x from 22.22.2, 24.x from 24.15.0, and 26 or newer; a release between 22.19.0 and the supported range starts, logs a warning, and the dashboard says it is outside the supported range. The Docker image and the prebuilt binaries carry their own Node.js. For how the Node.js version changes memory use, see [The young generation](#the-young-generation).
+
+### Licenses that limit the workers
+
+A Developer plan or Starter tier license can carry a `singleWorkers` limit (since v2.94.0). Under it, EmailEngine runs one worker thread of each kind (account, API, webhook, submit and export) and every queue at concurrency 1, whatever `EENGINE_WORKERS`, `EENGINE_NOTIFY_QC` and the other settings on this page say. The Workers page shows a **One worker of each kind** banner and marks each pool **Limited by the license**. When a license with a different limit is registered on a running instance, the account, webhook, submit and export workers restart with the new sizes at once; the API workers are sized only at startup, and the Workers page asks for a restart.
 
 ## Account Workers
 
@@ -242,7 +252,7 @@ EENGINE_WORKERS_WEBHOOKS=8
 EENGINE_NOTIFY_QC=4
 ```
 
-Events can reach your endpoint out of order with any configuration: a failed delivery is retried with exponential backoff (up to 10 attempts) while later events go ahead, and raising either value adds concurrent deliveries on top. Make sure the handler copes with a `messageUpdated` arriving before the `messageNew` for the same message. [Queue management](/docs/advanced/queue-management) covers the retry schedule.
+Events can reach your endpoint out of order with any configuration: a failed delivery is retried with exponential backoff (10 attempts by default; the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings change it since v2.86.0) while later events go ahead, and raising either value adds concurrent deliveries on top. Make sure the handler copes with a `messageUpdated` arriving before the `messageNew` for the same message. [Queue management](/docs/advanced/queue-management) covers the retry schedule.
 
 #### Webhook Handler Best Practices
 
@@ -326,12 +336,15 @@ Finished jobs can stay in Redis after they are processed, and on a large instanc
 
 | Setting | Default | What is kept |
 |---------|---------|--------------|
-| `queueKeep` | `0` (from `EENGINE_QUEUE_REMOVE_AFTER`) | Completed jobs per queue, for up to 24 hours |
-| `EENGINE_QUEUE_KEEP_FAILED` | `500` | Failed jobs per queue, at least |
-| `EENGINE_QUEUE_KEEP_FAILED_AGE` | 7 days | How long failed jobs are kept |
-| `EENGINE_QUEUE_KEEP_FAILED_CONTENT` / `_SIZE` | 100 messages / 100 MB | Raw content of failed outgoing messages, so they can be retried |
+| `queueKeep` | `0` (initial value from `EENGINE_QUEUE_REMOVE_AFTER`) | Completed jobs per queue, for up to 24 hours |
+| `queueKeepFailed` / `EENGINE_QUEUE_KEEP_FAILED` | `500` | Failed jobs per queue, at least. A higher `queueKeep` raises it |
+| `queueKeepFailedAge` / `EENGINE_QUEUE_KEEP_FAILED_AGE` | `604800` seconds (7 days) | How long failed jobs are kept |
+| `queueKeepFailedContent` / `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | `100` | How many of the most recent failed outgoing messages keep their raw content, so they can be retried. `0` keeps none |
+| `queueKeepFailedContentSize` / `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | 100 MB | Total size of that retained content |
 
-Failed jobs are the ones to budget for. While a webhook endpoint is down, every event fails after its retries, and 500 failed `messageNew` jobs each carrying 2 MB of text hold about 1 GB of Redis memory. Size `EENGINE_QUEUE_KEEP_FAILED` against [`notifyTextSize`](#reducing-per-message-work) and the Redis memory you have. See [Queue management](/docs/advanced/queue-management).
+The four failed-job limits are runtime settings, under **Configuration** > **General** > **Queue management** or through the settings API. The matching environment variable wins over the setting when it is set, and the settings page then marks the field and does not save a value for it. The export queue keeps no finished jobs at all; an export's outcome is on its account page.
+
+Failed jobs are the ones to budget for. While a webhook endpoint is down, every event fails after its retries, and 500 failed `messageNew` jobs each carrying 2 MB of text hold about 1 GB of Redis memory. Size the failed job limit against [`notifyTextSize`](#reducing-per-message-work) and the Redis memory you have. See [Queue management](/docs/advanced/queue-management).
 
 ## API Workers
 
@@ -340,7 +353,7 @@ The API worker runs the REST API and the admin UI. One worker is enough for most
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `EENGINE_WORKERS_API` | `1` | Number of API/HTTP worker threads. Accepts `cpus` like `EENGINE_WORKERS` |
-| `EENGINE_TIMEOUT` | `10000` | Milliseconds an API request waits for the account's worker thread before failing with HTTP 504 |
+| `EENGINE_TIMEOUT` | `10s` | How long an API request waits for the account's worker thread before failing with HTTP 504. A duration, or plain milliseconds. A single request can ask for longer with the `x-ee-timeout` header |
 
 **Platform support:** more than one API worker requires `SO_REUSEPORT` so the workers can share the listen port. That needs **Linux with Node.js 23.1 or newer**. Elsewhere EmailEngine starts a single API worker, logs why, and shows the reason on the **Workers** page (`/admin/internals`). Added in v2.69.0.
 
@@ -350,6 +363,17 @@ EENGINE_WORKERS_API=4
 ```
 
 More API workers do not help with requests that touch a mailbox: those wait on the account's thread, which is where to look when they time out.
+
+## SMTP Server and IMAP Proxy Connections
+
+The built-in [SMTP server](/docs/sending/smtp-interface) and [IMAP proxy](/docs/receiving/imap-proxy-server) each run on one thread and cap their concurrent connections. Both caps are read at startup:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `EENGINE_SMTP_MAX_CLIENTS` | `100` | Concurrent SMTP server connections. Each connection buffers its message in memory up to `EENGINE_MAX_SMTP_MESSAGE_SIZE` (default 25 MB), so this bounds the SMTP worker's memory. A connection over the cap is refused with a `421`, which SMTP clients retry. Also `[smtp] maxClients` in the configuration file |
+| `EENGINE_IMAPPROXY_MAX_CLIENTS` | `1000` | Concurrent IMAP proxy connections, counted from accept. A connection over the cap is answered `* BYE Too many connections` and closed. Also `[imap] maxClients` in the configuration file |
+
+Raise the SMTP cap together with the memory budget: 100 connections each sending a 25 MB message can hold 2.5 GB. Every IMAP proxy session also opens an upstream connection for its account; see [Connections per account](#connections-per-account).
 
 ## Memory
 
@@ -581,7 +605,7 @@ The default Node.js metrics (`nodejs_heap_size_used_bytes`, `nodejs_eventloop_la
 **Solutions:**
 - Fix or speed up the webhook endpoint so the `notify` queue drains
 - Lower `notifyTextSize`, or set `notifyAttachmentSize` when attachments are included
-- Lower `EENGINE_QUEUE_KEEP_FAILED`
+- Lower the failed job limit (`queueKeepFailed`, or `EENGINE_QUEUE_KEEP_FAILED`, which wins when set)
 - Lower `EENGINE_SUBMIT_QC` and `EENGINE_EXPORT_QC`
 - Set `EENGINE_DISABLE_COMPRESSION=true`
 - For memory that is high right after startup and falls back after a few minutes, cap the young generation of each thread; see [The young generation](#the-young-generation)
@@ -610,7 +634,7 @@ The default Node.js metrics (`nodejs_heap_size_used_bytes`, `nodejs_eventloop_la
 
 **Solutions:**
 - Make the handler enqueue and return, as shown above
-- Raise `EENGINE_WORKERS_WEBHOOKS` and `EENGINE_NOTIFY_QC`
+- Raise `EENGINE_WORKERS_WEBHOOKS` and `EENGINE_NOTIFY_QC` (a license with the [`singleWorkers` limit](#licenses-that-limit-the-workers) holds both at 1)
 - Review the [per-message settings](#reducing-per-message-work) and AI processing
 - Check `webhook_req` for where the time goes
 

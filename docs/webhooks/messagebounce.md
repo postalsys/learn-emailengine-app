@@ -14,7 +14,7 @@ The `messageBounce` event fires when a message arriving in the Inbox or the Junk
 
 A message is checked for bounce content when one of these holds:
 
-- The sender name is `Mail Delivery System`, `Mail Delivery Subsystem`, `Internet Mail Delivery`, `Mailer-Daemon` or `NDR Administrator`, or the address is a `mailer-daemon@` or `postmaster@` address
+- The sender name is `Mail Delivery System`, `Mail Delivery Subsystem`, `Internet Mail Delivery`, `Mailer-Daemon` or `NDR Administrator`, or the address is a `mailer-daemon@`, `mailerdaemon@` or `postmaster@` address
 - The subject starts with `Undeliverable:` and the message carries an `Auto-Submitted` header (Exchange)
 - The message has a `message/delivery-status` part
 - The message embeds the original message as `message/rfc822` and the subject mentions `Undeliver`, `Failed`, `Returned`, `Failure` or `Error`
@@ -32,7 +32,7 @@ EmailEngine then parses the message for bounce information from these formats:
 - Zoho Mail bounce notifications
 - Exim and generic SMTP server bounces
 
-A delivery status notification that reports a successful delivery or a delay is not a bounce. It is reported on the [`messageNew`](/docs/webhooks/messagenew#delivery-report-structure) event as `deliveryReport` instead.
+A delivery status notification that reports a successful delivery or a delay is not a bounce. It is reported on the [`messageNew`](/docs/webhooks/messagenew#delivery-report-structure) event as `deliveryReport` instead. Since v2.79.8 a plain-text notice that only reports a delay ("will keep trying", "has not yet been delivered", or a `4.x.x` status without wording that the server gave up) produces no `messageBounce` either.
 
 The bounce message itself also produces a `messageNew` event, sent before this one, with `isBounce: true` and `relatedMessageId` set to the Message-ID of the bounced message. On IMAP accounts neither event is sent for messages dated before the account's `notifyFrom`.
 
@@ -291,7 +291,7 @@ Use `messageFailed` when you need to:
 ## Related Events
 
 - [messageFailed](/docs/webhooks/messagefailed) - Triggered when EmailEngine gives up on a queued email
-- [messageDeliveryError](/docs/webhooks/messagedeliveryerror) - Triggered on each failed SMTP delivery attempt
+- [messageDeliveryError](/docs/webhooks/messagedeliveryerror) - Triggered on each failed delivery attempt
 - [messageSent](/docs/webhooks/messagesent) - Triggered when a message is accepted for delivery
 - [messageNew](/docs/webhooks/messagenew) - The bounce notification also triggers this event
 

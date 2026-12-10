@@ -50,14 +50,15 @@ Never commit your Client ID and Client Secret to version control. Store them sec
 2. Navigate to **Integrations** > **OAuth2 Apps**
 3. Click **Create OAuth2 app**
 4. Select **Mail.ru** as the provider
-5. In the **Application** card, enter an **Application name** and leave **Enable this app** checked (it is checked by default for a new app)
+5. In the **Application** card, enter an **Application name** (and optionally a **Description**)
 6. In the **Credentials** card, enter your credentials:
    - **Client ID**: Your Mail.ru application ID
    - **Client secret**: Your Mail.ru client secret
-   - **Redirect URL**: Must match what you configured in Mail.ru
-7. Click **Register app**
+   - **Redirect URL**: Pre-filled from the `serviceUrl` setting; must match what you configured in Mail.ru
+7. In the **Sign-in** card, leave **List in the hosted authentication form** checked (it is checked by default for a new app) so users can pick the app on the hosted form, and optionally set a **Title in the form**
+8. Click **Register app**
 
-Mail.ru apps connect over IMAP and SMTP only, so the form has no **Base scope** card.
+Mail.ru apps connect over IMAP and SMTP only, so the form has no **Connection** card and no **Access** card. Scopes beyond `userinfo` and `mail.imap`, or default scopes to leave out, go in the collapsible **Custom scopes** section (**Additional scopes** and **Disabled scopes**, one per line).
 
 ### Option B: Via API
 
@@ -191,7 +192,7 @@ curl "https://emailengine.example.com/v1/account/mailru-user/oauth-token" \
   -H "Authorization: Bearer <your-token>"
 ```
 
-The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 Token Access via API") or with `EENGINE_ENABLE_OAUTH_TOKENS_API=true`, otherwise it answers 403. See [OAuth2 token management](/docs/accounts/oauth2-token-management).
+The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 token access via API"), otherwise it answers 403. `EENGINE_ENABLE_OAUTH_TOKENS_API=true` sets the initial value only, while the setting has never been saved. See [OAuth2 token management](/docs/accounts/oauth2-token-management).
 
 **Response:**
 

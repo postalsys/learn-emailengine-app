@@ -18,7 +18,7 @@ The `listSubscribe` event fires when:
 
 The re-subscribe action exists only on the unsubscribe page EmailEngine renders. There is no API or one-click equivalent, and removing an address through the [Blocklists API](/docs/api/delete-v-1-blocklist-listid) or the admin interface does not fire the event.
 
-It fires only when an entry was actually removed. If the address was not on the list, because it had never unsubscribed or had already re-subscribed, the page confirms the re-subscription but no webhook is sent.
+It fires only when an entry was actually removed. If the address was not on the list, because it had never unsubscribed or had already re-subscribed, the page still shows "Subscription resumed" but no webhook is sent.
 
 ## Payload Schema
 
@@ -37,7 +37,7 @@ It fires only when an entry was actually removed. If the address was not on the 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `recipient` | string | Yes | Email address that re-subscribed |
-| `messageId` | string | No | Message-ID of the message whose unsubscribe link led to the page. Absent when the link was generated from the admin interface rather than embedded in a message |
+| `messageId` | string | No | Message-ID of the message whose unsubscribe link led to the page. Absent when the link was taken from the admin interface (**Suppression Lists**, where each listed address links to its subscription management page) rather than from a message |
 | `listId` | string | Yes | The list the recipient was restored to |
 | `remoteAddress` | string | Yes | IP address the browser request came from, resolved as described under [`trackOpen`](/docs/webhooks/trackopen#client-address) |
 | `userAgent` | string | No | `User-Agent` header of the browser request, when one was sent |
@@ -85,8 +85,8 @@ A re-subscription through a link generated in the admin interface, so there is n
 The unsubscribe page is the same signed URL that the message's `List-Unsubscribe` header points at, opened in a browser:
 
 1. **Unsubscribe**: the recipient confirms the unsubscribe on the page, or their mail client has already done it one-click. EmailEngine adds them to the suppression list and sends [`listUnsubscribe`](/docs/webhooks/listunsubscribe)
-2. **Confirmation**: the page now shows that the address is unsubscribed, with a "Was this a mistake? Click here to re-subscribe." link
-3. **Re-subscribe**: the link opens a confirmation dialog showing the address. Confirming submits the form back to EmailEngine with the signed blob, so the account, list and recipient come from the signature, never from the browser
+2. **Confirmation**: the page now shows "You have been unsubscribed.", with an "Unsubscribed by mistake? Subscribe again." link
+3. **Re-subscribe**: the link opens a "Subscribe again" dialog showing the address. Confirming submits the form back to EmailEngine with the signed blob, so the account, list and recipient come from the signature, never from the browser
 4. **Removal**: EmailEngine removes the address from the suppression list for that `listId`
 5. **Webhook**: this event is sent if an entry was removed
 
@@ -139,6 +139,6 @@ Neither API call fires a webhook. See [Suppression Lists](/docs/sending/delivera
 ## See Also
 
 - [Webhooks Overview](/docs/webhooks/overview) - Configuring the webhook URL and the `webhookEvents` allowlist
-- [Virtual Lists](/docs/sending/deliverability/suppression-lists) - Sending list mail with `listId`, and what the recipient sees on the unsubscribe page
+- [Mail Merge](/docs/sending/mail-merge) - Sending list mail with `listId`, the only way a message gets an unsubscribe link
 - [Suppression Lists](/docs/sending/deliverability/suppression-lists) - Reading and editing the suppression lists this event updates
 - [Blocklists API](/docs/api/get-v-1-blocklists) - Listing every suppression list on the instance

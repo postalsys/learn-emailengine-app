@@ -10,7 +10,9 @@ This guide installs EmailEngine, connects an email account to it, sends a messag
 
 ## Step 1: Install EmailEngine
 
-### Option A: Download Binary (Quickest)
+### Option A: Download Binary (Linux x64)
+
+The tarball holds the Linux x64 binary. For macOS and Windows, see [Installation](/docs/installation).
 
 ```bash
 # Download latest release
@@ -29,10 +31,13 @@ chmod +x emailengine
 docker pull postalsys/emailengine:v2
 
 # Run EmailEngine
-docker run -p 3000:3000 \
+docker run --name emailengine -p 3000:3000 \
+  --add-host=host.docker.internal:host-gateway \
   --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
   postalsys/emailengine:v2
 ```
+
+`host.docker.internal` is the Docker host as seen from the container, where Redis is expected to listen. Docker Desktop defines the name on its own; on Linux the `--add-host` line defines it, and Redis on the host has to accept connections from the Docker bridge network rather than only from `127.0.0.1`.
 
 EmailEngine will start on **http://localhost:3000**
 
@@ -47,6 +52,7 @@ echo "EENGINE_SECRET=$(openssl rand -hex 32)" >> .env
 
 # Pass the persisted value to the container on every start
 docker run -p 3000:3000 \
+  --add-host=host.docker.internal:host-gateway \
   --env-file .env \
   --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
   postalsys/emailengine:v2
@@ -84,7 +90,7 @@ Save your token as an environment variable:
 export EMAILENGINE_TOKEN="8bf639ec7c051c3963498c6757b6813bd331afeb677886d4473190fae66c9fab"
 ```
 
-The CLI writes the token straight into Redis, so `--dbs.redis` must name the same database EmailEngine runs on. A `*` token reaches every account and every endpoint, including settings, which is what the rest of this guide needs.
+The CLI writes the token straight into Redis, so `--dbs.redis` must name the same database EmailEngine runs on. With the binary from Option A, run it as `./emailengine` from the directory you extracted it to; in the Docker container from Option B, run `docker exec emailengine node /emailengine/bin/emailengine.js tokens issue -d "Development" -s "*"` (the container already has `EENGINE_REDIS` set). A `*` token reaches every account and every endpoint, including settings, which is what the rest of this guide needs.
 
 ### Via Web Interface:
 
@@ -105,7 +111,7 @@ EmailEngine supports multiple account types. Choose the method that fits your ne
 
 ### Option A: Hosted Authentication Form (Recommended)
 
-The easiest way to add accounts is using EmailEngine's built-in hosted authentication form. EmailEngine handles the entire OAuth2 flow for you.
+EmailEngine serves a hosted authentication form that collects the account's credentials or runs the OAuth2 flow, then registers the account.
 
 **Benefits:**
 
@@ -147,11 +153,11 @@ OAuth2 provider buttons (Gmail, Outlook) only appear if OAuth2 apps are configur
 :::
 
 :::tip[Admin Testing]
-For testing during development, admins can use the web interface: navigate to **Accounts > Add an account**. This is a convenience wrapper for the same authentication form.
+For testing during development, admins can use the web interface: open **Accounts** and click **Add account**. The dialog that opens leads to the same authentication form.
 :::
 
 ![Accounts List](/img/screenshots/02-accounts-list.png)
-_Accounts page showing empty account list with "Add an account" button_
+_Accounts page showing an empty account list with the "Add account" button_
 
 ![Add Account Form](/img/screenshots/04-account-add-form.png)
 _Auto-detected IMAP/SMTP configuration showing server settings, ports, and TLS options_
@@ -322,8 +328,7 @@ Once the account completes its initial sync, EmailEngine automatically sends an 
 **Benefits:**
 
 - No polling required
-- Instant notification when account is ready
-- Efficient for production applications
+- It is sent once, the first time the account reaches the `connected` state
 
 ### Option B: Polling Account Status
 
@@ -399,16 +404,16 @@ The email is now queued for delivery. EmailEngine will:
 
 ## Step 7: Set Up Webhooks
 
-Webhooks notify your application about email events in real-time.
+Webhooks notify your application about email events as they happen.
 
 ### Configure Webhook URL
 
 #### Via Web Interface:
 
 1. Go to **Configuration** > **Webhooks**
-2. Enable webhooks and enter your webhook URL (for example, `https://your-app.com/webhooks`)
-3. Select the events you want to receive
-4. Save settings
+2. Turn on **Send webhooks** and enter the **Webhook URL** (for example, `https://your-app.com/webhooks`)
+3. Select the events you want to receive, or tick **All events**
+4. Save the settings
 
 ![Webhooks Configuration](/img/screenshots/05-webhooks-config.png)
 _Webhooks configuration page in EmailEngine settings_

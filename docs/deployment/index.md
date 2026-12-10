@@ -229,6 +229,8 @@ EENGINE_WORKERS_SUBMIT=4
 
 **Good for:** Several thousand accounts per instance
 
+A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) that carries the single-worker limit runs one worker of each kind whatever these variables say.
+
 **Manual Sharding (Advanced):** For very large deployments, you can run completely separate EmailEngine instances with separate Redis databases and manually distribute accounts across them. This requires your application to route requests appropriately.
 
 [Scaling guide →](../advanced/performance-tuning.md)
@@ -282,7 +284,14 @@ curl https://emailengine.example.com/health
 }
 ```
 
-The endpoint needs no authentication. It checks that every configured IMAP worker thread is running, then writes, reads back and deletes a probe key in Redis; a 500 with `Not all IMAP workers available` or `Database check failed` as the message reports which check failed. It says nothing about individual accounts. Use the [account list](/docs/api/get-v-1-accounts) or the `imap_connections` metric for those.
+The endpoint needs no authentication. It is a readiness check: it checks that every IMAP worker thread the instance runs is up, that an enabled SMTP server or IMAP proxy has bound its port, then writes, reads back and deletes a probe key in Redis. A failed check answers `503` with a `code` naming it: `WorkersUnavailable` (`Not all IMAP workers available`), `ListenersStarting`, `DatabaseCheckFailed`, `WorkerCheckFailed`, or `ShuttingDown` while the API worker drains on shutdown. It says nothing about individual accounts. Use the [account list](/docs/api/get-v-1-accounts) or the `imap_connections` metric for those.
+
+Since v2.92.0 there are two more endpoints for orchestrators, also without authentication:
+
+| Endpoint | Answers |
+|----------|---------|
+| `GET /health/ready` | The same readiness check as `/health` |
+| `GET /health/live` | Liveness only: `{"success": true}` while the process runs, with `"draining": true` added during shutdown. It does not touch Redis, so a Redis outage does not get the process restarted |
 
 ## Environment-Specific Configuration
 
@@ -410,7 +419,7 @@ systemctl restart emailengine
 **Kubernetes:**
 ```bash
 kubectl set image deployment/emailengine \
-  emailengine=postalsys/emailengine:v2.82.0
+  emailengine=postalsys/emailengine:v2.95.0
 ```
 
 Pin a version tag here: with a floating tag such as `v2` the image reference does not change and no rollout happens.

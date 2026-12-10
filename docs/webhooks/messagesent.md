@@ -61,7 +61,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 | Field | Type | Description |
 |-------|------|-------------|
 | `localAddress` | string | Local IP address used for the SMTP connection |
-| `proxy` | string | Proxy URL used for the connection |
+| `proxy` | string | Proxy URL used for the connection, with any user name and password removed (since v2.82.0; earlier releases sent the URL as configured) |
 | `name` | string | Hostname used in the `EHLO` greeting |
 | `requestedLocalAddress` | string | The `localAddress` requested in the submission, when a different one was used |
 

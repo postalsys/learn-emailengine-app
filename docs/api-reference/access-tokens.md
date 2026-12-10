@@ -95,8 +95,8 @@ The token value cannot be recovered from the `id`. `DELETE /v1/tokens/{token}` a
 3. Click **Create access token**
 4. Enter a description, optionally bind the token to an account, choose when it **Expires**, select scopes, and narrow it with **Restrict what this token can do** if needed
 5. When the token can send email, optionally turn on the **Sending safeguards**, see [Send restrictions](#send-restrictions)
-6. Click **Generate a token**
-7. Copy the token (shown only once)
+6. Click **Create access token** at the bottom of the form
+7. Copy the token from the dialog that opens (shown only once)
 
 Since v2.92.0 the form starts with only the **API** scope ticked; earlier versions started with **All scopes**. The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**. A token with **Reply-only** and the **IMAP Proxy** scope is refused when the form is submitted.
 
@@ -221,14 +221,14 @@ Scopes define what a token can access:
 | `smtp`       | SMTP proxy      | SMTP gateway access               | Web UI, CLI, API        |
 | `imap-proxy` | IMAP proxy      | IMAP proxy access                 | Web UI, CLI, API        |
 | `mcp`        | MCP mail tools  | The mail tools at `/mcp`, and nothing on the REST API | Web UI, CLI, API |
-| `mcp-manage` | MCP management tools | The instance management tools at `/mcp`, and nothing on the REST API. Since 2.80.1 | Web UI, API |
+| `mcp-manage` | MCP management tools | The instance management tools at `/mcp`, and nothing on the REST API. Since 2.80.1 | Web UI, CLI, API |
 
 :::info[API Scope Limitations]
-When creating tokens via the `POST /v1/tokens` API endpoint, only the `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage` scopes are available. The `*` (full access) and `metrics` scopes can only be assigned through the Web UI or CLI, and the CLI does not issue `mcp-manage`.
+When creating tokens via the `POST /v1/tokens` API endpoint, only the `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage` scopes are available. The `*` (full access) and `metrics` scopes can only be assigned through the Web UI or CLI. The CLI issues the MCP scopes only with an access level (`mcp:read`, `mcp-manage:observe` and so on, since v2.82.1), see [Connecting Agents](/docs/mcp/connect-clients#3-minting-the-token-outside-the-admin-interface).
 :::
 
 :::note[The MCP scopes are surface-bound]
-A token carrying `mcp` or `mcp-manage` opens the [MCP endpoint](/docs/mcp) and is refused by `/v1` with an "Unauthorized scope" error. Inside MCP each scope admits only the operations its own tools wrap. `mcp` covers the mail tools: reading accounts, folders, messages, the sending queue and templates, modifying and deleting messages, and sending mail. `mcp-manage` covers the instance management tools: accounts, settings, OAuth2 applications, gateways, tokens, the license, blocklists, templates, webhook routes, the queues, logs and statistics. Neither can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
+A token carrying `mcp` or `mcp-manage` opens the [MCP endpoint](/docs/mcp) and is refused by `/v1` with an "Unauthorized scope" error. Inside MCP each scope admits only the operations its own tools wrap. `mcp` covers the mail tools: reading accounts, folders, messages, the sending queue and templates, modifying and deleting messages and folders, and sending mail; since v2.93.0 it also covers the calendar, contacts and tasks tools, which a token reaches only when its `permissions` record names the `calendar`, `contacts` or `tasks` group. `mcp-manage` covers the instance management tools: accounts, settings, OAuth2 applications, gateways, tokens, the license, blocklists, templates, webhook routes, the queues, logs and statistics. Neither can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
 :::
 
 **Multiple scopes:**
@@ -260,7 +260,7 @@ A `permissions` record narrows a token below its scope. It only ever subtracts: 
 }
 ```
 
-Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1, `webhook-deliveries` of 2.86.0 and `webhook-routes` of 2.92.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
+Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1, `webhook-deliveries` of 2.86.0, `webhook-routes` of 2.92.0 and `calendar`, `contacts` and `tasks` of 2.93.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
 
 **Exact pairs** (since EmailEngine 2.80.1). `grants` lists the (action, group) pairs the token may perform, for a narrowing the two axes cannot express, such as reading one section while writing another. It stands alone: a record that sets `grants` beside `actions` or `groups` is refused.
 
@@ -295,8 +295,8 @@ Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups
 |-------|--------|
 | `account` | Reading accounts and operating on their connection state: list, get, delete, reconnect, sync, flush, server signatures. Creating an account and editing its configuration are `provisioning` |
 | `mailbox` | Create, rename, delete and list mailbox folders |
-| `message` | Read, modify, move and delete messages, including bulk actions and search |
-| `submit` | Send email, including scheduled sends and the delivery test. A send may reference a stored message to forward it, so this also reads the message it names |
+| `message` | Read, modify, move and delete messages, including bulk actions and search, and since 2.93.0 read the meeting invitations a message carries |
+| `submit` | Send email, including scheduled sends and the delivery test, and since 2.93.0 answering a meeting invitation by email (`POST /v1/account/{account}/message/{message}/rsvp`). A send may reference a stored message to forward it, so this also reads the message it names |
 | `outbox` | Inspect and cancel queued outbound messages, and since 2.84.0 retry a failed one or send a delayed one now |
 | `export` | Bulk export an account. One call archives every folder, so this is separate from message access |
 | `template` | Manage stored email templates |
@@ -312,6 +312,9 @@ Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups
 | `oauth2` | Manage OAuth2 applications. Secrets are write-only, and a change can move where the provider sends authorization codes. Since 2.80.1 |
 | `license` | Read, apply and remove the license key. Since 2.80.1 |
 | `token` | List, inspect and revoke access tokens and read their audit logs. Cannot create tokens. Since 2.80.1 |
+| `calendar` | Read, create, change and delete calendars and events, answer event invitations, event attachments, and free/busy. A write can email the attendees of an event, as the provider sends the invitations. Present while the calendar, contacts and tasks feature is on. Since 2.93.0 |
+| `contacts` | Read, create, change and delete address books and contacts, including vCard import and contact photos. Since 2.93.0 |
+| `tasks` | Read, create, change and delete task lists and tasks. Since 2.93.0 |
 | `provisioning` | Add and reconfigure accounts and SMTP gateways, including where they connect (`POST /v1/account`, `PUT /v1/account/{account}`, `POST /v1/gateway`, `PUT /v1/gateway/edit/{gateway}`), mint a hosted authentication link, verify credentials, and autodiscovery with credentials (`POST /v1/autoconfig`). A stored credential is sent to whatever host the record names after the change. Since 2.80.1 |
 
 Every operation in the [API reference](/docs/api/emailengine-api) publishes the action and group it requires as `x-ee-action` and `x-ee-group`, so the reference and the enforcement cannot disagree.
@@ -375,14 +378,18 @@ The CLI does not have a `tokens delete` command. To delete tokens programmatical
 
 ### Audit Log
 
-EmailEngine can record what each token actually did. It is off by default: turn it on under **Configuration** > **Security** > **Access Token Audit Log**, after which every request a token makes is recorded, refusals included.
+EmailEngine can record what each token actually did. It is off by default: turn on **Access token audit log** in the **Access control** card of **Configuration** > **Security** (the `tokenAuditLog` setting), after which every request a token makes is recorded, refusals included.
 
 ```bash
-curl "https://emailengine.example.com/v1/tokens/TOKEN_VALUE_OR_ID/log" \
+curl "https://emailengine.example.com/v1/tokens/TOKEN_VALUE_OR_ID/log?page=0&pageSize=20" \
   -H "Authorization: Bearer ADMIN_TOKEN"
 ```
 
+[`GET /v1/tokens/{token}/log`](/docs/api/get-v-1-tokens-token-log) takes the token value or its `id`, and pages with `page` (zero-indexed) and `pageSize` (default 20, at most 200). The response carries `token` (the id), `total`, `page`, `pages` and the `entries`. A management agent reads the same log with the MCP tool `get_token_log`.
+
 Since v2.92.0 the same entries are shown on the token's detail page in the admin interface, newest first. Entries recorded while the log was on stay readable after it is turned off.
+
+![A token's detail page with its Activity list of recorded requests, each with time, account, client address and result](/img/screenshots/token-audit-log.png)
 
 Each entry names the moment, the client address, the request, and what happened to it:
 
@@ -396,7 +403,14 @@ Each entry names the moment, the client address, the request, and what happened 
 | `status` | `allowed` or `denied` |
 | `reason` | Why a denied request was refused: `scope`, `account`, `address`, `referrer` or `rateLimit` for a token-level refusal, `action`, `group`, `grant` or `restricted` when the `permissions` record refused it, `malformed` or `unclassified` when the record or the route could not be read, and `username` or `ip` when the SMTP server or the IMAP proxy refused the login, and since v2.92.0 `replyOnly` when the SMTP server or the IMAP proxy refused a reply-only token. `null` when allowed |
 
-Retention is bounded per token by [`EENGINE_TOKEN_LOG_ENTRIES`](/docs/configuration/environment-variables#security--access-control), 1000 by default, and [`EENGINE_TOKEN_LOG_AGE`](/docs/configuration/environment-variables#security--access-control), seven days by default, whichever is reached first. The log lives in Redis, so both limits cost memory across every token that has one.
+Retention is bounded per token by two limits, whichever is reached first:
+
+| Limit | Setting | Environment variable | Default |
+|-------|---------|----------------------|---------|
+| Requests kept per token | `tokenLogEntries` | [`EENGINE_TOKEN_LOG_ENTRIES`](/docs/configuration/environment-variables#security--access-control) | 1000 |
+| How long a log survives the token's last use, in seconds | `tokenLogAge` | [`EENGINE_TOKEN_LOG_AGE`](/docs/configuration/environment-variables#security--access-control) | 604800 (7 days) |
+
+Since v2.86.0 both are also settings, shown under the audit log switch on the Security page (**Requests kept per token** and **Log retention after last use (days)**). The environment variable wins over the setting when it is set, and the page then flags the field and does not save it. Every write trims the log, so these bound its whole storage cost: a full log of typical entries is roughly 170KB of Redis per token, and it is the number of tokens that scales it, not the request volume. Both limits are privileged settings, so a narrowed token cannot shrink the audit trail its own requests land in.
 
 A denied entry is the useful half: it shows an integration reaching for something its token was never granted, which is what a narrowed token is supposed to surface.
 
@@ -410,8 +424,8 @@ You can disable the access token requirement for development purposes:
 
 1. Log in to EmailEngine web interface
 2. Navigate to **Configuration** > **Security**
-3. Uncheck **Require API Authentication**
-4. Click **Save Changes**
+3. Uncheck **Require API authentication**
+4. Save the page
 
 **When disabled:**
 - API calls work without `Authorization` header
@@ -433,7 +447,7 @@ curl https://emailengine.example.com/v1/accounts
 - Learning the API
 
 **Before going to production:**
-1. Re-enable "Require API Authentication"
+1. Re-enable **Require API authentication**
 2. Create proper access tokens
 3. Remove any unauthenticated API calls from your code
 4. Test with authentication enabled
@@ -577,7 +591,7 @@ Since v2.92.0 two restrictions govern what a token may send rather than which re
 }
 ```
 
-Both are enforced on every API route that sends: [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit), [`POST /v1/account/{account}/message/{message}/submit`](/docs/api/post-v-1-account-account-message-message-submit) (sending a stored draft) and [`POST /v1/delivery-test/account/{account}`](/docs/api/post-v-1-deliverytest-account-account). The [MCP](/docs/mcp) send tools dispatch through those routes, so the same rules hold there. The send limit also applies on the [SMTP interface](/docs/sending/smtp-interface).
+Both are enforced on every API route that sends: [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit), [`POST /v1/account/{account}/message/{message}/submit`](/docs/api/post-v-1-account-account-message-message-submit) (sending a stored draft), [`POST /v1/delivery-test/account/{account}`](/docs/api/post-v-1-deliverytest-account-account) and, since v2.93.0, `POST /v1/account/{account}/message/{message}/rsvp` (answering a meeting invitation by email). The [MCP](/docs/mcp) send tools dispatch through those routes, so the same rules hold there. The send limit also counts one message for each retry of a failed queued message and each delayed message sent now (`POST /v1/outbox/{queueId}/retry` and `/promote`), and applies on the [SMTP interface](/docs/sending/smtp-interface).
 
 #### Reply-only
 
@@ -587,7 +601,7 @@ Both are enforced on every API route that sends: [`POST /v1/account/{account}/su
 - leave out `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` and `raw`. Custom headers are refused as a whole, because a header name such as `"Bcc "` is normalized into a real recipient header
 - not set `reference.forwardAttachments` or `reference.ignoreMissing`
 
-`subject`, `text`, `html`, `from`, `reference.inline` and `sendAt` are allowed. Sending a stored draft and starting a delivery test are refused outright, since neither is a reply. Storing a message with [`POST /v1/account/{account}/message`](/docs/api/post-v-1-account-account-message), which the MCP tool `create_draft` wraps, is refused as well: a reply takes its recipients from the message it answers, so a stored message with a `From` and `Cc` of the token's choosing would let a reply-all pick its recipients after all. A refused request answers `403` with the code `ReplyOnly`, and a refused field is named in `field`:
+`subject`, `text`, `html`, `from`, `reference.inline` and `sendAt` are allowed. Sending a stored draft, answering a meeting invitation and starting a delivery test are refused outright, since none of them is a reply to a stored message. Storing a message with [`POST /v1/account/{account}/message`](/docs/api/post-v-1-account-account-message), which the MCP tool `create_draft` wraps, is refused as well: a reply takes its recipients from the message it answers, so a stored message with a `From` and `Cc` of the token's choosing would let a reply-all pick its recipients after all. A refused request answers `403` with the code `ReplyOnly`, and a refused field is named in `field`:
 
 ```json
 {

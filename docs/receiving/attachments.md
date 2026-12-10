@@ -48,6 +48,7 @@ Each attachment includes:
   "contentType": "application/pdf",
   "filename": "invoice.pdf",
   "encodedSize": 45000,
+  "size": 32886,
   "embedded": false,
   "inline": false,
   "encodedInMessage": false,
@@ -57,10 +58,11 @@ Each attachment includes:
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `id` | string | Attachment identifier. This is the value the download endpoint takes. It encodes the message and the MIME part, so it changes when the message moves; see [EmailEngine IDs Explained](/docs/receiving/ids-explained) |
+| `id` | string | Attachment identifier. This is the value the download endpoint takes. On IMAP accounts it encodes the message's folder, UID and MIME part, so it changes when the message moves; see [EmailEngine IDs Explained](/docs/receiving/ids-explained#attachment-and-text-identifiers) |
 | `contentType` | string | MIME type of the part |
 | `filename` | string | Original filename. Absent when the part carries none |
-| `encodedSize` | integer | Size as stored in the message, that is base64-encoded. The decoded file is roughly 75% of this |
+| `encodedSize` | integer | Size as the mail server reports it. On IMAP accounts this is the encoded MIME part, about 4/3 of the file for base64. The Gmail API and MS Graph report the file size here |
+| `size` | integer | Size of the file in bytes, as an estimate (since v2.90.0). On IMAP accounts it is computed from `encodedSize` assuming base64 in 76-character lines, and is an upper bound for quoted-printable. MS Graph reports the size of the attachment item, which can be a little larger than the file |
 | `embedded` | boolean | Referenced from the HTML body by a `cid:` URL |
 | `inline` | boolean | The part is marked `Content-Disposition: inline` rather than `attachment` |
 | `encodedInMessage` | boolean | The part belongs to an enclosed `message/rfc822` attachment rather than the message itself |
@@ -99,7 +101,7 @@ console.log(`Message: ${message.subject}`);
 console.log(`Attachments: ${(message.attachments || []).length}`);
 
 for (const att of message.attachments || []) {
-  console.log(`- ${att.filename || '(no filename)'} ${att.contentType}, ${att.encodedSize} bytes encoded`);
+  console.log(`- ${att.filename || '(no filename)'} ${att.contentType}, about ${att.size ?? att.encodedSize} bytes`);
 }
 ```
 
@@ -122,12 +124,13 @@ function filterAttachments(attachments, options = {}) {
       return false;
     }
 
-    // Filter by size (using encodedSize - actual file will be smaller)
-    if (options.minSize && att.encodedSize < options.minSize) {
+    // Filter by file size (size is missing only when the server reported no size at all)
+    const fileSize = att.size ?? att.encodedSize;
+    if (options.minSize && fileSize < options.minSize) {
       return false;
     }
 
-    if (options.maxSize && att.encodedSize > options.maxSize) {
+    if (options.maxSize && fileSize > options.maxSize) {
       return false;
     }
 
@@ -160,7 +163,14 @@ curl "https://emailengine.example.com/v1/account/example/attachment/AAAAAgAAAeEB
   --output invoice.pdf
 ```
 
-The response body is the decoded file, streamed as it is read from the mail server. `Content-Type` is the part's MIME type (`application/octet-stream` when the part declares none) and `Content-Disposition` is `attachment` with the original filename, RFC 2231 encoded when it is not plain ASCII. There is no size limit on the endpoint itself; the request timeout (`EENGINE_TIMEOUT`, or the `x-ee-timeout` header) and the mail server decide how long a large download may take. Errors are `404` when the attachment ID does not resolve and `503` when the account's connection is unavailable.
+The response body is the decoded file. `Content-Type` is the part's MIME type (`application/octet-stream` when the part declares none) and `Content-Disposition` is `attachment` with the original filename, RFC 5987 encoded (`filename*=utf-8''...`) when it is not plain ASCII. How the file reaches EmailEngine depends on the backend:
+
+| Backend | Download |
+|---------|----------|
+| IMAP | Streamed as it is read from the mail server. A download stops at 250 MB: anything past that is left out of the response without an error |
+| Gmail API, MS Graph | The whole file is fetched from the provider into memory, then sent |
+
+The request timeout (`EENGINE_TIMEOUT`, or the `x-ee-timeout` header) and the mail server decide how long a large download may take. Errors are `404` when the attachment ID does not resolve and `503` when the account's connection is unavailable.
 
 <Tabs groupId="programming-language">
 <TabItem value="nodejs" label="Node.js">
@@ -537,7 +547,7 @@ async function extractAttachmentMetadata(accountId, folderPath) {
           attachmentId: attachment.id,
           filename: attachment.filename,
           contentType: attachment.contentType,
-          encodedSize: attachment.encodedSize
+          size: attachment.size ?? attachment.encodedSize
         });
       }
     }
@@ -554,14 +564,14 @@ const metadata = await extractAttachmentMetadata('example', 'INBOX');
 
 // Export to CSV
 const csv = [
-  ['Message Subject', 'From', 'Date', 'Filename', 'Type', 'Encoded Size'],
+  ['Message Subject', 'From', 'Date', 'Filename', 'Type', 'Size'],
   ...metadata.map(m => [
     m.messageSubject,
     m.messageFrom,
     m.messageDate,
     m.filename,
     m.contentType,
-    m.encodedSize
+    m.size
   ])
 ].map(row => row.join(',')).join('\n');
 
@@ -607,15 +617,16 @@ try {
 
 ## Handling Large Attachments
 
-EmailEngine does not cap attachment downloads. If your own pipeline has a limit, `encodedSize` is known before any download starts, so check it first.
+On IMAP accounts a download stops at 250 MB; Gmail API and MS Graph downloads have no cap of their own, but the whole file passes through the worker's memory. If your own pipeline has a limit, `size` is known before any download starts, so check it first.
 
 ### Check Size Before Downloading
 
 ```javascript
 async function downloadIfSmallEnough(accountId, attachment, maxSize, outputPath) {
-  // encodedSize is the base64-encoded size; the decoded file is roughly 75% of it
-  if (attachment.encodedSize > maxSize) {
-    console.log(`Skipping ${attachment.filename}: too large (${attachment.encodedSize} > ${maxSize})`);
+  // size is the estimated file size; encodedSize is the fallback for an entry without one
+  const fileSize = attachment.size ?? attachment.encodedSize;
+  if (fileSize > maxSize) {
+    console.log(`Skipping ${attachment.filename}: too large (${fileSize} > ${maxSize})`);
     return null;
   }
 
@@ -639,7 +650,7 @@ for (const attachment of message.attachments || []) {
 
 ### Download with Progress
 
-Track download progress for large files. The response is streamed, so it carries no `Content-Length`; use the decoded size estimated from `encodedSize` as the total:
+Track download progress for large files. The response is streamed, so it carries no `Content-Length`; use the estimated file size from `size` as the total:
 
 ```javascript
 async function downloadWithProgress(accountId, attachment, outputPath, onProgress) {
@@ -652,7 +663,7 @@ async function downloadWithProgress(accountId, attachment, outputPath, onProgres
     throw new Error(`Download failed: ${response.status}`);
   }
 
-  const estimatedTotal = Math.round(attachment.encodedSize * 0.75);
+  const estimatedTotal = attachment.size ?? attachment.encodedSize;
   let downloadedSize = 0;
 
   const fileStream = fs.createWriteStream(outputPath);
@@ -674,7 +685,7 @@ async function downloadWithProgress(accountId, attachment, outputPath, onProgres
 
 // Usage
 const message = await getMessage('example', 'AAAAAQAAAeE');
-const largest = message.attachments.reduce((a, b) => (b.encodedSize > a.encodedSize ? b : a));
+const largest = message.attachments.reduce((a, b) => ((b.size ?? b.encodedSize) > (a.size ?? a.encodedSize) ? b : a));
 
 await downloadWithProgress('example', largest, './large-file.zip', (downloaded, total) => {
   console.log(`Downloaded ${downloaded} of about ${total} bytes`);
@@ -690,7 +701,7 @@ The `messageNew` webhook carries the same `attachments` array as the API, metada
 | `notifyAttachments` | `false` | Add a base64 `content` field to every attachment in the payload |
 | `notifyAttachmentSize` | unset | With `notifyAttachments` on, skip the content of any attachment whose `encodedSize` is above this many bytes. Unset means no limit |
 
-Inline images follow the same rule as other attachments: an attachment the HTML references by `cid:` carries `content` only when `notifyAttachments` includes it. To render the body without a second request, turn on [`notifyWebSafeHtml`](/docs/receiving/web-safe-html): `text.html` then carries the sanitized HTML with every inline image up to 2 MB encoded embedded as a data URI.
+Inline images follow the same rule as other attachments: an attachment the HTML references by `cid:` carries `content` only when `notifyAttachments` includes it. To render the body without a second request, turn on [`notifyWebSafeHtml`](/docs/receiving/web-safe-html): `text.html` then carries the sanitized HTML with every inline image whose `encodedSize` is up to 2 MB embedded as a data URI.
 
 Anything not included stays reachable by `id` through the download endpoint. The [messageNew reference](/docs/webhooks/messagenew#attachment-options) documents the payload and the related text options.
 

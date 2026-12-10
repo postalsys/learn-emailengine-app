@@ -34,7 +34,7 @@ With delegated access, you can choose between two backend options:
 
 - REST calls instead of IMAP and SMTP sessions
 - Outlook categories, exposed as `labels`
-- The backend of [application access](./outlook-client-credentials), and the only one on which a shared mailbox receives new mail without a signed-in user
+- The backend of [application access](./outlook-client-credentials), which is the only way a shared mailbox receives change notifications on it
 
 This guide covers both options.
 
@@ -45,7 +45,7 @@ This guide covers both options.
 | **Azure permissions** | `IMAP.AccessAsUser.All`, `SMTP.Send` | `Mail.ReadWrite`, `Mail.Send` |
 | **Change detection** | IMAP IDLE | Graph change notifications, which need a Service URL that Microsoft can reach, plus a periodic pass for notifications Graph dropped (since v2.82.1) |
 | **Search** | IMAP `SEARCH` | Graph `$filter`, or `$search` with `useOutlookSearch` (see [Searching Messages](/docs/receiving/searching)) |
-| **Shared mailboxes** | Delegated and direct access | Application access; with delegated or direct access the mailbox does not receive new mail (see [Shared Mailboxes](./shared-mailboxes)) |
+| **Shared mailboxes** | Delegated and direct access | Application access; with delegated or direct access the mailbox gets no change notifications, and new mail is found only by the periodic recovery pass (see [Shared Mailboxes](./shared-mailboxes#ms-graph-api-backend)) |
 | **Outlook categories** | Not available | Exposed as `labels` |
 | **Works with other providers** | Yes | No |
 
@@ -56,13 +56,13 @@ The default `$filter` mode cannot search `to`, `cc`, `bcc`, body text or message
 **Recommendation:**
 
 - Use **IMAP/SMTP** for compatibility with other providers, and when you need IMAP's search
-- Use **MS Graph API** for application access, for shared mailboxes that must receive mail, and for Outlook categories
+- Use **MS Graph API** for application access, for shared mailboxes reached through application access, and for Outlook categories
 
-## Step 1: Create Azure AD Application
+## Step 1: Create Microsoft Entra Application
 
 Go to [Azure Portal](https://portal.azure.com/) and navigate to **Microsoft Entra ID > App Registrations**.
 
-![Navigate to Azure AD App Registrations](/img/outlook/out001.gif)
+![Navigate to Microsoft Entra App Registrations](/img/outlook/out001.gif)
 
 Click **New registration**.
 
@@ -211,7 +211,7 @@ Each cloud environment uses different scope URLs. EmailEngine automatically uses
 :::warning[Government Cloud Registration]
 For government clouds (GCC High, DoD) and sovereign clouds (China), you must:
 
-1. Register your Azure AD application in the corresponding Azure portal for that cloud environment
+1. Register your Microsoft Entra application in the corresponding Azure portal for that cloud environment
 2. Your organization must have a subscription in that cloud environment
 3. Use the correct Azure portal URL for app registration
 
@@ -283,8 +283,12 @@ Add these permissions instead:
 - `User.Read` - Present on every new registration; EmailEngine requests it to read the signed-in user's profile
 
 :::info[One backend per OAuth2 app]
-An EmailEngine OAuth2 app requests one set of scopes, selected by its **Base scope** setting: either the IMAP/SMTP scopes or the `Mail.*` scopes. Register two OAuth2 apps in EmailEngine if you need both backends against the same Azure application.
+An EmailEngine OAuth2 app requests one set of mail scopes, selected by its **Connection** choice: either the IMAP/SMTP scopes or the `Mail.*` scopes. Register two OAuth2 apps in EmailEngine if you need both backends against the same Azure application.
 :::
+
+### Calendars, Contacts and Tasks
+
+If the EmailEngine app will have calendar, contacts or tasks access, also add the matching delegated Graph permissions: `Calendars.Read` or `Calendars.ReadWrite`, `Contacts.Read` or `Contacts.ReadWrite`, `Tasks.Read` or `Tasks.ReadWrite`. They apply to both backends. The **Access** card of the EmailEngine app lists the exact set it requests. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
 
 Verify all required permissions are listed, then continue to the next step.
 
@@ -347,7 +351,7 @@ Now configure EmailEngine with your Azure application credentials.
 
 ### Add Outlook OAuth2 Application
 
-![Creating Outlook OAuth2 application in EmailEngine](/img/outlook/out010.gif)
+![The Create OAuth2 app menu on the OAuth2 Apps page, listing Outlook (delegated)](/img/oauth2-setup/02-oauth2-add-app-menu.png)
 
 1. Open EmailEngine dashboard
 2. Navigate to **Integrations** > **OAuth2 Apps**
@@ -356,52 +360,73 @@ Now configure EmailEngine with your Azure application credentials.
 
 ### Configure OAuth2 Settings
 
-![Outlook OAuth2 configuration form](/img/outlook/out011.gif)
+![The Outlook (delegated) OAuth2 app form, filled in](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
 
-**Application name:** Give it a descriptive name (e.g., "Outlook OAuth2")
+The form is divided into cards. Fill them in from top to bottom.
 
-**Enable this app:** Leave this box checked (it is checked by default for a new app). An app that is not enabled is not offered in the hosted authentication form
+**Application** card
 
-**Base scope:** Select the tab that matches your Azure permissions:
+- **Application name:** A descriptive name (e.g., "Outlook OAuth2")
+- **Description:** Optional note on what the app is used for
+
+**Connection** card - how EmailEngine reaches the mailboxes. Choose the option that matches your Azure permissions:
 
 - **IMAP and SMTP** (`baseScopes: "imap"`) - If you added `IMAP.AccessAsUser.All` and `SMTP.Send`
-- **MS Graph API** (`baseScopes: "api"`) - If you added `Mail.ReadWrite` and `Mail.Send`. The **MS Graph API** panel also lists the two endpoints Microsoft Graph posts change notifications to
+- **MS Graph API** (`baseScopes: "api"`) - If you added `Mail.ReadWrite` and `Mail.Send`
 
-:::important[Base scope must match the Azure permissions]
-The base scope you select here must match the permissions you configured in Azure. Mismatches will cause authentication failures. The base scope cannot be changed once the app is created.
+:::important[The connection must match the Azure permissions]
+The connection you select here must match the permissions you configured in Azure. Mismatches cause authentication failures. The connection cannot be changed once the app is created.
 :::
 
-**Application (client) ID:** Paste the Application (client) ID from Azure
+**Access** card - what the app may do with each mailbox, and the exact scopes each choice requests. See [Choosing the Access Levels](#limiting-scopes-ms-graph-api) below. The footer counts the scopes, and **Copy all** copies them for pasting into the Azure portal.
 
-**Client secret:** Paste the secret value you copied earlier
+**Credentials** card
 
-**Azure cloud environment:** **Azure global service** unless the tenant lives in a [government or regional cloud](#microsoft-cloud-environments)
-
-**Supported account types:** Choose the option that matches your Azure registration. The API field is `authority`, and each option maps to one value:
+- **Application (client) ID:** Paste the Application (client) ID from Azure
+- **Client secret:** Paste the secret's **Value** you copied earlier, not its Secret ID
+- **Azure cloud environment:** **Azure global service** unless the tenant lives in a [government or regional cloud](#microsoft-cloud-environments)
+- **Supported account types:** Choose the option that matches your Azure registration. The API field is `authority`, and each option maps to one value:
 
 | Option in EmailEngine | Azure registration | `authority` value |
 |---|---|---|
+| Work, school and personal Microsoft accounts (preselected) | Accounts in any organizational directory and personal Microsoft accounts | `common` |
 | Work and school accounts from any organization | Accounts in any organizational directory | `organizations` |
-| Work, school and personal Microsoft accounts | Accounts in any organizational directory and personal Microsoft accounts | `common` |
 | Personal Microsoft accounts only | Personal Microsoft accounts only | `consumers` |
 | Work and school accounts from one organization | Accounts in this organizational directory only | The Directory (tenant) ID, a UUID like `f8cdef31-a31e-4b4a-93e4-5f571e91255a`, entered in the **Directory (tenant) ID** field that this option reveals |
 
-**Redirect URL:** Must match exactly what you entered in Azure:
+- **Redirect URL:** Prefilled with your Service URL followed by `/oauth`. It must match exactly the Web redirect URI you entered in Azure, for example `https://emailengine.example.com/oauth`
 
-- Example: `https://emailengine.example.com/oauth`
+**Change notifications** card (MS Graph API only) - lists the two endpoints Microsoft Graph posts change notifications to; see [Change Notifications](#change-notifications).
+
+**Sign-in** card
+
+- **List in the hosted authentication form:** Checked by default for a new app. An app that is not listed is not offered in the hosted authentication form; your own OAuth2 flow works either way (API field `enabled`)
+- **Title in the form:** Optional, shown above this app's sign-in button while the app is listed. It tells apart several apps of the same provider
 
 Click **Register app** to save.
 
 ### Limiting Scopes (MS Graph API)
 
-With **MS Graph API** as the base scope, the **MS Graph API** panel of the **Base scope** card shows four **Scope preset** buttons. Each button fills in the **Additional scopes** (API field `extraScopes`) and **Disabled scopes** (`skipScopes`) fields in the **Custom scopes** section at the bottom of the form; scopes you added by hand are kept:
+The **Access** card has one row per thing the app can reach. Each row shows the access level and the scopes that level requests:
 
-| Preset | Additional scopes | Disabled scopes | Result |
+| Row | Levels | Notes |
+|---|---|---|
+| **Mail** | With **MS Graph API**: **Full access**, **Read only**, **Read and send**, **Send only**. With **IMAP and SMTP**: always **Full access**, because IMAP scopes have no finer levels | See the table below |
+| **Sign-in** | Always | `offline_access`, plus `openid` and `profile` (IMAP) or `User.Read` (MS Graph API) |
+| **Calendars**, **Contacts**, **Tasks** | **Off**, **Read only**, **Read and write** | Adds the Graph `Calendars.*`, `Contacts.*` and `Tasks.*` delegated permissions. API fields `calendarAccess`, `contactsAccess`, `tasksAccess` (`none`, `read`, `write`). See [Calendars, Contacts and Tasks](/docs/calendars-contacts) |
+| **Custom** | - | Scopes requested on top of the defaults (API field `extraScopes`) |
+| **Left out** | - | Default scopes not requested (API field `skipScopes`) |
+
+The mail levels of an MS Graph API app are stored as entries in `extraScopes` and `skipScopes`; scopes you added by hand are kept when you switch levels:
+
+| Level | Added (`extraScopes`) | Left out (`skipScopes`) | Result |
 |---|---|---|---|
 | **Full access** | none | none | `Mail.ReadWrite`, `Mail.Send`, `offline_access`, `User.Read` |
-| **Read-only** | `Mail.Read` | `Mail.ReadWrite`, `Mail.Send` | Read without sending or modifying |
-| **Read-only + send** | `Mail.Read` | `Mail.ReadWrite` | Read and send without modifying |
-| **Send-only** | none | `Mail.ReadWrite` | Send without reading |
+| **Read only** | `Mail.Read` | `Mail.ReadWrite`, `Mail.Send` | Read without sending or modifying |
+| **Read and send** | `Mail.Read` | `Mail.ReadWrite` | Read and send without modifying |
+| **Send only** | none | `Mail.ReadWrite` | Send without reading |
+
+Lists that match no level show as **Custom** in the mail level.
 
 EmailEngine classifies a delegated account by the scopes Microsoft granted: read access is `Mail.Read` or `Mail.ReadWrite`, send access is `Mail.Send`. An account with send access and no read access runs in send-only mode, reports `sendOnly: true`, and creates no change subscription, so no messages are synced and no message webhooks fire. The admin interface shows a **Send-only** badge on its page. Application access accounts always count as full access, because the `.default` scope does not enumerate permissions.
 
@@ -413,7 +438,7 @@ Add an Outlook account to test the OAuth2 flow.
 
 ### Via Hosted Authentication Form
 
-![Using hosted authentication form](/img/outlook/out012.gif)
+![The hosted authentication form offering Sign in with Microsoft](/img/screenshots/03-account-type-selection.png)
 
 1. In EmailEngine, open **Accounts**, click **Add account**, fill in the name, and click **Continue**
 2. On the hosted authentication form, click the Microsoft sign-in button of your OAuth2 app
@@ -465,7 +490,7 @@ curl -X POST https://emailengine.example.com/v1/account \
 ```
 
 :::info[Provider ID]
-The `provider` field should be the **OAuth2 application ID** from EmailEngine, which is a base64url encoded string like `AAABlf_0iLgAAAAQ`. You can find this ID in **Integrations > OAuth2 Apps** in the EmailEngine interface. This is NOT the Application (client) ID from Azure AD.
+The `provider` field should be the **OAuth2 application ID** from EmailEngine, which is a base64url encoded string like `AAABlf_0iLgAAAAQ`. It is shown as **Provider ID** on the app's page under **Integrations > OAuth2 Apps** in the EmailEngine interface. This is NOT the Application (client) ID from Microsoft Entra.
 :::
 
 [See full API documentation →](/docs/api/post-v-1-account)
@@ -496,7 +521,7 @@ EmailEngine learns about new and changed messages through Microsoft Graph change
 - `{serviceUrl}/oauth/msg/notification` - message change notifications
 - `{serviceUrl}/oauth/msg/lifecycle` - lifecycle events (`reauthorizationRequired`, `subscriptionRemoved`, `missed`)
 
-Both must be reachable from Microsoft's servers over HTTPS. Microsoft validates the notification URL when the subscription is created. Notifications are the only way EmailEngine learns about changed and deleted messages. An account without a working subscription finds new messages only through the periodic recovery pass described below, or syncs nothing at all if its mailbox cannot be read. An instance behind a firewall or on a private network needs a reverse proxy or a tunnel.
+Both must accept anonymous HTTPS `POST` requests from Microsoft's servers. When the instance cannot be reached directly, set the `notificationBaseUrl` setting to a public proxy domain, and Graph posts to `https://<proxy-domain>/oauth/msg/...` instead; the Service URL must still be set. Microsoft validates the notification URL when the subscription is created. Notifications are the only way EmailEngine learns about changed and deleted messages. An account without a working subscription finds new messages only through the periodic recovery pass described below, or syncs nothing at all if its mailbox cannot be read. An instance behind a firewall or on a private network needs a reverse proxy or a tunnel.
 
 A subscription is created when the account initializes, with the longest lifetime Graph allows for mail (4230 minutes, just under three days). An hourly pass renews it once less than 24 hours remain, and recreates it when it is missing or has expired. A creation or renewal that Graph refuses is retried three times, 30, 60 and 120 seconds apart. Since v2.80.0 the hourly pass then starts a new round of retries; earlier versions waited for a reconnect, so a tenant-side problem fixed an hour later went unnoticed.
 
@@ -544,7 +569,7 @@ Microsoft Graph throttles per app and per mailbox rather than by connection; see
 
 For single-tenant or organization apps, an admin can grant consent for all users:
 
-1. In Azure AD, go to your app registration
+1. In Microsoft Entra, go to your app registration
 2. Click **API permissions**
 3. Click **Grant admin consent for [Organization]**
 
@@ -559,7 +584,7 @@ An account whose refresh keeps failing for longer than [`EENGINE_MAX_IMAP_AUTH_F
 Which events invalidate a Microsoft refresh token, and how long an idle one lives, is covered on the [OAuth2 token management](/docs/accounts/oauth2-token-management) page.
 
 :::danger[Client Secret Expiration]
-Microsoft OAuth2 **client secrets expire**; the Azure portal offers lifetimes of up to 24 months. When the secret expires, **all accounts** using that OAuth2 app fail at their next token refresh. Monitor expiration dates in Azure AD and rotate secrets before they expire.
+Microsoft OAuth2 **client secrets expire**; the Azure portal offers lifetimes of up to 24 months. When the secret expires, **all accounts** using that OAuth2 app fail at their next token refresh. Monitor expiration dates in Microsoft Entra and rotate secrets before they expire.
 :::
 
 [Learn more about OAuth2 token management →](/docs/accounts/oauth2-token-management)

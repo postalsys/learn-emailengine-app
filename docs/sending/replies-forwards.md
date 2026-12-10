@@ -21,7 +21,7 @@ When you include a `reference` object in your submission payload, EmailEngine:
 3. Builds the threading headers (`In-Reply-To`, `References`)
 4. Adds the subject prefix (`Re:` or `Fwd:`) unless the subject already carries it
 5. Queues the message
-6. Flags the original message once the new one has been sent
+6. Flags the original message once the new one has been sent over SMTP (Gmail API and MS Graph sends leave the original's flags unchanged)
 
 ## Replying to Emails
 
@@ -67,7 +67,7 @@ The `reference` object in the response reports whether the referenced message wa
 - Adds `Re:` prefix to subject (if not already present)
 - Sets `In-Reply-To` header to original Message-ID
 - Builds the `References` header from the original's `References` (or its `In-Reply-To` when it has none) followed by the original's Message-ID, with missing angle brackets added and repeated IDs dropped. Since v2.82.0 a chain longer than 21 entries is cut to the thread root plus the 20 most recent IDs
-- Marks original message with the `\Answered` flag once the reply is sent
+- Marks original message with the `\Answered` flag once the reply is sent, when the reply goes out over SMTP (the account's own server or a gateway). A reply sent through the Gmail API or MS Graph leaves the original's flags as they are
 
 ### Reply All
 
@@ -191,7 +191,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
 - Adds `Fwd:` prefix to subject
 - Prepends original message with forwarding header (with `inline`)
 - Optionally copies attachments (with `forwardAttachments`)
-- Marks original message with the `$Forwarded` flag once the forward is sent (before v2.90.0 it also set `\Answered`)
+- Marks original message with the `$Forwarded` flag once the forward is sent over SMTP (before v2.90.0 it also set `\Answered`); as with replies, Gmail API and MS Graph sends do not set it
 
 ### Forward with Attachments
 
@@ -545,7 +545,7 @@ The payload does not repeat the `reference`; correlate by `queueId` or `messageI
 
 ### Verify IMAP Flags
 
-Check that the original message was flagged:
+Check that the original message was flagged (for a reply delivered over SMTP):
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/message/AAAADQAABl0" \

@@ -145,10 +145,10 @@ curl -X PUT "https://emailengine.example.com/v1/account/seed-gmail-1" \
 The account page in the admin UI lists them:
 
 1. Open **Accounts** and click the seed account
-2. Scroll to the **Subconnections** card
+2. Find the **Subconnections** section at the bottom of the **IMAP** card
 3. Each configured path is listed with a state badge. A path EmailEngine did not open shows **Disabled**; hovering over the badge shows why: `Mailbox folder not found`, `Covered by the primary connection`, `Covered by the "All Mail" folder`, or `Can not use the default folder`
 
-![Sub-connections UI](/img/external/Screenshot-2023-02-27-at-11.48.41.png)
+![The IMAP card of an account page, with its Subconnections section listing each path and its state](/img/screenshots/account-subconnections.png)
 
 The API returns the configured list, not the live state:
 
@@ -178,7 +178,7 @@ Gmail sorts inbox mail into category tabs:
 
 How the category reaches you depends on how the Gmail account is connected:
 
-**Gmail API accounts:** the category comes with the message's labels, so it is always present. Message listings, message details and the `messageNew`, `messageUpdated` and `messageDeleted` webhooks carry a `category` field with one of `primary`, `social`, `promotions`, `updates` or `forums`. Nothing needs to be configured.
+**Gmail API accounts:** the category comes with the message's labels, so no extra request is made. Message listings, message details and the `messageNew`, `messageUpdated` and `messageDeleted` webhooks carry a `category` field with one of `primary`, `social`, `promotions`, `updates` or `forums`. A message in the inbox always has one, `primary` when Gmail gave it no other category label; a message outside the inbox, such as one in spam, carries `category` only when Gmail labeled it with a category. Nothing needs to be configured.
 
 **IMAP accounts:** the category is not part of the IMAP data. When enabled, EmailEngine runs a Gmail search (`category:primary`, `category:social`, and so on, in that order) for each new INBOX message on a Gmail account, which is one extra IMAP command per category tried. It is off by default for that reason, and the result appears only in the `messageNew` webhook, not in message listings.
 
@@ -188,12 +188,11 @@ If the seed accounts exist for placement testing only, connecting Gmail through 
 
 #### Enable in UI
 
-1. Go to **Configuration** > **Email Processing**
-2. Scroll to the **Gmail Features** card
-3. Tick **Detect Gmail Categories (IMAP)**
-4. Save
+1. Go to **Configuration** > **Email processing**
+2. In the **IMAP accounts** card, tick **Detect Gmail categories**
+3. Click **Save changes**
 
-![Enable Category Detection](/img/external/Screenshot-2023-02-27-at-11.50.10.png)
+![The IMAP accounts card on the Email processing page, with Detect Gmail categories](/img/screenshots/processing-imap-accounts.png)
 
 #### Enable via Settings API
 

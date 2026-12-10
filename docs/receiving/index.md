@@ -36,7 +36,7 @@ EmailEngine watches connected mailboxes and reports what arrives, so a support d
 **Reliable Synchronization**
 - Tracks message additions, updates, and deletions
 - Handles folder changes and mailbox resets
-- Recovers gracefully from connection issues
+- Reconnects after connection failures
 - Maintains state across restarts
 
 ## How EmailEngine Receives Messages
@@ -69,7 +69,8 @@ For Outlook/Office 365 accounts using Graph API:
 1. **Creates Graph API subscriptions** for mailbox events
 2. **Receives push notifications** from Microsoft servers
 3. **Fetches message details** when notified
-4. **Emits webhooks** with complete message data
+4. **Runs a recovery pass** every 10 minutes by default (`EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`), which catches new messages whose notification Graph dropped
+5. **Emits webhooks** with complete message data
 
 ## Core Concepts
 
@@ -258,3 +259,4 @@ This section covers all aspects of receiving and processing emails:
 - [messageNew](/docs/webhooks/messagenew) - The event most receiving pipelines are built on
 - [IMAP indexers](/docs/accounts/imap-indexers) - Which changes get detected at all
 - [Messages API](/docs/api-reference/messages-api) - Reading and modifying what arrives
+- [Calendars, contacts and tasks](/docs/calendars-contacts) - The other data of an account, read from the provider

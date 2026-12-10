@@ -25,6 +25,7 @@ The documents are Markdown files that ship inside EmailEngine, so an instance wi
 | `emailengine://docs/webhooks` | Webhooks | Which events are posted, what a delivery looks like, verifying its signature, retries and routing |
 | `emailengine://docs/webhook-routes` | Webhook routes | Creating, changing, testing and deleting custom webhook routes with the code-free filter, and what restricted credentials can not do (since v2.92.0) |
 | `emailengine://docs/agent-mailboxes` | Agent mailboxes | Giving an agent its own account and a bound token, and waking it on new mail with a webhook route. See [Waking an AI Agent on New Mail](/docs/webhooks/webhook-routing#waking-an-ai-agent-on-new-mail) |
+| `emailengine://docs/calendar` | Calendars, contacts and tasks | How the calendar, contacts and tasks tools work on each kind of account, and what each provider keeps (since v2.93.0) |
 | `emailengine://docs/backends` | IMAP, Gmail API and Microsoft Graph | What changes for an agent depending on the account's backend |
 | `emailengine://docs/errors` | Errors and what to do about them | The error responses, what each means, and the next step for an agent |
 
@@ -63,7 +64,7 @@ The search is a keyword match over the sections of the documents (a section star
 }
 ```
 
-In the admin interface, **Configuration** > **MCP** > **Exposed tools** lists `search_docs` in a section of its own, "Every credential". The tool counts shown on the minting pages include it, but a selection that leaves a credential no other tool still reads "No MCP tools available": the documentation search on its own is not access to anything.
+In the admin interface, the **Tools an agent can be offered** card at the bottom of **Configuration** > **MCP** lists `search_docs` in a section of its own, "Every credential". The tool counts shown on the minting pages include it, but a selection that leaves a credential no other tool still reads "No MCP tools available": the documentation search on its own is not access to anything.
 
 ### In the server instructions and in failed results
 
@@ -85,6 +86,7 @@ The document is chosen from a fixed table by the tool that failed, never from th
 | `send_message`, `send_draft`, `create_draft`, `get_outbox`, `get_queued_message`, `cancel_queued_message` | `emailengine://docs/sending` |
 | `list_webhook_routes`, `get_webhook_route` | `emailengine://docs/webhooks` |
 | `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route` | `emailengine://docs/webhook-routes` |
+| Every [calendar, contacts and tasks tool](/docs/mcp/tools#calendar-contacts-and-tasks-tools-mcp-scope) | `emailengine://docs/calendar` |
 | Every other tool | `emailengine://docs/errors` |
 
 Argument mistakes caught before dispatch, such as a missing required argument, carry no pointer. See [Errors](/docs/mcp/tools#errors).

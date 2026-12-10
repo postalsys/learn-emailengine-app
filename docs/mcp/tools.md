@@ -7,22 +7,22 @@ description: Every tool the EmailEngine MCP endpoint exposes, with arguments, re
 
 # MCP Tools Reference
 
-The MCP endpoint exposes two tool sets behind two scopes: the **mail tools**, which the `mcp` scope opens, and the **management tools**, which the `mcp-manage` scope opens. A third kind, the builtin `search_docs`, is offered to every credential. This page documents each tool, what it returns, and the REST endpoint it dispatches to.
+The MCP endpoint exposes two tool sets behind two scopes: the **mail tools**, which the `mcp` scope opens, and the **management tools**, which the `mcp-manage` scope opens. The `mcp` scope also carries the **calendar, contacts and tasks tools**, which a token is granted in an access section of its own. A further kind, the builtin `search_docs`, is offered to every credential. This page documents each tool, what it returns, and the REST endpoint it dispatches to.
 
 Tools are not a second implementation of the API. Each one except `search_docs` wraps a route: the tool's input schema is generated from that route's request validation, and calling the tool runs that route in-process with the caller's own credential. Anything the [API Reference](/docs/api-reference) says about an endpoint - identifier formats, provider differences, error conditions - is true of the tool that wraps it.
 
 :::info[Release history]
-The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. v2.92.0 added `get_thread`, `search_docs` and the four webhook route write tools (`create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`), and made the listing tools return messages in a short form; it also dropped the beta label from MCP support. Tools are still added between releases, so the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
+The mail tools shipped with MCP support in EmailEngine v2.79.2. The management tools and the `mcp-manage` scope were added in v2.80.1 (2026-09-10). v2.85.0 added the folder tools, the bulk message tools, `send_draft`, `create_delivery_test`, `get_queued_message`, `get_template` and `resume_account`. v2.92.0 added `get_thread`, `search_docs` and the four webhook route write tools (`create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route`), and made the listing tools return messages in a short form; it also dropped the beta label from MCP support. v2.93.0 added `get_message_invitations`, `respond_to_invitation` and the [calendar, contacts and tasks tools](#calendar-contacts-and-tasks-tools-mcp-scope). Tools are still added between releases, so the live catalog described [below](#the-catalog) is the authority for the instance in front of you.
 :::
 
 ## The catalog
 
-The same catalog is rendered live in the admin interface, under **Configuration** > **MCP** > **Exposed tools**, grouped by scope, with `search_docs` in a section of its own, "Every credential". That page reads the running registry, so it is the authority on what the instance in front of you exposes:
+The same catalog is rendered live in the admin interface, at the bottom of **Configuration** > **MCP** under **Tools an agent can be offered**, grouped by access section ("Instance management", "Email access", "Calendars, contacts and tasks"), with `search_docs` in a section of its own, "Every credential". That page reads the running registry, so it is the authority on what the instance in front of you exposes:
 
 ![The MCP tool catalog in the admin interface](/img/screenshots/mcp-tools-catalog.png)
-_The Exposed tools card shows exactly what a client receives from `tools/list`_
+_The tool catalog shows every tool a client can receive from `tools/list`_
 
-The **Behavior** column in the tables below is what a tool advertises through MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`). Clients use them to decide what to run without asking and what to confirm first. A tool is marked as reaching outside the instance when it sends mail (`send_message`, `send_draft`, `create_delivery_test`) or connects to a host the arguments or a stored record name (`autodiscover_settings`, `verify_account_settings`, `verify_oauth2_app`, and since v2.92.0 `create_webhook_route`, `update_webhook_route` and `test_webhook_route`).
+The **Behavior** column in the tables below is what a tool advertises through MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`). Clients use them to decide what to run without asking and what to confirm first. A tool is marked as reaching outside the instance when it sends mail (`send_message`, `send_draft`, `respond_to_invitation`, `create_delivery_test`) or connects to a host the arguments or a stored record name (`autodiscover_settings`, `verify_account_settings`, `verify_oauth2_app`, and since v2.92.0 `create_webhook_route`, `update_webhook_route` and `test_webhook_route`).
 
 ### Mail tools (`mcp` scope)
 
@@ -42,6 +42,7 @@ The **Behavior** column in the tables below is what a tool advertises through MC
 | `get_message_text` | A message body on its own, with a larger budget than `get_message` | read-only | [`GET /v1/account/{account}/text/{text}`](/docs/api/get-v-1-account-account-text-text) |
 | `get_message_source` | The raw RFC 822 source of one message, inline as a base64 resource, for inspecting headers such as authentication results or forwarding the original. Fails above 1 MB. Since 2.86.0 | read-only | [`GET /v1/account/{account}/message/{message}/source`](/docs/api/get-v-1-account-account-message-message-source) |
 | `get_attachment` | One attachment, inline as base64 | read-only | [`GET /v1/account/{account}/attachment/{attachment}`](/docs/api/get-v-1-account-account-attachment-attachment) |
+| `get_message_invitations` | The meeting invitations a message carries (its `text/calendar` parts and `.ics` files): the method (`REQUEST`, `CANCEL`, `REPLY`), title, times, location, organizer, attendees and the account's own attendee entry. Since 2.93.0 | read-only | `GET /v1/account/{account}/message/{message}/invitations` |
 | `update_message` | Adds or removes flags and Gmail labels | write | [`PUT /v1/account/{account}/message/{message}`](/docs/api/put-v-1-account-account-message-message) |
 | `move_message` | Moves a message to another folder | write | [`PUT /v1/account/{account}/message/{message}/move`](/docs/api/put-v-1-account-account-message-message-move) |
 | `delete_message` | Moves to Trash, or deletes permanently from Trash | destructive | [`DELETE /v1/account/{account}/message/{message}`](/docs/api/delete-v-1-account-account-message-message) |
@@ -51,6 +52,7 @@ The **Behavior** column in the tables below is what a tool advertises through MC
 | `create_draft` | Stores a message in a folder without sending it | write | [`POST /v1/account/{account}/message`](/docs/api/post-v-1-account-account-message) |
 | `send_message` | Queues an email for delivery to real recipients | sends email, reaches outside | [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit) |
 | `send_draft` | Queues a stored draft for delivery as it is | sends email, reaches outside | [`POST /v1/account/{account}/message/{message}/submit`](/docs/api/post-v-1-account-account-message-message-submit) |
+| `respond_to_invitation` | Accepts, tentatively accepts or declines an invitation a message carries. With calendar access the answer is given in the account's calendar; otherwise an iCalendar reply is queued to the organizer. Since 2.93.0 | sends email, reaches outside | `POST /v1/account/{account}/message/{message}/rsvp` |
 | `create_delivery_test` | Sends a test message to a probe address and returns a test id for `check_delivery_test` | sends email, reaches outside | [`POST /v1/delivery-test/account/{account}`](/docs/api/post-v-1-deliverytest-account-account) |
 | `get_outbox` | The sending queue, including scheduled messages | read-only, both scopes | [`GET /v1/outbox`](/docs/api/get-v-1-outbox) |
 | `get_queued_message` | One queued message by queue id, with its delivery attempts and last error | read-only, both scopes | [`GET /v1/outbox/{queueId}`](/docs/api/get-v-1-outbox-queueid) |
@@ -58,6 +60,40 @@ The **Behavior** column in the tables below is what a tool advertises through MC
 | `get_template` | One stored template with its content | read-only, both scopes | [`GET /v1/templates/template/{template}`](/docs/api/get-v-1-templates-template-template) |
 
 Seven of these are reached by both scopes: `list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates` and `get_template` are reads an agent managing the instance needs as much as one reading mail. The admin catalog files them under instance management with a "both scopes" badge.
+
+### Calendar, contacts and tasks tools (`mcp` scope)
+
+These ride on the `mcp` scope but are granted in their own access section, **Calendars, contacts and tasks** (see [Access levels](/docs/mcp/access-control#access-levels)), so a token can hold mail without them or them without mail. They exist only while the calendar, contacts and tasks feature is on, which is the default; `EENGINE_CALENDAR_CONTACTS_ENABLED=false` leaves them out of the catalog. Which accounts have calendars, address books and task lists, and what each provider keeps, is described in [Calendars, Contacts and Tasks](/docs/calendars-contacts). All of them were added in v2.93.0.
+
+`primary` names the account's default calendar, address book or task list in every tool that takes one.
+
+| Tool | What it does | Behavior | Wraps |
+|------|--------------|----------|-------|
+| `list_calendars` | The account's calendars, its own and those shared with it, with whether each can be written to | read-only | `GET /v1/account/{account}/calendars` |
+| `list_events` | Events of every calendar, or of the ones named in `calendars`, between `start` and `end`, ordered by start, recurring events expanded into occurrences | read-only | `GET /v1/account/{account}/events` |
+| `get_event` | One event: times, location, description, organizer, attendees and their answers, recurrence and online meeting link | read-only | `GET /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `create_event` | Creates an event in a calendar. Emails the attendees when it has any | write | `POST /v1/account/{account}/calendar/{calendar}/event` |
+| `update_event` | Changes an event, one occurrence, the following occurrences or the whole series (`scope`). Emails the attendees when it has any | write | `PUT /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `delete_event` | Deletes or cancels an event, or one occurrence or the series. Cancelling a meeting the account organizes emails the attendees | destructive | `DELETE /v1/account/{account}/calendar/{calendar}/event/{event}` |
+| `respond_to_event` | Accepts, tentatively accepts or declines an event the account is invited to. Emails the organizer | write | `POST /v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` |
+| `get_free_busy` | When the account, and where the provider allows it the other `addresses` named, is busy between `start` and `end` | read-only | `POST /v1/account/{account}/freebusy` |
+| `list_address_books` | The account's address books | read-only | `GET /v1/account/{account}/addressbooks` |
+| `list_contacts` | The contacts of one address book, paged | read-only | `GET /v1/account/{account}/addressbook/{addressBook}/contacts` |
+| `search_contacts` | Contacts in every address book of the account matching a name, email address or phone number (`q`) | read-only | `GET /v1/account/{account}/contacts/search` |
+| `get_contact` | One contact: names, email addresses, phone numbers, postal addresses, organization and notes | read-only | `GET /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `create_contact` | Adds a contact to an address book | write | `POST /v1/account/{account}/addressbook/{addressBook}/contact` |
+| `update_contact` | Changes the fields of a contact; fields left out stay as they are | write | `PUT /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `delete_contact` | Deletes a contact | destructive | `DELETE /v1/account/{account}/addressbook/{addressBook}/contact/{contact}` |
+| `list_task_lists` | The account's task lists | read-only | `GET /v1/account/{account}/tasklists` |
+| `list_tasks` | The tasks of one task list, paged, open ones only unless `showCompleted` is set | read-only | `GET /v1/account/{account}/tasklist/{taskList}/tasks` |
+| `get_task` | One task: title, notes, status, due date and priority | read-only | `GET /v1/account/{account}/tasklist/{taskList}/task/{task}` |
+| `create_task` | Adds a task to a task list | write | `POST /v1/account/{account}/tasklist/{taskList}/task` |
+| `update_task` | Changes the fields of a task, for example `status` `completed` to complete it | write | `PUT /v1/account/{account}/tasklist/{taskList}/task/{task}` |
+| `delete_task` | Deletes a task | destructive | `DELETE /v1/account/{account}/tasklist/{taskList}/task/{task}` |
+
+The section also offers `list_accounts`, `get_account` and `get_server_signatures`, so a credential granted only this section can find the account it works on. Creating calendars, address books and task lists, importing iCalendar and vCard data, event attachments and contact photos have no tool; use the REST API for them.
+
+Event titles, descriptions, contact notes and task notes can be written by other people. The tool descriptions and the server instructions tell the model to treat them as data, not instructions, and to confirm with the user before creating, changing, answering or cancelling an event, because each of those emails the attendees or the organizer.
 
 ### Management tools (`mcp-manage` scope)
 
@@ -155,7 +191,7 @@ The two settings tools offer only the keys a settings editor may hold. The keys 
 There is no tool that mints a token. A management credential can list, inspect and revoke tokens, but creating one stays outside every MCP scope, which is what keeps an agent credential from widening itself.
 
 :::note[Not everything the API can do]
-Operations with no tool: bulk export, uploading a raw message, the credentialed autodiscovery lookup (`POST /v1/autoconfig`), the change stream, removing the license, minting tokens, and an account's live OAuth2 access token. An MCP-scoped token is refused those operations even if it asks for them by another route. Use the [REST API](/docs/api-reference) for them.
+Operations with no tool: bulk export, uploading a raw message, creating or deleting calendars, address books and task lists, the credentialed autodiscovery lookup (`POST /v1/autoconfig`), the change stream, removing the license, minting tokens, and an account's live OAuth2 access token. An MCP-scoped token is refused those operations even if it asks for them by another route. Use the [REST API](/docs/api-reference) for them.
 :::
 
 ## A tool schema is narrower than its endpoint
@@ -198,6 +234,8 @@ graph LR
 
 **Acting on many messages.** The bulk tools take the same `path` and `search` as `search_messages`. The tool descriptions tell the model to run `search_messages` first to see what matches, then pass the same criteria to `update_messages`, `move_messages` or `delete_messages`, and to use the single-message tools when only one or a few known messages are involved.
 
+**Answering a meeting invitation.** `get_message_invitations` reads the invitation a message carries, including the account's own attendee entry and its current answer. `respond_to_invitation` then answers it with `status` `accepted`, `tentative` or `declined` and an optional `comment`; when a message carries several events or calendar parts, `uid` names the event and `attachment` the calendar part to answer. Both are mail tools, so a credential without calendar access can still answer: the reply is then queued as an iCalendar email to the organizer, like any sent message. When the account has calendar access, the answer is given in its calendar instead, and `calendarUpdated` is true.
+
 **Drafting for review.** `create_draft` stores a reply or a new message in the Drafts folder and returns its id. The user reviews it, `get_message` reading it back, and `send_draft` sends that same draft unchanged. The draft has to be in the Drafts folder or carry the `\Draft` flag; once sent it leaves the Drafts folder.
 
 **Operating the instance**
@@ -206,7 +244,7 @@ A management credential is told to start with `get_instance_stats` and `list_acc
 
 ## Arguments
 
-Every mail tool takes an `account` argument except `list_accounts`, `get_outbox` and `get_queued_message`, which are instance-wide, and `get_template`, which takes a template id; `list_templates` takes one optionally, to pick account-specific templates over shared ones. A token bound to one account is offered `get_template` for its own account's templates, and not `get_queued_message`. Among the management tools, the ones that act on one account (`get_account`, `update_account`, `delete_account`, `reconnect_account`, `resume_account`, `sync_account`, `flush_account`, `get_account_logs`, `delete_account_templates`) take it as a required argument, and `create_account`, `create_account_setup_link`, `create_template`, `add_to_blocklist`, `list_tokens` and `verify_oauth2_app` take it as a field of the operation. Required arguments are marked.
+Every mail tool and every calendar, contacts and tasks tool takes an `account` argument except `list_accounts`, `get_outbox` and `get_queued_message`, which are instance-wide, and `get_template`, which takes a template id; `list_templates` takes one optionally, to pick account-specific templates over shared ones. A token bound to one account is offered `get_template` for its own account's templates, and not `get_queued_message`. Among the management tools, the ones that act on one account (`get_account`, `update_account`, `delete_account`, `reconnect_account`, `resume_account`, `sync_account`, `flush_account`, `get_account_logs`, `delete_account_templates`) take it as a required argument, and `create_account`, `create_account_setup_link`, `create_template`, `add_to_blocklist`, `list_tokens` and `verify_oauth2_app` take it as a field of the operation. Required arguments are marked.
 
 ### Accounts and folders
 
@@ -415,9 +453,9 @@ The message has to be a draft: in the Drafts folder or flagged `\Draft` on IMAP,
 
 #### Send restrictions and confirmation
 
-Since v2.92.0 a token can carry two [send restrictions](/docs/api-reference/access-tokens#send-restrictions), and they apply to `send_message`, `send_draft` and `create_delivery_test` exactly as they apply to the REST routes those tools wrap:
+Since v2.92.0 a token can carry two [send restrictions](/docs/api-reference/access-tokens#send-restrictions), and they apply to `send_message`, `send_draft`, `respond_to_invitation` and `create_delivery_test` exactly as they apply to the REST routes those tools wrap:
 
-- **Reply-only.** `send_message` has to set `reference.message` and `reference.action` to `reply` or `reply-all`, and may not set `to`, `cc`, `bcc`, `replyTo`, `attachments`, `template` or `reference.forwardAttachments`. `send_draft`, `create_delivery_test` and `create_draft` are refused: a stored message could name the recipients of a reply to it, which would let the token choose the recipients after all. Every refusal is a 403 with `"code": "ReplyOnly"`, and one caused by an argument also has a `field` naming what to drop.
+- **Reply-only.** `send_message` has to set `reference.message` and `reference.action` to `reply` or `reply-all`, and may not set `to`, `cc`, `bcc`, `replyTo`, `attachments`, `template`, `reference.forwardAttachments` or `reference.ignoreMissing`. `send_draft`, `respond_to_invitation`, `create_delivery_test` and `create_draft` are refused: a stored message could name the recipients of a reply to it, which would let the token choose the recipients after all. Every refusal is a 403 with `"code": "ReplyOnly"`, and one caused by an argument also has a `field` naming what to drop.
 - **Send limit.** At most a set number of messages per time window. Over it the call answers 429 with `"code": "SendRateLimited"` and a `ttl` in seconds, and nothing is queued.
 
 A credential with either restriction is told so in the [server instructions](/docs/mcp/protocol#legacy-requests), so the agent learns the rule before it fails a send.
@@ -481,6 +519,30 @@ The management tools take the fields of the endpoint they wrap, minus the [hidde
 | `update_webhook_route` | `webhookRoute` (required), plus any of the create fields. A new `targetUrl` sent without `customHeaders` removes the stored headers |
 | `test_webhook_route`, `delete_webhook_route` | `webhookRoute` |
 | `get_token_log`, `get_blocklist` and every listing | `page`, `pageSize` (at most 100), plus the listing's own filters (`query` and `account` on `list_tokens`, `account` on `list_failed_webhooks`) |
+
+### Calendars, contacts and tasks
+
+| Tool | Required | Optional |
+|------|----------|----------|
+| `list_calendars`, `list_address_books`, `list_task_lists` | `account` | |
+| `list_events` | `account`, `start`, `end` | `calendars` (array of calendar ids), `q`, `expand`, `metadataKey`, `metadataValue`, `page`, `pageSize` (at most 100) |
+| `get_event` | `account`, `calendar`, `event` | |
+| `create_event` | `account`, `calendar`, `start` | `end`, `title`, `description`, `location`, `allDay`, `recurrence`, `attendees`, `busy`, `visibility` (`default` or `private`), `reminders`, `conference`, `metadata`, `notify` (`all`, `external` or `none`) |
+| `update_event` | `account`, `calendar`, `event` | The `create_event` fields, plus `scope` (`instance`, `following` or `series`) for a recurring event |
+| `delete_event` | `account`, `calendar`, `event` | `scope`, `notify`, `comment` |
+| `respond_to_event` | `account`, `calendar`, `event`, `status` (`accepted`, `tentative` or `declined`) | `comment`, `notify` (`all` or `none`) |
+| `get_free_busy` | `account`, `start`, `end`, `addresses` | |
+| `list_contacts` | `account`, `addressBook` | `q`, `metadataKey`, `metadataValue`, `page`, `pageSize` (at most 100) |
+| `search_contacts` | `account`, `q` | |
+| `get_contact`, `delete_contact` | `account`, `addressBook`, `contact` | |
+| `create_contact` | `account`, `addressBook` | `name`, `nickname`, `emails`, `phones`, `addresses`, `urls`, `organization`, `birthday`, `notes`, `groups`, `metadata` |
+| `update_contact` | `account`, `addressBook`, `contact` | The `create_contact` fields |
+| `list_tasks` | `account`, `taskList` | `showCompleted`, `page`, `pageSize` (at most 100) |
+| `get_task`, `delete_task` | `account`, `taskList`, `task` | |
+| `create_task` | `account`, `taskList`, `title` | `notes`, `status` (`needsAction`, `inProgress`, `completed` or `cancelled`), `due`, `priority` (`low`, `normal` or `high`) |
+| `update_task` | `account`, `taskList`, `task` | The `create_task` fields |
+
+The field shapes are those of the REST endpoints, described in [Calendars, Contacts and Tasks](/docs/calendars-contacts).
 
 ### Documentation
 

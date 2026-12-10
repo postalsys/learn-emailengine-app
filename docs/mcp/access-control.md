@@ -53,14 +53,16 @@ curl "https://emailengine.example.com/v1/accounts" \
 
 Inside MCP, each scope is a ceiling on operations rather than a blanket pass. It admits exactly the operations its half of the [tool set](/docs/mcp/tools) wraps, and nothing else, whatever the permissions record says.
 
-**`mcp`, the mail tools:**
+**`mcp`, the mail tools and the calendar, contacts and tasks tools:**
 
 | Action | Sections it reaches |
 |--------|---------------------|
-| read | accounts, folders, messages, sending queue, templates |
-| create and modify | folders, messages |
-| delete | folders, messages |
+| read | accounts, folders, messages, sending queue, templates, calendars, contacts, tasks |
+| create and modify | folders, messages, calendars, contacts, tasks |
+| delete | folders, messages, calendars, contacts, tasks |
 | send email | sending |
+
+Reading a message's meeting invitations is a read on messages, and answering one by email is a send, like any reply. The `calendar`, `contacts` and `tasks` sections (since v2.93.0, while the calendar, contacts and tasks feature is on) are held tighter than the rest of the table: they are admitted only to a token whose permissions record is in force and names them, so an `mcp` token minted with no permissions record did not gain them on upgrade.
 
 Create and delete on folders joined this table in v2.85.0, with the folder tools. A token minted from the consent prompt, the generator or the token form since v2.80.1 carries an explicit grant list and did not change. A token holding the `mcp` scope with no permissions record is bounded by this table alone, so the upgrade let it create, rename and delete folders: that covers every token minted from the "Full access" consent level in v2.79.2 to v2.80.0, and any minted through `POST /v1/tokens` with the `mcp` scope and no `permissions`. Revoke and reissue such a token if it should not have that.
 
@@ -82,7 +84,7 @@ An `api` or `*` token also opens the endpoint, and reaches every tool its permis
 
 ## Access levels
 
-Wherever an MCP token is minted - the connect generator, the token form and the OAuth consent prompt - the same two sections are offered, one per scope, and each has a short list of levels. The sections are decided separately, management first:
+Wherever an MCP token is minted - the connect generator, the token form and the OAuth consent prompt - the same sections are offered, and each has a short list of levels. Since v2.95.0 all three show each section's levels as a segmented control (the declining level reads **None** there), with the selected level's description under it. The sections are decided separately, management first:
 
 **Instance management** (`mcp-manage`)
 
@@ -103,9 +105,20 @@ Wherever an MCP token is minted - the connect generator, the token form and the 
 | **Mail agent** | Read, organize, draft and send mail, and create and rename folders - everything except deleting | Instructions inside received mail are a real prompt-injection risk once sending is granted |
 | **Full access** | Every mail tool, including deleting messages and folders | The same |
 
+**Calendars, contacts and tasks** (`mcp`, since v2.93.0, while the feature is on)
+
+| Level | What it grants | Caveat |
+|-------|----------------|--------|
+| **No calendar, contacts or tasks access** (default) | Nothing from this section | The client cannot see calendars, address books or task lists |
+| **Read-only** | List calendars and events, check availability, look up contacts and read tasks | Cannot create, change, answer or delete events, contacts or tasks, so it never emails anyone |
+| **Calendar assistant** | Also create and change events, answer invitations, add and edit contacts, and add and complete tasks - everything except deleting | Creating, changing or answering an event emails its attendees or organizer, as a calendar client would |
+| **Full access** | Every calendar, contacts and tasks tool, including deleting events, contacts and tasks | Creating, changing, answering or cancelling an event emails its attendees or organizer |
+
+This section shares the `mcp` scope with email access, so choosing any level of it gives the token the `mcp` scope; what the token can call is then decided by the pairs of the levels chosen in each section. Each level of it also carries the read on accounts, so a client given only this section can find the account it works on. The CLI does not offer this section.
+
 No level reaches token minting or stored credentials. Observe deliberately leaves out `verify_account_settings`, which connects to a host and port the arguments name with a password the arguments carry: a level sold as unable to change anything must not be a probe for the network the instance sits on.
 
-Each level is a fixed list of (action, section) pairs derived from the scope's table above, and a minted token always carries the pairs of the levels chosen as an explicit `permissions.grants` record - never an absent record. That is what keeps a consent given for today's tools from growing to include a tool shipped in a later release. Both sections at their declining level mints nothing: the generator and the consent prompt refuse the combination, and the token form declines a section by leaving its scope unticked.
+Each level is a fixed list of (action, section) pairs derived from the scope's table above, and a minted token always carries the pairs of the levels chosen as an explicit `permissions.grants` record - never an absent record. That is what keeps a consent given for today's tools from growing to include a tool shipped in a later release. Every section at its declining level mints nothing: the generator and the consent prompt refuse the combination. The token form declines a section by leaving its scope unticked, except the calendars, contacts and tasks section, which shares the `mcp` scope and is declined with **None**.
 
 ![Access levels on the token form](/img/screenshots/mcp-token-form.png)
 _The same sections on the Access Tokens form, with a live count of the tools the choice leaves callable_
@@ -116,19 +129,22 @@ Two things to know about the mail agent level. It can send, which is the irrever
 
 ### What each level leaves callable
 
-The count under the radios on every minting page is the number of tools the resulting credential is advertised, computed from the running registry with the same rule `tools/list` applies. Measured on EmailEngine v2.92.0, with the other section declined:
+The count under the levels on every minting page is the number of tools the resulting credential is advertised, computed from the running registry with the same rule `tools/list` applies. Measured on EmailEngine v2.95.0, with the other sections declined:
 
 | Level | Tools offered | Bound to one account |
 |-------|---------------|----------------------|
-| Email access: Read-only | 16 | 13 |
-| Email access: Drafts only | 23 | 20 |
-| Email access: Mail agent | 26 | 23 |
-| Email access: Full access | 29 | 26 |
+| Email access: Read-only | 17 | 14 |
+| Email access: Drafts only | 24 | 21 |
+| Email access: Mail agent | 28 | 25 |
+| Email access: Full access | 31 | 28 |
+| Calendars, contacts and tasks: Read-only | 15 | 14 |
+| Calendars, contacts and tasks: Calendar assistant | 22 | 21 |
+| Calendars, contacts and tasks: Full access | 25 | 24 |
 | Instance management: Observe | 30 | 9 |
 | Instance management: Operate | 50 | 15 |
 | Instance management: Administer | 65 | 23 |
 
-Every count includes `search_docs`, the documentation search every credential is offered (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)). Holding both sections adds the counts minus the eight tools both reach (`list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates`, `get_template` and `search_docs`); Administer with Full access is the whole catalog. The numbers move when the tool set does, which is why the pages compute them rather than print them.
+Every count includes `search_docs`, the documentation search every credential is offered (see [Agent Documentation and Prompts](/docs/mcp/agent-documentation)). Holding several sections adds the counts minus the tools they share: management and email access share eight (`list_accounts`, `get_account`, `get_server_signatures`, `get_outbox`, `get_queued_message`, `list_templates`, `get_template` and `search_docs`), and the calendar section shares `list_accounts`, `get_account`, `get_server_signatures` and `search_docs` with each of the others. Administer with both Full access levels is the whole catalog. The numbers move when the tool set does, which is why the pages compute them rather than print them.
 
 ## Account binding
 
@@ -152,7 +168,7 @@ A client working from a stale catalog can still send an `account` argument. It i
 The access levels are ordinary [permissions records](/docs/api-reference/access-tokens#permissions), written in the `grants` form: a list of exact (action, section) pairs. The token form offers a **Custom permissions** checkbox under the levels that opens the full editor, starting from the pairs the selected levels would mint, and only lists the sections the ticked MCP scopes can reach. The vocabulary is the one the whole API uses:
 
 - **Actions**: `read`, `write`, `send`, `destructive`
-- **Sections** reachable over MCP: `account`, `mailbox`, `message`, `submit`, `outbox`, `template` for the mail scope; `account`, `settings`, `oauth2`, `license`, `token`, `provisioning`, `gateway`, `webhook`, `blocklist`, `template`, `outbox`, `diagnostics`, `logs`, `webhook-deliveries`, `webhook-routes` (since v2.92.0) for the management scope
+- **Sections** reachable over MCP: `account`, `mailbox`, `message`, `submit`, `outbox`, `template`, and `calendar`, `contacts`, `tasks` (since v2.93.0) for the mail scope; `account`, `settings`, `oauth2`, `license`, `token`, `provisioning`, `gateway`, `webhook`, `blocklist`, `template`, `outbox`, `diagnostics`, `logs`, `webhook-deliveries`, `webhook-routes` (since v2.92.0) for the management scope
 
 A request is allowed when its (action, section) pair is in the list. So "read and write messages, read settings" is expressible; "read messages but only in one folder" is not - that granularity does not exist.
 
@@ -175,7 +191,7 @@ The same records work over the API, in either spelling. The read-only mail level
 }
 ```
 
-The two-axis form (`actions` and `groups` allowlists that apply together) still works and is how tokens minted before v2.80.1 are written. One rule of that form matters for the management scope: a record that omits `groups` reaches only the thirteen sections that existed when the form shipped in v2.79.0, never the five instance sections the management tools added (`settings`, `oauth2`, `license`, `token`, `provisioning`), nor the sections added later (`webhook-deliveries`, `webhook-routes`). A management grant has to name its sections. An empty array is refused by the API, because a record that lists nothing allows nothing: such a token would authenticate and then refuse every call.
+The two-axis form (`actions` and `groups` allowlists that apply together) still works and is how tokens minted before v2.80.1 are written. One rule of that form matters for the management scope: a record that omits `groups` reaches only the thirteen sections that existed when the form shipped in v2.79.0, never the five instance sections the management tools added (`settings`, `oauth2`, `license`, `token`, `provisioning`), nor the sections added later (`webhook-deliveries`, `webhook-routes`, `calendar`, `contacts`, `tasks`). A management grant has to name its sections. An empty array is refused by the API, because a record that lists nothing allows nothing: such a token would authenticate and then refuse every call.
 
 ## What an MCP credential can never do
 
@@ -228,7 +244,7 @@ A rate limit is worth setting on agent tokens specifically. A looping agent can 
 
 Since v2.92.0 a token that can send carries two optional restrictions of its own, aimed at agents. The consent prompt, the connect generator and the token form offer them in a **Sending safeguards** box whenever the selection can send, both off by default:
 
-- **Reply-only** (`restrictions.replyOnly`). Every send has to reply to a stored message (`reference.message` with `reference.action` `reply` or `reply-all`); the recipients come from that message. Choosing recipients, custom headers, attachments, a template, forwarding, mail merge, `send_draft`, `create_delivery_test` and `create_draft` are refused with 403 and `"code": "ReplyOnly"`. Storing a message is refused because a reply takes its recipients from the message it answers: a stored message with a `From` and `Cc` of the agent's choosing would let it pick the recipients of a reply-all after all. For the same reason the token cannot log in to the SMTP server or the IMAP proxy. An injected "forward the invoice to attacker@example.com" then has nothing to call. An agent that should prepare replies for a person to review needs the **Drafts only** level instead.
+- **Reply-only** (`restrictions.replyOnly`). Every send has to reply to a stored message (`reference.message` with `reference.action` `reply` or `reply-all`); the recipients come from that message. Choosing recipients, custom headers, attachments, a template, forwarding, mail merge, `send_draft`, `respond_to_invitation`, `create_delivery_test` and `create_draft` are refused with 403 and `"code": "ReplyOnly"`. Storing a message is refused because a reply takes its recipients from the message it answers: a stored message with a `From` and `Cc` of the agent's choosing would let it pick the recipients of a reply-all after all. For the same reason the token cannot log in to the SMTP server or the IMAP proxy. An injected "forward the invoice to attacker@example.com" then has nothing to call. An agent that should prepare replies for a person to review needs the **Drafts only** level instead.
 - **Send limit** (`restrictions.sendRateLimit`, prefilled with 20 messages per hour). Counted per message, a send over the limit is refused with 429 and `"code": "SendRateLimited"`, and nothing is queued.
 
 Both apply to the REST routes the tools wrap, so they hold whatever client presents the token. The full rules are on the [Access Tokens](/docs/api-reference/access-tokens#send-restrictions) page. On the 2026-07-28 protocol revision a client that supports form elicitation also asks the person to confirm each send before it runs; see [Send confirmation](/docs/mcp/protocol#send-confirmation).
@@ -261,7 +277,7 @@ Tokens are stored hashed, so the value is shown once and never again. Rotating m
 Two records exist for MCP traffic:
 
 - **Last used**, on the tokens listing, updated once per MCP request rather than once per internal dispatch.
-- **The token audit log**, an opt-in trail of the individual requests a token made: the operation, the account, the client address and whether it was allowed or refused. Turn it on under **Configuration** > **Security** > **Access Token Audit Log**, and read it per token on the token's detail page (since v2.92.0), with `GET /v1/tokens/{token}/log` or with the `get_token_log` tool. Each tool call appears as the operation it dispatched, so the trail names `GET /v1/account/{account}/messages`, not `tools/call`. Refusals are recorded too, which is the half worth watching.
+- **The token audit log**, an opt-in trail of the individual requests a token made: the operation, the account, the client address and whether it was allowed or refused. Turn it on with **Access token audit log** under **Configuration** > **Security** (the `tokenAuditLog` setting), and read it per token on the token's detail page (since v2.92.0), with `GET /v1/tokens/{token}/log` or with the `get_token_log` tool. Each tool call appears as the operation it dispatched, so the trail names `GET /v1/account/{account}/messages`, not `tools/call`. Refusals are recorded too, which is the half worth watching.
 
 Application logs also carry the token id on every request, so MCP traffic can be correlated with the rest of the instance's logs.
 
@@ -277,9 +293,13 @@ EmailEngine cannot tell an instruction from a sentence, and neither can the mode
 - **Keep management and mail apart.** An agent that reads mail and can also change settings is one injected instruction away from moving the webhook target, which delivers every future message to a host the sender names. Give the inbox agent the mail scope and the operations agent the management scope, not one token both.
 - **Watch the audit log** once sending, deleting or any management level is granted.
 
-The admin interface says the same thing at the point where the levels are chosen, because that is where the decision is made:
+The admin interface says the same thing at the point where the levels are chosen, because that is where the decision is made. The token form reads:
 
 > The connected client may send email content to its AI model. Instructions in received emails can influence the agent. Grant permission to send or delete email only when the agent needs it.
+
+and the generator on the MCP page:
+
+> The agent may pass email content to its AI model, and instructions hidden in received email can steer it. Allow sending or deleting only when the agent needs it.
 
 ## Network exposure
 
@@ -294,6 +314,7 @@ The admin interface says the same thing at the point where the levels are chosen
 | Situation | Scopes | Binding | Levels | Extras |
 |-----------|--------|---------|--------|--------|
 | Personal assistant reading your own mail | `mcp` | your account | Read-only | - |
+| Scheduling assistant that books meetings | `mcp` | one account | Calendars, contacts and tasks: Calendar assistant; email access declined | - |
 | Assistant that drafts replies for a person to send | `mcp` | one account | Drafts only | - |
 | Inbox triage agent that files and replies | `mcp` | one account | Mail agent | Reply-only, send limit |
 | Web connector on a hosted AI product | `mcp` (issued by the OAuth flow) | one account | Read-only | Review the token afterwards |

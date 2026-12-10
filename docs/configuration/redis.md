@@ -151,6 +151,13 @@ EENGINE_REDIS="redis://redis.example.com:6379?password=secret&db=8"
 
 `family`, `password`, `db` and `allowUsernameInURI` are the recognized parameters; anything else in the query string is ignored.
 
+Some managed services, the Heroku Redis add-on among them, present a TLS certificate that no CA signed. For those, set `EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED=false`, which turns certificate verification off for a `rediss://` Redis connection only and leaves every other TLS connection verified. Since v2.88.0; before that, the Heroku manifest set `NODE_TLS_REJECT_UNAUTHORIZED=0`, which switched certificate checks off for every outbound connection of the instance.
+
+```bash
+EENGINE_REDIS="rediss://:mypassword@redis.example.com:6380"
+EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED=false
+```
+
 ## Required Redis Configuration
 
 EmailEngine requires specific Redis settings to function correctly.
@@ -331,8 +338,8 @@ EmailEngine uses JSON logging (pino). Log levels: `60`=FATAL, `50`=ERROR, `40`=W
 
 **Successful connection:**
 ```text
-{"level":30,"time":1762176419767,"pid":93728,"msg":"EmailEngine starting up","version":"2.82.0"}
-{"level":30,"time":1762176421071,"pid":93728,"msg":"Started API server thread","port":3000,"host":"127.0.0.1","maxSize":5242880,"maxBodySize":52428800,"version":"2.82.0"}
+{"level":30,"time":1762176419767,"pid":93728,"msg":"EmailEngine starting up","version":"2.95.0"}
+{"level":30,"time":1762176421071,"pid":93728,"msg":"Started API server thread","port":3000,"host":"127.0.0.1","maxSize":5242880,"maxBodySize":52428800,"version":"2.95.0"}
 ```
 
 There is no "Redis connected" message. If "Started API server thread" appears (at info level), the API worker has its Redis connection.
@@ -364,6 +371,7 @@ Redis is EmailEngine's only database. It holds:
 
 - Account records, credentials (encrypted when `EENGINE_SECRET` is set) and connection state
 - The message index for each account: one small entry per message, plus mailbox listings
+- For accounts that sync [calendars, contacts or tasks](/docs/calendars-contacts), a thin index of item IDs and versions used to detect changes; the items themselves are read from the provider. The `pimIndexLimit` setting caps it per account
 - Settings, OAuth2 applications, access token hashes and admin sessions
 - The BullMQ queues: webhook deliveries, the outbox, and export jobs
 - Per-account logs, when enabled
@@ -625,7 +633,7 @@ redis://host:6379/8                 # Specific database
 ## See Also
 
 - [Configuration overview](/docs/configuration) - Where the Redis URL fits among the other settings
-- [Environment variables](/docs/configuration/environment-variables#redis) - `EENGINE_REDIS`, the prefix, and the connection family
+- [Environment variables](/docs/configuration/environment-variables#redis) - `EENGINE_REDIS`, the prefix, and the TLS verification switch
 - [Performance tuning](/docs/advanced/performance-tuning) - What drives the memory figures above
 - [Monitoring](/docs/advanced/monitoring) - Redis metrics worth alerting on
 - [Docker installation](/docs/installation/docker) - The shipped compose file and its Redis settings

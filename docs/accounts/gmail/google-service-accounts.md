@@ -26,23 +26,23 @@ Service accounts are a special type of Google account intended for applications 
 
 ### How EmailEngine Uses Service Accounts
 
-EmailEngine supports service accounts for two distinct purposes, selected in the **Base scope** card when configuring the service account:
+EmailEngine supports service accounts for two distinct purposes, selected in the **Connection** card when configuring the service account:
 
 **1. Direct Email Access (IMAP and SMTP)**
 
 Service accounts with domain-wide delegation can access any mailbox in your Google Workspace organization via IMAP and SMTP protocols. This is the primary use case covered in this guide.
 
-- Select **IMAP and SMTP** as the base scope
+- Select **IMAP and SMTP** as the connection
 - Requires `https://mail.google.com/` scope in domain-wide delegation
 - Service account impersonates users to access their mailboxes
 
-The impersonated mailboxes can also be reached through the Gmail REST API instead of IMAP and SMTP: select **Gmail API** as the base scope (`baseScopes: "api"`), delegate `https://www.googleapis.com/auth/gmail.modify` instead, enable the Gmail API in the project, and pick the Cloud Pub/Sub application that delivers change notifications under **Pub/Sub app for real-time notifications**, as for a [Gmail API](/docs/accounts/gmail/gmail-api) application. The admin form offers this choice since v2.82.1; earlier versions accepted it only through [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2). The rest of this guide covers the IMAP and SMTP setup.
+The impersonated mailboxes can also be reached through the Gmail REST API instead of IMAP and SMTP: select **Gmail API** as the connection (`baseScopes: "api"`), delegate `https://www.googleapis.com/auth/gmail.modify` (or the scopes of the mail level chosen in the **Access** card) instead, enable the Gmail API in the project, and choose how change notifications arrive in the **Change notifications** card, as for a [Gmail API](/docs/accounts/gmail/gmail-api) application: **Real time with Cloud Pub/Sub** with a Pub/Sub application of the same project, or **No Pub/Sub** for a check about every 10 minutes. When the project has no Pub/Sub application yet, **Also set up Pub/Sub with this service account** creates one on save; the service account then needs the `Pub/Sub Admin` role as well. The admin form offers this choice since v2.82.1; earlier versions accepted it only through [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2). The rest of this guide covers the IMAP and SMTP setup.
 
 **2. Push Notifications for Standard Gmail Accounts (Cloud Pub/Sub)**
 
 Service accounts can also be used to manage Gmail Push Notification subscriptions (Pub/Sub) for regular Gmail OAuth2 accounts. In this scenario:
 
-- Select **Cloud Pub/Sub** as the base scope
+- Select **Cloud Pub/Sub** as the connection
 - Requires `Pub/Sub Admin` role in Google Cloud (not domain-wide delegation)
 - Individual users authenticate with standard OAuth2 (not service accounts)
 - A single service account manages Pub/Sub topic subscriptions for all accounts
@@ -139,44 +139,39 @@ Fill in the project name (e.g., "EmailEngine Service Account").
 
 Wait for the project to be created, then click **Select project** to switch to it.
 
-## Step 2: Configure OAuth Consent Screen
+## Step 2: Configure the Google Auth Platform
 
-Even though service accounts don't show consent screens to users, the form allows us to configure required project details.
+Even though service accounts don't show consent screens to users, the consent screen configuration (the **Google Auth Platform**, formerly "OAuth consent screen") holds the project's app details.
 
 :::info[Consent Screen vs Domain-Wide Delegation]
-The OAuth consent screen and domain-wide delegation are **separate configurations**:
+The consent screen configuration and domain-wide delegation are **separate configurations**:
 
-- **OAuth consent screen** (this step): Configures project metadata and documents which scopes your project uses. Required to complete project setup, but service accounts bypass this screen during authentication.
+- **Google Auth Platform** (this step): Configures project metadata and documents which scopes your project uses. Service accounts bypass the consent screen during authentication.
 - **Domain-wide delegation** (Step 4): The actual authorization that grants your service account permission to access user mailboxes. This is configured in the Google Admin Console.
 
 Service accounts authenticate using JWT tokens, not the OAuth consent flow, so users never see the consent screen.
 :::
 
-Navigate to **APIs & Services** > **OAuth consent screen**.
+Navigate to **APIs & Services** > **OAuth consent screen**, which opens the Google Auth Platform. In a project where it is not configured yet, click **Get started**.
 
-### Select User Type
-
-Select **Internal** and click **Create**.
-
-:::note[User Type Selection]
-The "Internal" vs "External" choice primarily affects standard OAuth2 flows where users see consent screens. Since service accounts authenticate using JWT tokens and bypass the consent screen entirely, this setting has no direct impact on service account functionality. Select **Internal** for simplicity since service accounts are designed for organization-internal use.
-:::
-
-### Fill in App Information
+### App Information and Audience
 
 Fill in the required fields:
 
 - **App name**: "EmailEngine Service Account" (or your app name)
 - **User support email**: Your email address
-- **Developer contact information**: Your email address
+- **Audience**: **Internal**
+- **Contact information**: Your email address
 
-These fields are required but won't be shown to users since service accounts don't use consent screens.
+These fields are required but won't be shown to users since service accounts don't use consent screens. Accept the user data policy and click **Create**.
 
-Click **Save and continue**.
+:::note[Audience Selection]
+The "Internal" vs "External" choice primarily affects standard OAuth2 flows where users see consent screens. Since service accounts authenticate using JWT tokens and bypass the consent screen entirely, this setting has no direct impact on service account functionality. Select **Internal** for simplicity since service accounts are designed for organization-internal use.
+:::
 
 ### Configure Scopes (Optional)
 
-Click **Add or remove scopes**.
+Open the **Data Access** page and click **Add or remove scopes**.
 
 For service accounts, the actual scope authorization happens in the Google Admin Console's domain-wide delegation settings (Step 4), not here. However, adding scopes here documents what your project uses and is required if you later add standard OAuth2 clients.
 
@@ -186,15 +181,13 @@ If desired, scroll to the end of the scopes list and manually add:
 https://mail.google.com/
 ```
 
-Click **Add to table** then **Update**.
+Click **Add to table**, then **Update**, then **Save**.
 
-The scope should now appear in the "Restricted scopes" section.
+The scope should now appear in the restricted scopes section.
 
 :::info
 This step configures project-level scope documentation. The actual permissions for your service account are granted separately through domain-wide delegation in the Admin Console (Step 4). You can skip adding scopes here and proceed directly.
 :::
-
-Click **Save and continue** to finish consent screen setup.
 
 ## Step 3: Create Service Account
 
@@ -214,10 +207,10 @@ Click **Create and continue**.
 
 ### Grant Role
 
-**Role**: Select **Owner**
+Mailbox access does not come from a project role: it comes from domain-wide delegation (Step 4), and EmailEngine uses the service account only to sign the token request for the impersonated user. Leave the role empty for the **IMAP and SMTP** and **Gmail API** connections.
 
 :::info[Role Selection]
-The "Owner" role is used here for simplicity. For production, you may want to use a more restrictive role, but "Owner" has been tested and confirmed working.
+A service account that also manages Pub/Sub (the **Cloud Pub/Sub** connection, or **Also set up Pub/Sub with this service account**) needs the **Pub/Sub Admin** role, or the permissions listed under [Required Google Cloud Permissions](/docs/accounts/gmail/gmail-pubsub#required-google-cloud-permissions). A broad role such as **Owner** grants far more than EmailEngine uses.
 :::
 
 Click **Continue**.
@@ -261,7 +254,9 @@ https://mail.google.com/
 Click **Authorize**.
 
 :::important[This is the Actual Authorization]
-This step in the Admin Console is where the service account actually receives permission to access user mailboxes. The scope entered here determines what the service account can do. The OAuth consent screen configuration (Step 2) is separate and primarily for project documentation.
+This step in the Admin Console is where the service account actually receives permission to access user mailboxes. The scopes entered here determine what the service account can do. The Google Auth Platform configuration (Step 2) is separate and primarily for project documentation.
+
+The delegated scopes must cover every scope the EmailEngine application requests. When the application's **Access** card turns on **Calendars**, **Contacts** or **Tasks**, or narrows **Mail** to a Gmail API level, the card lists the full set with a **Copy all** button and the client ID to authorize them for. See [Calendars, contacts and tasks](/docs/calendars-contacts) for those features.
 :::
 
 ## Step 5: Generate Service Account Key
@@ -317,9 +312,9 @@ The important fields for EmailEngine are:
 
 ## Step 6: Enable Gmail API (Optional)
 
-Enabling the Gmail API is not needed for the IMAP and SMTP base scope: EmailEngine obtains a token for the impersonated user with a signed JWT and logs in to `imap.gmail.com` and `smtp.gmail.com` with IMAP and SMTP `XOAUTH2`. Enable it if you want the Gmail scopes listed on the consent screen or use the same project for a [Gmail API OAuth2 application](/docs/accounts/gmail/gmail-api).
+Enabling the Gmail API is not needed for the IMAP and SMTP connection: EmailEngine obtains a token for the impersonated user with a signed JWT and logs in to `imap.gmail.com` and `smtp.gmail.com` with IMAP and SMTP `XOAUTH2`. Enable it if you want the Gmail scopes listed on the consent screen or use the same project for a [Gmail API OAuth2 application](/docs/accounts/gmail/gmail-api).
 
-Navigate to **APIs & Services** > **Dashboard** and click **Enable APIs and Services**.
+Navigate to **APIs & Services** > **Enabled APIs & services** and click **Enable APIs and services**.
 
 Search for "mail" to find Gmail API.
 
@@ -334,19 +329,21 @@ Now configure EmailEngine to use the service account.
 1. Open EmailEngine dashboard
 2. Navigate to **Integrations** > **OAuth2 Apps**
 3. Click the **Create OAuth2 app** dropdown
-4. Select **Gmail Service Accounts**
+4. Select **Gmail service accounts**
 
-Give the app a name in the **Application** card, then pick the base scope and load the credentials as described below. The form lists the cards in that order: **Application**, **Base scope**, **Credentials**.
+Give the app a name in the **Application** card, then pick the connection and load the credentials as described below. The form lists the cards in that order: **Application**, **Connection**, **Access** (not for Cloud Pub/Sub), **Credentials**, then **Change notifications** for Gmail API or **Pub/Sub topic** for Cloud Pub/Sub. A service account has no **Sign-in** card, because no user signs in to it.
 
-### Select Base Scope
+### Select the Connection
 
-The **Base scope** card offers one tab per mode ("What the app connects with"), and the selection determines how EmailEngine uses this service account. It cannot be changed once the app is created:
+The **Connection** card offers one choice per mode, and the selection determines how EmailEngine uses this service account. It cannot be changed once the app is created:
 
-| Tab | Purpose | Required Scope/Role |
+| Connection | Purpose | Required Scope/Role |
 |--------|---------|---------------------|
 | **IMAP and SMTP** | Direct email access via IMAP/SMTP protocols | `https://mail.google.com/` (domain-wide delegation) |
 | **Gmail API** | Direct email access via the Gmail REST API (in the admin form since v2.82.1) | `https://www.googleapis.com/auth/gmail.modify` (domain-wide delegation) |
 | **Cloud Pub/Sub** | Webhook management for Gmail API accounts | `Pub/Sub Admin` role in Google Cloud |
+
+The **Access** card shows the scopes to delegate for the chosen connection. With **IMAP and SMTP** the **Mail** row is always **Full access**; with **Gmail API** it offers **Full access**, **Read only**, **Read and send** and **Send only**. The **Calendars**, **Contacts** and **Tasks** rows add their scopes to the delegation when turned on.
 
 **For direct email access** (the primary use case in this guide), select **IMAP and SMTP**. This allows the service account to access any mailbox in your Google Workspace organization via IMAP and SMTP protocols.
 
@@ -363,7 +360,7 @@ EmailEngine extracts and fills in:
 - Private key (from `private_key`)
 - Google Cloud project ID (from `project_id`)
 
-Click **Register app** to save. Service account applications never appear in the hosted authentication form, so the form has no **Enable this app** checkbox for them; the app is listed as always enabled.
+Click **Register app** to save. Service account applications never appear in the hosted authentication form, so the form has no **Sign-in** card for them.
 
 :::info[JSON Key File After Setup]
 Once EmailEngine has been configured with the service account credentials, the JSON key file is no longer needed. EmailEngine stores the credentials in its database. You can delete the JSON file from your local system to reduce security risk.
@@ -377,7 +374,7 @@ Unless `EENGINE_SECRET` is set, EmailEngine stores credentials in cleartext in R
 
 ### Find Your App ID
 
-After registering the app, note the **App ID** displayed in the OAuth2 application list. This is a base64url-encoded identifier (e.g., `AAABkTn2CRQAAAAB`) that you'll need when adding accounts via the API.
+After registering the app, note its **App ID**, shown on the application's page under **Integrations** > **OAuth2 Apps**. This is a base64url-encoded identifier (e.g., `AAABkTn2CRQAAAAB`) that you'll need when adding accounts via the API.
 
 You can also find the App ID by calling the [List OAuth2 Apps API endpoint](/docs/api/get-v-1-oauth-2):
 
@@ -388,7 +385,7 @@ curl https://emailengine.example.com/v1/oauth2 \
 
 ### Verify the Setup
 
-Before adding accounts, use the **Verify setup** button on the OAuth2 app's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify)) to test the whole authentication chain. The verifier checks the service account configuration, signs and exchanges the JWT assertion, and - if you provide a test mailbox address in `account` - obtains a domain-wide delegation token for that user and performs a read-only IMAP login (pass `"testConnection": false` to skip the login). Each step is reported as `ok`, `fail`, or `skip` with a hint for fixing failures, so problems like a missing delegation scope surface immediately instead of when the first account fails to connect.
+Before adding accounts, use the **Verify setup** button on the OAuth2 app's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify)) to test the whole authentication chain. The verifier checks the service account configuration, signs and exchanges the JWT assertion, and - if you provide a test mailbox address in `account` - obtains a domain-wide delegation token for that user and checks mailbox access: a read-only IMAP login for the IMAP and SMTP connection, a Gmail API request for the Gmail API connection (pass `"testConnection": false` to skip the check). Each step is reported as `ok`, `fail`, or `skip` with a hint for fixing failures, so problems like a missing delegation scope surface immediately instead of when the first account fails to connect.
 
 ## Alternative: Workload Identity Federation (Keyless)
 
@@ -412,14 +409,14 @@ WIF is only useful when EmailEngine runs in an environment that can produce a cr
 - **Self-managed Kubernetes** with a projected service-account token volume
 - **Any OIDC identity provider** exposing tokens over HTTP
 
-If you self-host EmailEngine on a plain VM or on the EmailEngine Hosted service, stick with the key-based flow described above.
+If EmailEngine runs on a plain VM with no such identity, stick with the key-based flow described above.
 
 ### What stays the same
 
 Steps 1-4 and 6 of this guide are unchanged. You still:
 
 - Create the Google Cloud project
-- Configure the OAuth consent screen
+- Configure the Google Auth Platform (consent screen)
 - Create the service account
 - Enable domain-wide delegation in the Google Workspace admin console with the same scopes (`https://mail.google.com/`)
 - Enable the Gmail API
@@ -564,8 +561,8 @@ The Kubernetes kubelet rotates this token automatically before expiry; EmailEngi
 
 In the EmailEngine OAuth2 app form:
 
-1. Select **Gmail Service Accounts** as the provider.
-2. Choose the **Workload Identity Federation** tab as the authentication method in the **Credentials** card.
+1. In **Integrations** > **OAuth2 Apps**, choose **Gmail service accounts** from the **Create OAuth2 app** dropdown.
+2. Choose the **Workload Identity Federation** tab as the authentication method in the **Credentials** card, and the connection in the **Connection** card.
 3. Fill in the **Google Cloud project ID**, **Service account email**, and **Service account client ID** fields with the same values you would use for the key-based flow. The **Load from the configuration file...** button auto-fills the service account email from the impersonation URL.
 4. Paste the contents of `external-account.json` into the **External account configuration** textarea, or load it with **Load from the configuration file...**.
 5. Click **Register app**.
@@ -576,7 +573,7 @@ EmailEngine validates the configuration on save: it must be JSON with `"type": "
 In federation mode EmailEngine issues the JWT bearer assertion as the service account named in the configuration's `service_account_impersonation_url`. The **Service account email** field must be that same service account address. If they differ, EmailEngine reports `EServiceAccountMismatch` the first time it uses the application (the **Verify setup** check, or the first token request), rather than failing at Google with an opaque `invalid_grant`.
 :::
 
-The authentication method (service account key vs Workload Identity Federation) is fixed once the application is created. To switch methods, create a new application.
+The authentication method (service account key, Workload Identity Federation or attached service account) is fixed once the application is created. To switch methods, create a new application. A service account key can still be rotated by loading the new key file on the edit form.
 
 ### Verify the setup
 
@@ -596,7 +593,7 @@ The verifier runs the real authentication chain and reports each step as `ok`, `
 3. **STS token exchange** - the pool, provider, audience, and issuer line up.
 4. **Sign assertion (signJwt)** - the pool principal can sign as the service account. This is what catches the Token Creator binding mistake described above.
 5. **Domain-wide delegation token** - Google issues an access token for the impersonated user (requires the `account` field).
-6. **Mailbox access** - a live, read-only IMAP login confirms the token works and that IMAP access is enabled for the domain.
+6. **Mailbox access** - a live, read-only IMAP login (or a Gmail API request for the Gmail API connection) confirms the token works and that mailbox access is enabled for the domain.
 
 Steps 1-4 run without an `account`; supply a mailbox address in your Workspace domain to also exercise steps 5-6. The verifier is read-only - it never modifies a mailbox or sends mail.
 
@@ -615,10 +612,6 @@ When token acquisition fails, EmailEngine surfaces a stable error code that poin
 
 If domain-wide delegation has not been authorized in the Workspace admin console for the impersonating service account, the final token exchange at `oauth2.googleapis.com/token` returns `unauthorized_client` regardless of WIF status. That error path is identical to the key-based flow.
 
-### Hosted EmailEngine
-
-The hosted EmailEngine service does not run inside your workload-identity boundary, so WIF is not available there. Hosted customers continue with the key-based flow.
-
 ## Step 8: Add Email Accounts
 
 With the service account configured, you can now add email accounts without any user interaction.
@@ -627,7 +620,7 @@ With the service account configured, you can now add email accounts without any 
 
 Since service-account apps authenticate without an interactive consent screen, the OAuth2 app's detail page in the EmailEngine dashboard provides an **Add account** button (since v2.68.0). It opens a dialog asking for the full name, the email address and an optional account ID, and registers the account directly - no API call needed. Leave the ID blank to have one generated; an existing ID updates that account.
 
-The button is available for service apps with the **IMAP and SMTP** base scope. Pub/Sub-scoped service apps grant no mailbox access, so they do not offer it.
+The button is available for enabled service apps with the **IMAP and SMTP** or **Gmail API** connection. Cloud Pub/Sub apps grant no mailbox access, so they do not offer it. The application page also shows the equivalent `POST /v1/account` request under **Adding accounts**.
 
 ### Add Account via API
 
@@ -705,7 +698,7 @@ curl -X POST https://emailengine.example.com/v1/account \
 
 Check the accounts list in EmailEngine:
 
-Accounts registered through a service account show **Gmail Service Accounts** as their provider in the list.
+Accounts registered through a service account show **Gmail service accounts** as their provider in the list.
 
 ## Account Management
 

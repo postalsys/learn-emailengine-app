@@ -156,7 +156,7 @@ sudo systemctl status emailengine
 curl http://127.0.0.1:3000/health
 ```
 
-A healthy instance answers `{"success":true}`. The endpoint needs no token and returns `500` when not every IMAP worker thread is running or a Redis write-read-delete round trip fails.
+A healthy instance answers `{"success":true}`. The endpoint needs no token and returns `503`, with a `code` naming the failed check, when not every IMAP worker thread is running, an enabled SMTP server or IMAP proxy has not bound its port yet, or a Redis write-read-delete round trip fails. See [Health Check Endpoint](/docs/deployment#health-check-endpoint).
 
 ## The Source Checkout Layout
 
@@ -401,7 +401,7 @@ Replace the binary and restart. The service is down for the duration of the rest
 wget https://go.emailengine.app/emailengine.tar.gz
 
 # Or a specific release, for example
-# wget https://go.emailengine.app/download/v2.82.0/emailengine.tar.gz
+# wget https://go.emailengine.app/download/v2.95.0/emailengine.tar.gz
 
 tar xzf emailengine.tar.gz
 sudo mv emailengine /usr/local/bin/

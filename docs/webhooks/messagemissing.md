@@ -14,7 +14,7 @@ The `messageMissing` event fires when:
 
 - **IMAP**: a new UID appeared in the folder listing, but the server returned nothing when EmailEngine fetched the message, and three retries did not change that. Servers with replication lag between the listing and the fetch, and messages deleted or moved by a filter right after arrival, are the usual causes
 - **Gmail API**: the history reported a new message, but the Gmail API answers `404` for it, because the message was deleted before the history entry was processed
-- **MS Graph**: a change notification reported a new message, but the Graph API answers `404` for it
+- **MS Graph**: a change notification reported a new message, but the Graph API answers `404` for it. Since v2.79.8; earlier releases sent nothing for such a message
 
 On IMAP accounts the retries are spaced 1.7<sup>n</sup> seconds apart: 1000 ms, then 1700 ms, then 2890 ms, so the event is sent about 5.6 seconds after the first failed fetch. Gmail API and MS Graph accounts send the event only for a message the provider reports as gone. Since v2.81.2 a fetch that fails for any other reason, such as a `5xx` answer or a timeout, defers the message and retries it later, so it is reported by [`messageNew`](/docs/webhooks/messagenew) once the fetch succeeds rather than by this event.
 

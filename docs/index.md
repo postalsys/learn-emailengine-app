@@ -20,7 +20,7 @@ import Price from '@site/src/components/Price';
 
 # Self-Hosted Email API for Developers
 
-**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine uses flat pricing<Price monthly /> - connect unlimited accounts for one predictable cost.
+**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine uses flat pricing<Price monthly />, so the fee does not grow with the number of connected mailboxes.
 
 ## What Can You Do With EmailEngine?
 
@@ -41,7 +41,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ### Receive Emails in Real-Time
 
-Get instant webhook notifications when new emails arrive, no polling required.
+Get a webhook notification when a new email arrives, with no polling required.
 
 ```json
 {
@@ -87,9 +87,13 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 Search messages, organize mailboxes, manage flags, and download attachments.
 
+### Calendars, Contacts and Tasks
+
+Read and change the calendars, contacts and tasks of a registered account through the same API, and receive webhooks when they change. Microsoft 365 and Outlook accounts go through Microsoft Graph, Google accounts through the Google APIs, and other accounts through CalDAV and CardDAV. [Calendars and Contacts](/docs/calendars-contacts) covers the endpoints and events.
+
 ### Connect AI Agents
 
-Expose the connected mailboxes to AI agents over the [Model Context Protocol](/docs/mcp). Point an MCP client at `/mcp`, hand it a narrowed access token, and it can search, read, file, draft and send mail without ever holding a mailbox credential.
+Expose the connected mailboxes to AI agents over the [Model Context Protocol](/docs/mcp). Point an MCP client at `/mcp`, hand it a narrowed access token, and it can search, read, file, draft and send mail without ever holding a mailbox credential. The endpoint is off until an administrator turns it on under **Configuration > MCP**.
 
 ```bash
 # Register EmailEngine as an MCP server in Claude Code
@@ -110,7 +114,7 @@ claude mcp add --transport http emailengine https://emailengine.example.com/mcp 
 
 - **Multi-account** - Manage thousands of email accounts
 - **OAuth2 support** - Built-in OAuth2 for Gmail, Google Workspace, Microsoft 365
-- **Webhooks** - Real-time notifications for all email events
+- **Webhooks** - Notifications for mail, account, calendar, contact and task events
 - **Queue management** - Automatic retries and delivery tracking
 
 ### Running It Yourself

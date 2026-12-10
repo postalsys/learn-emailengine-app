@@ -25,7 +25,7 @@ EmailEngine manages two primary queues for different operations:
 
 One more exists: `export`, which runs [bulk exports](/docs/receiving/exporting). Releases before v2.82.0 also had `documents`, the indexing queue of the Document Store, which was removed with that feature.
 
-All queues are backed by Redis and browsed through **System > Queues** in the EmailEngine interface, which lists them as **Webhooks** (`notify`), **Outgoing messages** (`submit`) and **Exports** (`export`). Releases before v2.84.0 bundled the third-party Bull Board page (and before that, Arena) at `/admin/bull-board`; that address redirects to the queue browser now.
+All queues are backed by Redis and browsed through **System > Queues** in the EmailEngine interface, which lists them as **Webhooks** (`notify`), **Outgoing messages** (`submit`) and **Exports** (`export`). Releases before v2.84.0 bundled the third-party Bull Board page (and before that, Arena) at `/admin/bull-board`. Since v2.84.0 that address and its deep links redirect to the queue browser; the redirects are deprecated and are removed after 2027-01-01.
 
 EmailEngine 2.79.0 moved from BullMQ 5 to BullMQ 6. The observable differences are noted where they apply below.
 
@@ -36,7 +36,7 @@ EmailEngine 2.79.0 moved from BullMQ 5 to BullMQ 6. The observable differences a
 ![Queue browser overview](/img/screenshots/17-queue-browser-overview.png)
 *The overview: every queue with its counts by state*
 
-The overview shows every queue with the number of entries in each state, how many entries it can run at once (worker threads times the per-worker concurrency), whether it is paused, and for the submit queue how much failed-message content is kept for retries. The counts refresh every few seconds. Each count links to that state's tab on the queue's own page.
+The overview shows every queue with the number of entries in each state, how many entries it can run at once (worker threads times the per-worker concurrency), whether it is paused, and for the submit queue how much failed-message content is kept for retries. The counts refresh every 10 seconds. Each count links to that state's tab on the queue's own page.
 
 A queue's page lists its entries one state at a time, as what they are rather than as raw jobs: a webhook delivery is shown with its event, account and route, an outgoing message with its subject, sender, recipients and account, an export with its account. The search box looks through the newest entries of the selected state - the 500 most recent, which the page says when a busy queue holds more. An entry's page explains a failure in the worker's own terms, with the error text under it, and keeps the raw BullMQ record (data, options, progress, stack traces) at the bottom for support cases.
 
@@ -47,9 +47,11 @@ Actions, where they apply:
 - **Send now** runs a delayed entry at the next opportunity: a scheduled message, or an attempt waiting out its backoff
 - **Retry** puts a failed entry back with a fresh set of attempts. A failed message can only be retried while its content is still kept; see [Retrying failed messages](/docs/sending/outbox-queue#retrying-failed-messages)
 - **Remove** takes an entry out of the queue, together with a message's content. An entry a worker is processing right now is left alone
-- **Pause** and **Resume** on a queue, and removing every completed or failed entry of it
+- **Pause** and **Resume** on a queue, and **Remove completed entries** or **Remove failed entries** to clear one of those states
 
-The exports queue is read-only here: an export is managed from its account page, where cancelling it also removes its file. The same actions are available over the API for outgoing messages: [`POST /v1/outbox/{queueId}/retry`](/docs/api/post-v-1-outbox-queueid-retry), [`POST /v1/outbox/{queueId}/promote`](/docs/api/post-v-1-outbox-queueid-promote) and [`DELETE /v1/outbox/{queueId}`](/docs/api/delete-v-1-outbox-queueid), and pausing through [`PUT /v1/settings/queue/{queue}`](/docs/api/put-v-1-settings-queue-queue).
+**Send now**, **Retry** and **Remove** are in an entry's actions menu and on its page; Retry stays visible but disabled on a failed message whose content is no longer kept.
+
+The exports queue is read-only here: an export is managed from its account page, where cancelling it also removes its file. The same actions are available over the API for outgoing messages: [`POST /v1/outbox/{queueId}/retry`](/docs/api/post-v-1-outbox-queueid-retry), [`POST /v1/outbox/{queueId}/promote`](/docs/api/post-v-1-outbox-queueid-promote) and [`DELETE /v1/outbox/{queueId}`](/docs/api/delete-v-1-outbox-queueid), with account-scoped forms under `/v1/account/{account}/outbox/{queueId}`. A retry the API cannot make answers 409 with `code` `NotFailed` (the message is not in the failed state) or `ContentGone` (its content is no longer kept). Pausing the `notify` and `submit` queues goes through [`PUT /v1/settings/queue/{queue}`](/docs/api/put-v-1-settings-queue-queue).
 
 ## Queue Types
 
@@ -58,9 +60,11 @@ The exports queue is read-only here: an export is managed from its account page,
 **Purpose**: Handles all outbound email sending operations.
 
 **Job Creation**: Created when:
-- API `/v1/account/{account}/submit` endpoint called
-- SMTP message received
-- Scheduled email reaches send time
+- [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit) is called
+- A stored draft is sent with [`POST /v1/account/{account}/message/{message}/submit`](/docs/api/post-v-1-account-account-message-message-submit)
+- A message arrives through the [SMTP interface](/docs/sending/smtp-interface)
+
+A message with a future `sendAt` is queued at once as a delayed job and waits in Delayed until its time.
 
 **Job Data**: Submit jobs are named `queued` (immediate) or `delayed` (scheduled with `sendAt`). The job data contains only metadata - the actual message content is stored separately in Redis and loaded by the submit worker at send time:
 
@@ -95,7 +99,7 @@ The exports queue is read-only here: an export is managed from its account page,
 - Account events (`accountAdded`, `authenticationError`)
 - Any webhook-enabled event occurs
 
-**Job Data**: Notify jobs are named after the event type (e.g., `messageNew`), and the job data is the webhook payload itself. The target URL is not stored in the job - it is resolved from the webhook routes, the account, and the global settings at delivery time, and the `webhookEvents` allowlist is also checked then, so an event that is not allowlisted still creates a job that completes without sending anything:
+**Job Data**: Notify jobs are named after the event type (e.g., `messageNew`), and the job data is the webhook payload itself. The target URL is not stored in the job - it is resolved from the webhook routes, the account, and the global settings at delivery time. Since v2.85.0 an event is queued only when a delivery could send it: nothing is queued while `webhooksEnabled` is off, the default webhook skips events that `webhookEvents` or `inboxNewOnly` rule out, and each [webhook route](/docs/webhooks/webhook-routing) that takes the event queues its own copy. The worker checks the same settings again at delivery, since they can change while a job waits, so a job can still complete without sending anything:
 
 ```json
 {
@@ -117,15 +121,15 @@ The exports queue is read-only here: an export is managed from its account page,
 
 ## Job States
 
-Every queue uses the same BullMQ states. What each one means for a submit job, including the retry schedule and the rules that make a failure permanent, is described once on the [Outbox Queue](/docs/sending/outbox-queue#job-lifecycle) page; the notify and export queues move through the same states.
+Every queue uses the same BullMQ states, except that a finished or failed export job is removed at once, so the export queue's Completed and Failed states stay empty; an export's outcome is on its account page. What each one means for a submit job, including the retry schedule and the rules that make a failure permanent, is described once on the [Outbox Queue](/docs/sending/outbox-queue#job-lifecycle) page.
 
 | State | Jobs in it | Leaves it when |
 |-------|------------|----------------|
 | Waiting | Ready to run: new jobs with no future `sendAt`, delayed jobs whose time has come, and every job while the queue is paused | A worker picks it up and moves it to Active |
 | Active | Being processed by a worker: the SMTP transaction, the webhook POST, or the export run | Success moves it to Completed, a retriable failure to Delayed, a permanent failure or the last allowed attempt to Failed |
-| Delayed | Scheduled for a later time: a `sendAt` in the future, or a failed attempt waiting for its retry (5 seconds doubling per attempt, reduced by up to 20 percent of jitter) | Its time comes and it returns to Waiting |
+| Delayed | Scheduled for a later time: a `sendAt` in the future, or a failed attempt waiting for its retry (a first delay that doubles per attempt, reduced by up to 20 percent of jitter: 5 seconds for messages, `webhooksRetryDelay` for webhooks) | Its time comes and it returns to Waiting |
 | Completed | Finished successfully. Removed at once unless a history limit is set, see [Enable Job Retention](#enable-job-retention); retained entries are dropped after 24 hours | Retention expires |
-| Failed | Given up on, after the last attempt or on a permanent error. Kept by default, at least the last 500 per queue for 7 days (`EENGINE_QUEUE_KEEP_FAILED`, `EENGINE_QUEUE_KEEP_FAILED_AGE`), because a failure is the only record that a delivery was abandoned. Before EmailEngine 2.75.0 the history limit applied to failed jobs too, so a limit of 0 discarded them | Retention expires, or the job is retried or removed from the queue browser |
+| Failed | Given up on, after the last attempt or on a permanent error. Kept by default, at least the last 500 per queue for 7 days (see [Enable Job Retention](#enable-job-retention)), because a failure is the only record that a delivery was abandoned. Before EmailEngine 2.75.0 the history limit applied to failed jobs too, so a limit of 0 discarded them | Retention expires, or the job is retried or removed from the queue browser |
 
 A paused queue has no job state of its own. Since the move to BullMQ 6 in EmailEngine 2.79.0, pausing stops the workers from taking new jobs, an Active job runs to completion, and the rest stay in Waiting until the queue is resumed.
 
@@ -187,7 +191,7 @@ graph TD
 ### Health Indicators
 
 **Healthy Queue**:
-```
+```text
 Waiting:   5
 Active:    2
 Delayed:   10 (scheduled)
@@ -196,11 +200,11 @@ Completed: 1000
 ```
 
 **Problematic Queue**:
-```
-Waiting:   500  ← Backlog building
-Active:    10   ← Workers maxed out
-Delayed:   200  ← Many retries
-Failed:    50   ← High failure rate
+```text
+Waiting:   500  (backlog building)
+Active:    10   (workers maxed out)
+Delayed:   200  (many retries)
+Failed:    50   (high failure rate)
 ```
 
 ### Monitoring in the Queue Browser
@@ -213,7 +217,7 @@ Failed:    50   ← High failure rate
 **Per-Queue View**:
 1. Open a queue (**Webhooks**, **Outgoing messages** or **Exports**)
 2. Switch between the state tabs; the counts on them refresh on their own
-3. Search the state, or follow the link from an account page or a webhook route page, which opens the list filtered to that account or route
+3. Search the state, or follow the link from an account page or a webhook route page, which opens the list filtered to that account or route. The dashboard's queue cards link to the same pages
 
 ## Job Inspection
 
@@ -320,22 +324,26 @@ Completed jobs are removed as soon as they finish. To keep them for debugging:
 
 **Steps**:
 1. Navigate to **Configuration > General**
-2. Find **Job History Limit** under **Queue Management**
+2. Find **Completed job history limit** in the **Queue management** card
 3. Set to desired number (e.g., 100)
-4. Click **Save Changes**
+4. Click **Save changes**
 
-The setting is `queueKeep` over the [settings API](/docs/api/post-v-1-settings). Completed entries are kept up to that number and for at most 24 hours, whichever comes first.
+The setting is `queueKeep` over the [settings API](/docs/api/post-v-1-settings); `EENGINE_QUEUE_REMOVE_AFTER` sets its initial value. Completed entries are kept up to that number and for at most 24 hours, whichever comes first. The **Clear completed jobs** button on the same card removes the entries already kept from the **Webhooks** and **Outgoing messages** queues; note that it removes their failed entries as well as the completed ones.
 
 **Recommendation**: Keep 50-100 jobs for debugging without excessive memory use.
 
-Failed jobs are not covered by this setting. They are retained by default, because a failed job is the only record that a delivery was given up on:
+Failed jobs are not covered by this setting. They are retained by default, because a failed job is the only record that a delivery was given up on. The same card holds their limits, and each is also a setting and an environment variable:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `EENGINE_QUEUE_KEEP_FAILED` | `500` | Failed entries retained per queue, at least; a higher completed job history limit raises it |
-| `EENGINE_QUEUE_KEEP_FAILED_AGE` | `604800` | How long failed entries are retained, in seconds (7 days) |
+| Field | Setting | Variable | Default | Description |
+|-------|---------|----------|---------|-------------|
+| Failed job limit | `queueKeepFailed` | `EENGINE_QUEUE_KEEP_FAILED` | `500` | Failed entries retained per queue, at least; a higher completed job history limit raises it |
+| Failed job retention (days) | `queueKeepFailedAge` | `EENGINE_QUEUE_KEEP_FAILED_AGE` | `604800` | How long failed entries are retained. The setting and the variable are in seconds (7 days); the admin field is in days |
+| Retryable failed messages | `queueKeepFailedContent` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | `100` | How many of the most recent failed outgoing messages keep their content, so they can be retried. `0` keeps none |
+| Retryable message content (MB) | `queueKeepFailedContentSize` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | 100 MB | Total size of that content. The setting is in bytes; the variable takes a size such as `100MB` |
 
-Raising the Job History Limit above 500 raises the failed-entry floor with it. Lower these if Redis memory is tight: a `messageNew` webhook payload can carry up to `notifyTextSize` of message text, and a receiver that is down turns every event into a retained entry.
+When a variable is set it wins over the setting, and the settings page marks the field and does not save a value for it. Content is dropped oldest first past either content bound, past the failed job age, and whenever the failed job itself is gone.
+
+Raising the completed job history limit above the failed job limit raises the failed-entry floor with it. Lower these if Redis memory is tight: a `messageNew` webhook payload can carry up to `notifyTextSize` of message text, and a receiver that is down turns every event into a retained entry.
 
 ### Retry Failed Job
 
@@ -344,7 +352,9 @@ Raising the Job History Limit above 500 raises the failed-entry floor with it. L
 2. Select queue
 3. Go to **Failed** tab
 4. Find job to retry
-5. Click **Retry** button
+5. Choose **Retry** from its actions menu, or open it and click **Retry**
+
+The job returns to Waiting with its attempt count reset. A failed outgoing message can be retried only while its content is still kept (see the retryable failed message limits above); otherwise Retry is disabled. Over the API, use [`POST /v1/outbox/{queueId}/retry`](/docs/api/post-v-1-outbox-queueid-retry).
 
 **Use Case**: Retry after fixing underlying issue (e.g., corrected credentials, restored service).
 
@@ -354,9 +364,11 @@ Raising the Job History Limit above 500 raises the failed-entry floor with it. L
 1. Go to **System > Queues**
 2. Select queue and job state
 3. Find job
-4. Click **Delete** button
+4. Choose **Remove** from its actions menu, or open it and click **Remove**, then confirm
 
-**Use Case**: Remove stuck jobs, clear old scheduled emails, clean up queue.
+Removing an outgoing message also removes its stored content. An entry a worker is processing at that moment is not removed. The export queue offers no actions; cancel an export from its account page.
+
+**Use Case**: Clear old scheduled emails, clean up queue.
 
 ### Pause Queue
 
@@ -382,15 +394,15 @@ Raising the Job History Limit above 500 raises the failed-entry floor with it. L
 **Effect**:
 - Workers start processing the Waiting jobs again
 
-### Empty Queue
+### Remove All Completed or Failed Entries
 
 **Steps**:
 1. Go to **System > Queues**
-2. Select queue
-3. Select job state (e.g., Failed, Completed)
-4. Click **Empty** button
+2. Open the queue's menu, on the overview or on the queue's page
+3. Choose **Remove completed entries** or **Remove failed entries**
+4. Confirm with **Remove entries**
 
-**Effect**: Removes all jobs in that state.
+**Effect**: Removes all entries in that state. Removing failed outgoing messages also drops their retained content.
 
 **Use Case**: Clear old completed/failed jobs, reset queue.
 
@@ -421,9 +433,11 @@ Webhooks are emitted at specific queue state transitions:
 
 ### Webhook Retry Strategy
 
-**Retry Attempts**: 10 (fixed - only email submission retries are configurable, via the `deliveryAttempts` setting)
+**Retry Attempts**: 10 by default, including the first. Since v2.86.0 the `webhooksDeliveryAttempts` setting changes it (1 to 100), under **Configuration > Webhooks > Delivery retries** or through the settings API. Email submission attempts are set separately, with the `deliveryAttempts` setting
 
-**Retry Delays**: Exponential backoff with a 5-second base delay (5s, 10s, 20s, 40s, 80s, etc.) and 20% jitter
+**Retry Delays**: Exponential backoff with a 5-second first delay by default (5s, 10s, 20s, 40s, 80s, etc.), reduced by up to 20% of jitter. The `webhooksRetryDelay` setting changes the first delay (in milliseconds over the API, 1 second to 1 hour; in seconds in the admin field)
+
+Both settings apply to events queued after the change, not to deliveries already waiting.
 
 **Exceptions**: A destination EmailEngine refuses itself - a blocked address, or an endpoint that answers with a redirect - moves to Failed on the first attempt, since retrying cannot change the outcome. See [Blocked destinations and redirects](/docs/webhooks/overview#blocked-destinations-and-redirects).
 
@@ -447,10 +461,16 @@ EENGINE_WORKERS_WEBHOOKS=1
 # Submit workers (default: 1) - handles email sending
 EENGINE_WORKERS_SUBMIT=1
 
-# Jobs each webhook or submit worker processes at the same time (default: 1)
+# Export workers (default: 1) - runs bulk exports
+EENGINE_WORKERS_EXPORT=1
+
+# Jobs each webhook, submit or export worker processes at the same time (default: 1)
 EENGINE_NOTIFY_QC=1
 EENGINE_SUBMIT_QC=1
+EENGINE_EXPORT_QC=1
 ```
+
+A queue runs at most its worker count times its per-worker concurrency at once; the queue browser overview shows that figure for each queue. These values are read at startup. A Developer plan or Starter tier license with the `singleWorkers` limit runs one worker of each kind with every queue at concurrency 1, whatever these say; see [Licenses that limit the workers](/docs/advanced/performance-tuning#licenses-that-limit-the-workers).
 
 **Trade-offs**:
 - More workers: Higher throughput, more resource usage
@@ -497,3 +517,4 @@ Every one of these survives an upgrade. Direct queue access does not: job names,
 - [Outbox and Queue](/docs/sending/outbox-queue) - The sending queue from the application's side
 - [Performance Tuning](/docs/advanced/performance-tuning) - Worker counts and Redis sizing
 - [Webhook Overview](/docs/webhooks/overview) - Delivery guarantees and retry behavior
+- [Environment variables](/docs/configuration/environment-variables#queue-management) - The queue retention variables and their defaults

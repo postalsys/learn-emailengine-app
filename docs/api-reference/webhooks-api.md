@@ -18,7 +18,7 @@ The webhook system provides:
 - **Event filtering**: an allowlist of event types to deliver
 - **Automatic retries**: a failed delivery is retried with exponential backoff
 - **Signed payloads**: an HMAC signature header on every request
-- **Multiple routes**: additional targets with their own filter and transform functions
+- **Multiple routes**: additional targets, each with its own code-free event filter (or, deprecated, filter and map scripts)
 
 ```mermaid
 graph LR
@@ -545,6 +545,26 @@ EmailEngine sets these headers on every delivery:
 | `exportCompleted` | A bulk message export finished |
 | `exportFailed` | A bulk message export failed |
 
+### Calendar, Contacts and Tasks Events
+
+Since v2.93.0, while the calendar, contacts and tasks feature is on and the account syncs them (`calendarSync`, `contactSync`, `taskSync`). An instance started with `EENGINE_CALENDAR_CONTACTS_ENABLED=false` has none of these. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
+
+| Event | Trigger |
+|-------|---------|
+| `calendarEventNew`, `calendarEventUpdated`, `calendarEventDeleted` | A calendar event was created, changed or deleted (a deletion can be one occurrence of a series) |
+| `calendarNew`, `calendarDeleted` | A calendar was added to or removed from the account |
+| `calendarReset` | The provider could not report changes for a calendar, so it was synced again from the start |
+| `contactNew`, `contactUpdated`, `contactDeleted` | A contact was created, changed or deleted |
+| `addressBookNew`, `addressBookDeleted` | An address book or contact group was added or removed |
+| `addressBookReset` | An address book was synced again from the start |
+| `taskNew`, `taskUpdated`, `taskDeleted` | A task was created, changed (including completed or reopened) or deleted |
+| `taskListNew`, `taskListDeleted` | A task list was added or removed |
+| `taskListReset` | A task list was synced again from the start |
+| `accountScopesMissing` | Sync is enabled for the account, but its authorization does not include the access it needs |
+| `pimSyncError` | Calendar, contacts or tasks sync stopped for the account |
+
+A delivery made by **Send test webhook** or `POST /v1/webhooks/test` carries the event name `test`, which is not a subscribable event type.
+
 ## Security
 
 ### Webhook Signatures
@@ -555,7 +575,7 @@ Every delivery carries a signature header:
 X-EE-Wh-Signature: <base64url-encoded HMAC-SHA256>
 ```
 
-The signature is HMAC-SHA256 over the **raw** request body, keyed with the `serviceSecret` setting and base64url encoded. `serviceSecret` is generated when EmailEngine first starts; read it under **Configuration** > **Security** > **Service Secret**, or set your own value there or through `POST /v1/settings`.
+The signature is HMAC-SHA256 over the **raw** request body, keyed with the `serviceSecret` setting and base64url encoded. `serviceSecret` is generated when EmailEngine first starts; read it as **Service secret** in the **Secrets and encryption** card of **Configuration** > **Security**, or set your own value there or through `POST /v1/settings`.
 
 To verify, compute the same HMAC over the bytes you received and compare in constant time. Parsing the JSON first and re-serializing it will not reproduce the same bytes, so the signature will not match.
 

@@ -120,7 +120,7 @@ curl "https://emailengine.example.com/v1/account/user123/attachment/AAAAAQAACnAy
 | **Pricing** | Flat annual fee<Price /> | Per mailbox/month |
 | **Data Location** | Your servers | Third-party cloud |
 | **Webhooks** | Real-time | Real-time |
-| **Account Limits** | Unlimited | Based on plan |
+| **Account Limits** | Not billed per mailbox; a limited license (Developer plan, Starter tier) can carry an account cap | Based on plan |
 | **Setup** | Self-hosted | Managed service |
 
 The difference that matters at scale is the shape of the bill rather than its size: a per-mailbox service charges for each mailbox you connect, and EmailEngine charges one annual fee<Price /> whatever the count. Where the crossover falls depends on the current price of both, so check each vendor's own page.
@@ -158,6 +158,13 @@ EmailEngine works with any email service:
 - **Templates** - Mail merge with variable substitution
 - **Scheduling** - Delayed sending
 
+### Calendars, Contacts and Tasks
+- **Calendars** - List calendars and read, create, change and delete events
+- **Contacts and tasks** - The address books and task lists of the same account
+- **Webhooks** - Events when a calendar event, contact or task changes
+
+Microsoft 365 and Outlook accounts use Microsoft Graph, Google accounts the Google APIs, and other accounts CalDAV and CardDAV. See [Calendars and Contacts](/docs/calendars-contacts).
+
 ## Get Started
 
 The examples above address a deployed instance at `emailengine.example.com`. The walkthrough below runs one locally, so it calls `http://localhost:3000`.
@@ -165,12 +172,13 @@ The examples above address a deployed instance at `emailengine.example.com`. The
 ### 1. Install EmailEngine
 
 ```bash
-# Docker (quickest)
+# Docker (Redis running on the Docker host)
 docker run -p 3000:3000 \
+  --add-host=host.docker.internal:host-gateway \
   --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
   postalsys/emailengine:v2
 
-# Or download binary
+# Or download the Linux x64 binary
 wget https://go.emailengine.app/emailengine.tar.gz
 tar xzf emailengine.tar.gz
 ./emailengine
@@ -215,7 +223,7 @@ curl -X POST http://localhost:3000/v1/account/my-account/submit \
 
 ### 4. Set Up Webhooks
 
-Configure webhooks to receive real-time notifications. `webhookEvents` is an allowlist with no default, so name the events you want, or `["*"]` for all of them:
+Configure webhooks to receive event notifications. `webhookEvents` is an allowlist with no default, so name the events you want, or `["*"]` for all of them:
 
 ```bash
 curl -X POST http://localhost:3000/v1/settings \

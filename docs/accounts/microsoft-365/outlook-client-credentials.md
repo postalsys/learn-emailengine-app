@@ -26,7 +26,7 @@ EmailEngine supports two types of Outlook OAuth2 integrations:
 | **Permissions** | Application permissions with admin consent | Delegated permissions with user consent |
 | **Mailbox Access** | Any mailbox in the organization | Only the signed-in user's mailbox |
 | **Email Backend** | MS Graph API only | IMAP/SMTP or MS Graph API |
-| **Account Setup** | REST API only | Hosted auth form or REST API |
+| **Account Setup** | REST API, or **Add account** on the OAuth2 app page | Hosted auth form or REST API |
 | **Tenant Requirement** | Specific tenant ID required | Can use "common", "organizations", or tenant ID |
 | **Best For** | Automated systems, shared mailboxes, compliance | User-facing apps, individual accounts |
 
@@ -62,7 +62,7 @@ For delegated access setup, see [Setting Up Outlook and Microsoft 365](./outlook
 
 - Admin controls all access from Azure portal
 - Easy to revoke for the entire organization
-- Audit trail via Azure AD sign-in logs
+- Audit trail via Microsoft Entra sign-in logs
 
 **Scalability:**
 
@@ -79,7 +79,7 @@ For delegated access setup, see [Setting Up Outlook and Microsoft 365](./outlook
 
 **Requires Admin Consent:**
 
-- Must have Azure AD admin privileges
+- Must have Microsoft Entra admin privileges
 - Cannot be delegated to non-admin users
 
 **MS Graph API Only:**
@@ -97,7 +97,7 @@ For delegated access setup, see [Setting Up Outlook and Microsoft 365](./outlook
 - The Azure portal issues client secrets with a lifetime of up to 24 months
 - Must be rotated before expiration to avoid service disruption
 
-## Step 1: Create Azure AD Application
+## Step 1: Create Microsoft Entra Application
 
 Go to [Azure Portal](https://portal.azure.com/) and navigate to **Microsoft Entra ID** > **App Registrations**.
 
@@ -142,6 +142,8 @@ Add the following permissions:
 - `Mail.ReadWrite` - Read and write mail in all mailboxes
 - `Mail.Send` - Send mail as any user
 
+If EmailEngine will also reach calendars, contacts or tasks, add the matching application permissions too: `Calendars.Read` or `Calendars.ReadWrite`, `Contacts.Read` or `Contacts.ReadWrite`, `Tasks.Read` or `Tasks.ReadWrite`, matching the levels you choose in the **Access** card of the EmailEngine app (see [Calendars, Contacts and Tasks](/docs/calendars-contacts)).
+
 Optionally add `User.Read.All` (read all users' profiles). EmailEngine uses it only to read each mailbox owner's preferred language and set the account locale. Accounts connect without it; EmailEngine then logs a warning naming the permission and tries again at the next reconnect.
 
 :::danger[Application Permissions, Not Delegated]
@@ -152,9 +154,9 @@ Make sure you select **Application permissions**, not **Delegated permissions**.
 
 After adding the permissions, click **Grant admin consent for [Your Organization]**.
 
-This step is **mandatory** for application permissions. Unlike delegated permissions where users can consent individually, application permissions must be explicitly approved by an Azure AD administrator.
+This step is **mandatory** for application permissions. Unlike delegated permissions where users can consent individually, application permissions must be explicitly approved by an Microsoft Entra administrator.
 
-Verify that all three permissions show a green checkmark under the "Status" column, indicating admin consent has been granted.
+Verify that every permission shows a green checkmark under the "Status" column, indicating admin consent has been granted.
 
 ## Step 4: Create Client Secret
 
@@ -189,27 +191,35 @@ Now configure EmailEngine to use the Azure application for mailbox access.
 
 ### Configure OAuth2 Settings
 
-**Application name:** Give it a descriptive name (e.g., "Outlook Application Access")
+The form is divided into cards.
 
-**Base scope:** Fixed to **MS Graph API**, the only mode application access supports. The card also lists the two endpoints Microsoft Graph posts change notifications to
+**Application** card
 
-**Application (client) ID:** Paste the Application (client) ID from Azure
+- **Application name:** A descriptive name (e.g., "Outlook Application Access")
+- **Description:** Optional note on what the app is used for
 
-**Client secret:** Paste the secret value you copied earlier
+There is no **Connection** card: application access always uses the MS Graph API.
 
-**Azure cloud environment:** Select your Microsoft cloud environment (default: **Azure global service**)
+**Access** card - lists what the app reaches and the application permissions that requires. **Mail** is always **Full access** to every mailbox of the tenant (`Mail.ReadWrite` and `Mail.Send`). **Calendars**, **Contacts** and **Tasks** can each be set to **Off**, **Read only** or **Read and write** (API fields `calendarAccess`, `contactsAccess`, `tasksAccess`). The footer counts the permissions, and **Copy all** copies them for the Azure portal.
 
-**Directory (tenant) ID:** Paste the Directory (tenant) ID from Azure. This must be the specific tenant UUID; the API field is `authority`.
+**Credentials** card
 
-:::info[No Redirect URL]
-Unlike delegated access, application access does not require a redirect URL. The client credentials flow authenticates directly with Azure without browser redirects.
+- **Application (client) ID:** Paste the Application (client) ID from Azure
+- **Client secret:** Paste the secret's **Value** you copied earlier, not its Secret ID
+- **Azure cloud environment:** Select your Microsoft cloud environment (default: **Azure global service**)
+- **Directory (tenant) ID:** Paste the Directory (tenant) ID from Azure. This must be the specific tenant UUID; the API field is `authority`
+
+**Change notifications** card - lists the two endpoints Microsoft Graph posts change notifications to; see [Change Notifications](#change-notifications).
+
+:::info[No Redirect URL and no Sign-in card]
+Unlike delegated access, application access has no redirect URL and is never listed in the hosted authentication form. The client credentials flow authenticates directly with Microsoft Entra without browser redirects.
 :::
 
 Click **Register app** to save.
 
 ### Find Your App ID
 
-After registering, note the **App ID** displayed in the OAuth2 application list. This is a base64url-encoded identifier (e.g., `AAABkTn2CRQAAAAB`) that you need when adding accounts via the API.
+After registering, open the app from the OAuth2 application list and note its **Provider ID**. This is a base64url-encoded identifier (e.g., `AAABkTn2CRQAAAAB`) that you need when adding accounts via the API. The app's **Adding accounts** card shows a ready `curl` command with it filled in.
 
 You can also find it via the API:
 
@@ -365,12 +375,12 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   }'
 ```
 
-`redirectUrl` is not needed, and `baseScopes`, `extraScopes`, and `skipScopes` are ignored for this provider.
+`redirectUrl` is not accepted for this provider, and `baseScopes`, `extraScopes`, and `skipScopes` are ignored.
 
 :::warning[Government Cloud Registration]
 For government clouds (GCC High, DoD) and sovereign clouds (China), you must:
 
-1. Register your Azure AD application in the corresponding Azure portal for that cloud environment
+1. Register your Microsoft Entra application in the corresponding Azure portal for that cloud environment
 2. Your organization must have a subscription in that cloud environment
 3. Use the correct Azure portal URL for app registration
 
@@ -418,8 +428,8 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 
 - Store client secrets in secret management systems (Azure Key Vault, AWS Secrets Manager, HashiCorp Vault)
 - Set calendar reminders for secret rotation before expiration
-- Use separate Azure AD applications for different environments (dev/staging/prod)
-- Monitor Azure AD sign-in logs for unusual activity
+- Use separate Microsoft Entra applications for different environments (dev/staging/prod)
+- Monitor Microsoft Entra sign-in logs for unusual activity
 
 **Don't:**
 
@@ -439,9 +449,9 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 
 ### Monitoring
 
-- Enable Azure AD audit logs for the application
+- Enable Microsoft Entra audit logs for the application
 - Monitor EmailEngine account states for authentication errors
-- Set up alerts for client secret expiration (Azure AD notifies admins)
+- Set up alerts for client secret expiration
 - Review the list of accessed mailboxes regularly
 
 :::warning[Enable Field Encryption]
@@ -453,7 +463,7 @@ By default, EmailEngine stores credentials in cleartext in Redis. To protect sen
 Application access accounts sync through Microsoft Graph change notifications, like every account on the MS Graph API backend. EmailEngine creates a subscription per mailbox, renews it on an hourly pass, recovers notifications Microsoft reports as missed, and reports a mailbox it can no longer subscribe to as a `connectError` with the code `SubscriptionSetupError` (since v2.80.0). The two endpoints Microsoft must reach, the subscription lifetime and retry schedule, the recovery of missed notifications and the `outlookSubscription` field of the account response are described under [MS Graph API Backend](./outlook-365#ms-graph-api-backend) on the delegated access page.
 
 :::info[Public HTTPS Required]
-Microsoft validates the notification URL when the subscription is created, and there is no polling fallback for MS Graph accounts. If your EmailEngine instance is behind a firewall or on a private network, configure a reverse proxy or a tunnel so that `{serviceUrl}/oauth/msg/notification` and `{serviceUrl}/oauth/msg/lifecycle` are reachable from Microsoft's servers; until they are, no new mail is detected.
+Microsoft validates the notification URL when the subscription is created. If your EmailEngine instance is behind a firewall or on a private network, configure a reverse proxy or a tunnel so that `{serviceUrl}/oauth/msg/notification` and `{serviceUrl}/oauth/msg/lifecycle` are reachable from Microsoft's servers, or set `notificationBaseUrl` to a public proxy domain. Until a subscription works, new mail is found only by the periodic recovery pass (every 10 minutes by default, since v2.82.1), and changes to and deletions of existing messages are not reported.
 :::
 
 ## Official Microsoft Documentation

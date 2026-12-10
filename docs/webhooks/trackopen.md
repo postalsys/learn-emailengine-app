@@ -60,7 +60,7 @@ The event carries no folder, message or recipient reference beyond `messageId`. 
 
 `remoteAddress` is the address of the socket the request came in on, unless the `enableApiProxy` setting is on, which it is by default. With it on, EmailEngine reads the address from the `X-Forwarded-For` header the reverse proxy adds:
 
-- When [`EENGINE_API_PROXY_ADDRESSES`](/docs/configuration/environment-variables#trusted-proxy-addresses) lists your proxies, the header is honored only on a request that arrived from one of them, and the address reported is the first hop in the chain that is not one of your proxies
+- When [`EENGINE_API_PROXY_ADDRESSES`](/docs/configuration/environment-variables#trusted-proxy-addresses) lists your proxies, the header is honored only on a request that arrived from one of them, and the address reported is the nearest address in the chain, read from the right, that is not one of your proxies
 - When it is not set, the first address in the header is trusted from any peer. A client that can reach EmailEngine directly can then name its own address, so set the variable whenever the port is reachable without going through the proxy
 
 ## Example Payload
@@ -138,17 +138,19 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-In the admin interface the same switch is **Track Email Opens** under **Configuration > Email Processing**.
+In the admin interface the same switch is **Track email opens** in the **Email tracking** card under **Configuration > Email processing**.
 
 ### Which Value Wins
 
 EmailEngine resolves open tracking for each message in this order, taking the first value that is a boolean:
 
 1. `trackOpens` on the submission
-2. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
-3. The `trackOpens` setting
-4. The `trackSentMessages` setting, which covers both opens and clicks and is kept for compatibility
+2. The `trackOpens` setting
+3. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
+4. The `trackSentMessages` setting, which covers both opens and clicks. It is deprecated in favor of `trackOpens` and `trackClicks`
 5. Off
+
+Once the `trackOpens` setting has been saved, as `true` or `false`, it decides for every submission that does not set `trackOpens` itself, and `trackingEnabled` or `X-EE-Tracking-Enabled` no longer changes open tracking.
 
 ## Handling the Event
 
@@ -179,7 +181,7 @@ async function handleTrackOpen(event) {
 
 When open tracking applies to a message, EmailEngine:
 
-1. Builds a payload naming the account and the Message-ID, base64url encodes it as the `data` parameter, and signs it with the instance's `serviceSecret` as the `sig` parameter
+1. Builds a payload naming the account and the Message-ID, base64url encodes it as the `data` parameter, and signs it as the `sig` parameter with a tracking key derived from the instance's `serviceSecret`. Since v2.84.2 tracking links and unsubscribe links each use their own derived key; links minted earlier, signed with `serviceSecret` directly, are still accepted
 2. Inserts a 1x1 pixel image tag into the first HTML part of the outgoing message, just before its closing `</body>` tag, or appends it when the part has no `</body>`. A message with several HTML parts gets one pixel
 
 The pixel it inserts:
@@ -204,7 +206,7 @@ A request that matches is written to the log at debug level and no webhook is se
 ## Related Events
 
 - [trackClick](/docs/webhooks/trackclick) - Triggered when a tracked link is clicked
-- [listUnsubscribe](/docs/webhooks/listunsubscribe) - Triggered when a recipient uses the one-click unsubscribe link
+- [listUnsubscribe](/docs/webhooks/listunsubscribe) - Triggered when a recipient unsubscribes through the list unsubscribe link
 - [messageSent](/docs/webhooks/messagesent) - Carries the `messageId` this event refers back to
 
 ## See Also

@@ -74,7 +74,7 @@ Sent for Gmail API accounts and for Gmail accounts connected over IMAP.
 
 ### How Gmail Labels are Represented
 
-Gmail system labels are reported by their IMAP special-use name: `\Inbox`, `\Sent`, `\Trash`, `\Drafts` and `\Junk`. `UNREAD`, `STARRED` and `DRAFT` never appear as labels; they are reported as the `\Seen` (absent), `\Flagged` and `\Draft` flags instead. `IMPORTANT` and the `CATEGORY_*` tab labels are not reported at all.
+Gmail system labels are reported by their IMAP special-use name: `\Inbox`, `\Sent`, `\Trash`, `\Drafts` and `\Junk`. A change to `UNREAD`, `STARRED` or `DRAFT` is reported as a change to the `\Seen` (absent when unread), `\Flagged` or `\Draft` flag, not in `labels.added` or `labels.deleted`. `UNREAD` and `STARRED` never appear in `labels.value` either, but a draft's `labels.value` does list `\Drafts`. `IMPORTANT`, `CHAT` and the `CATEGORY_*` tab labels are not reported at all.
 
 User-defined labels are reported by name in `added` and `deleted`, and by Gmail label ID (for example `Label_42`) in `value`, on Gmail API accounts. Over IMAP, Gmail reports user labels by name everywhere.
 

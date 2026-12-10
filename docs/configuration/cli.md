@@ -102,7 +102,7 @@ emailengine version
 **Output:**
 
 ```text
-EmailEngine v2.82.0 (LICENSE_EMAILENGINE)
+EmailEngine v2.95.0 (LICENSE_EMAILENGINE)
 ```
 
 ## Configuration Arguments
@@ -202,10 +202,10 @@ emailengine \
 | `--service.commandTimeout` | Maximum time for an IMAP command | `10s` |
 | `--service.setupDelay` | Delay between assigning connections to workers | `0ms` |
 | `--log.level` | Logging level | `trace` |
-| `--log.raw` | Log raw IMAP traffic. Includes unmasked credentials | `false` |
+| `--log.raw` | Log raw IMAP traffic, including message content and unmasked OAuth2 token exchanges. See [Raw Protocol Logging](/docs/configuration/environment-variables#raw-protocol-logging) | `false` |
 | `--workers.webhooks` | Webhook worker threads | `1` |
 | `--workers.submit` | Submission worker threads | `1` |
-| `--workers.export` | Export worker threads. The one worker count with no environment variable | `1` |
+| `--workers.export` | Export worker threads. `EENGINE_WORKERS_EXPORT` since v2.82.1 | `1` |
 | `--workers.api` | API worker threads. Anything above 1 needs `SO_REUSEPORT`, so it falls back to 1 off Linux. `cpus` is accepted | `1` |
 
 **API server**
@@ -240,6 +240,8 @@ emailengine \
 | `--smtp.proxy` | Accept the HAProxy PROXY protocol | `false` |
 | `--smtp.maxMessageSize` | Maximum accepted email size | `25M` |
 
+`--smtp.enabled`, `--smtp.secret`, `--smtp.host`, `--smtp.port` and `--smtp.proxy` only seed the SMTP server settings on a first start. They are deprecated since v2.86.0 and will be removed after 2027-01-01, together with the matching `[smtp]` configuration-file keys and `EENGINE_SMTP_*` variables; configure the SMTP server under **Configuration** > **SMTP server** instead.
+
 **MCP**
 
 | Option | Description | Default |
@@ -259,6 +261,7 @@ Every configuration key follows the same `--section.key=value` form, including k
 | `--cors.maxAge` | `EENGINE_CORS_MAX_AGE` | CORS preflight cache time | `60s` |
 | `--smtp.maxClients` | `EENGINE_SMTP_MAX_CLIENTS` | Concurrent connections the SMTP server accepts. Since v2.79.9 | `100` |
 | `--imap.maxClients` | `EENGINE_IMAPPROXY_MAX_CLIENTS` | Concurrent connections the IMAP proxy accepts. The section is `imap`, not `imap-proxy`. Since v2.79.9 | `1000` |
+| `--calendarContacts.enabled` | `EENGINE_CALENDAR_CONTACTS_ENABLED` | Register the [calendars, contacts and tasks](/docs/calendars-contacts) feature. `false` leaves its routes, fields, admin pages, webhook events and MCP tools out. Since v2.93.0 | `true` |
 | `--imap-proxy.enabled`, `--imap-proxy.host`, `--imap-proxy.port`, `--imap-proxy.secret`, `--imap-proxy.proxy` | `EENGINE_IMAP_PROXY_ENABLED`, `EENGINE_IMAP_PROXY_HOST`, `EENGINE_IMAP_PROXY_PORT`, `EENGINE_IMAP_PROXY_SECRET`, `EENGINE_IMAP_PROXY_PROXY` | The [IMAP proxy](/docs/receiving/imap-proxy-server) listener, with the same meaning as the SMTP server options | `false`, `127.0.0.1`, `2993`, none, `false` |
 
 The IMAP proxy runs as a single worker started by the `imapProxyServerEnabled` setting; there is no worker count for it.
@@ -336,14 +339,15 @@ level = "info"
 secret = "your-encryption-secret-32-chars-min"
 commandTimeout = "30s"
 
-# IMAP Proxy (optional)
+# IMAP Proxy (optional). These keys only seed the IMAP proxy settings on a first start
 [imap-proxy]
 enabled = true
 host = "0.0.0.0"
 port = 2993
 secret = "imap-proxy-secret"
 
-# SMTP Server (optional)
+# SMTP Server (optional). These keys only seed the SMTP server settings on a first start,
+# and are deprecated: they will be removed after 2027-01-01
 [smtp]
 enabled = true
 host = "0.0.0.0"
@@ -442,7 +446,7 @@ emailengine tokens issue \
 - `"smtp"` - SMTP gateway access
 - `"imap-proxy"` - IMAP proxy access
 - `"mcp-manage:<level>"` - [MCP](/docs/mcp) instance management tools, at the level `observe`, `operate`, or `administer`
-- `"mcp:<level>"` - [MCP](/docs/mcp) email access tools, at the level `read`, `mail`, or `full`
+- `"mcp:<level>"` - [MCP](/docs/mcp) email access tools, at the level `read`, `drafts` (since v2.92.0), `mail`, or `full`
 
 The two MCP scopes give no access to the REST API. Each one requires an access level after a colon, and the token carries the explicit list of grants that level stands for, the same list the admin interface and the MCP consent page mint, so it does not widen when a later release adds tools. Both MCP scopes can be issued in one token, but neither can be combined with a non-MCP scope, because one permissions record covers the whole token; issue separate tokens, or use `POST /v1/tokens` with an explicit permissions record. Pair an `mcp` token with `-a` to bind it to one account. See [MCP Access Control](/docs/mcp/access-control) for what each level allows.
 
@@ -653,7 +657,8 @@ JHBia2RmMi1zaGEyNTYkaT02MDAwMDAkMEwwRUVtSkZPNC8vSmtDWlZDTTRTUSRiNCt3QURwWVhOL0ZD
 - Minimum 8 characters
 - Auto-generated passwords are 32 hex characters
 - The hash is a PBKDF2-SHA256 string, base64url-encoded, and is what `EENGINE_PREPARED_PASSWORD` accepts
-- Resetting the password also disables TOTP two-factor authentication and removes every registered passkey
+- Resetting the password also disables TOTP two-factor authentication, removes every registered passkey, and ends every admin session
+- `-r` changes only what is printed. The command still sets the password in the Redis database it connects to, so to produce a hash for another instance, point `--dbs.redis` at a database you mean to change
 
 See [Reset Password](/docs/configuration/reset-password) for details.
 

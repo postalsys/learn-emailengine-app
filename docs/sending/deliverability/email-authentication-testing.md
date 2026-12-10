@@ -34,7 +34,7 @@ Testing helps you identify and fix these issues before they affect real email de
 
 ## How It Works
 
-1. You initiate a test via the API for a specific account, or with the **Delivery test** button on the account's page in the admin interface
+1. You initiate a test via the API for a specific account, or with the **Delivery test** button on the account's page in the admin interface (see [Running a test from the admin interface](#running-a-test-from-the-admin-interface))
 2. EmailEngine requests a single-use test address from the verification service at `api.nodemailer.com`, which is run by the [Ethereal Email](https://ethereal.email) project (no configuration needed)
 3. EmailEngine queues a test email from your account to that address, with one delivery attempt
 4. The verification service analyzes the email's authentication headers
@@ -66,6 +66,14 @@ Since email authentication testing relies on an external service, test availabil
 :::info[Result Retention]
 EmailEngine keeps its own record of the delivery attempt for **one hour** after the message was handed over or failed. Poll for the result within that window; after it, start a new test.
 :::
+
+## Running a Test from the Admin Interface
+
+Open **Accounts**, select the account, and click **Delivery test** among the action buttons at the top of the page. The button is shown when the account can send mail: it has SMTP settings or an OAuth2 app, or at least one gateway is registered. When gateways exist, the button opens a menu instead: **Account mail server** sends through the account's own sending method (listed only when the account has one), and each gateway is listed by name below it.
+
+The **Email delivery test** dialog then waits for the result, which can take several minutes depending on the mail server, and shows it as three collapsible panels, **SPF**, **DKIM** and **DMARC**. The summary line of each panel carries a badge that names the result, for example `pass`, `fail`, `softfail` or `none`, and is colored by outcome: green for `pass`, red for `fail`. The DKIM badge reads `pass` only for the primary signature when it is aligned with the From domain, and `pass, not aligned` when the signature verifies but its signing domain does not match the sender address. Expanding a panel shows the evaluated DNS record, the envelope address and IP address for SPF, every DKIM signature with its signing domain and selector, and the SPF and DKIM alignment for DMARC. Before EmailEngine v2.95.0 the summary badges showed a colored icon without the result text.
+
+The dialog does not show BIMI or ARC results; read them from the API. If the test message cannot be queued or delivered, the dialog shows the error instead. Closing the dialog stops polling, and the test cannot be reopened from the admin interface.
 
 ## Starting a Delivery Test
 
@@ -393,6 +401,8 @@ For complete request/response schemas, see the API documentation:
 
 - [Create delivery test](/docs/api/post-v-1-deliverytest-account-account) - `POST /v1/delivery-test/account/{account}`
 - [Check test status](/docs/api/get-v-1-deliverytest-check-deliverytest) - `GET /v1/delivery-test/check/{deliveryTest}`
+
+Over the [MCP endpoint](/docs/mcp) the same two operations are the `create_delivery_test` and `check_delivery_test` tools. `create_delivery_test` always sends through the account's own sending method, as it does not take a gateway.
 
 ## See Also
 

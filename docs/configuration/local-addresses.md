@@ -86,10 +86,10 @@ If a firewall filters outbound traffic by source address, allow ports 993 and 46
 
 ### Admin UI
 
-Open **Configuration** > **Network**:
+Open **Configuration** > **Network**. Everything is on the **Outgoing IP addresses** card:
 
-- The **IP Address Strategy** card has two rows, **Mailbox access** (`imapStrategy`) and **Sending over SMTP** (`smtpStrategy`), each with a **Selection Method** dropdown offering **Dedicated**, **Random** and **Default** (the card's description calls the last one the server default)
-- The **Available IP Addresses** card lists the IPv4 addresses found by the last scan. **Scan for IPs** probes each interface on the host, records the public address it reaches the internet from, and stores the result in Redis; tick the addresses EmailEngine may use. Ticked addresses that later disappear from the host are skipped and the server default applies
+- Two dropdowns, **Mailbox access** (`imapStrategy`) and **Sending over SMTP** (`smtpStrategy`), each offering **Default**, **Dedicated** and **Random**. **SMTP greeting name** (`smtpEhloName`) sits beside them
+- The **Address pool** table lists the IPv4 addresses found by the last scan, with the local and the public IP of each. **Scan for IPs** probes each interface on the host, records the public address it reaches the internet from, and stores the result in Redis; tick the addresses EmailEngine may use and click **Save changes**. Ticked addresses that later disappear from the host are skipped and the server default applies
 
 The scan is the only thing that builds the interface list: EmailEngine does not scan at startup, and neither the Settings API nor `EENGINE_SETTINGS` does it for you. After adding an address to the host, open this page and click **Scan for IPs** once; the list survives restarts.
 

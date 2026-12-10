@@ -9,7 +9,7 @@ description: Understanding full and fast indexing strategies for IMAP accounts
 EmailEngine uses an indexing strategy to track email changes in IMAP accounts. The indexer determines how EmailEngine detects new, updated, and deleted messages, affecting both webhook notifications and Redis storage usage.
 
 :::note[IMAP Only]
-Indexers apply to accounts that sync over IMAP: password accounts and OAuth2 accounts whose application uses the **IMAP and SMTP** base scope. Gmail API and MS Graph accounts use the change detection mechanisms of those APIs and have no indexer setting.
+Indexers apply to accounts that sync over IMAP: password accounts and OAuth2 accounts whose application uses the **IMAP and SMTP** connection. Gmail API and MS Graph accounts use the change detection mechanisms of those APIs and have no indexer setting.
 :::
 
 ## Indexing Strategies
@@ -100,7 +100,7 @@ curl -X POST https://emailengine.example.com/v1/settings \
   }'
 ```
 
-Or in the admin interface: **Configuration** > **Email Processing**, card **IMAP Processing**, field **Indexing Method**.
+Or in the admin interface: **Configuration** > **Email processing**, card **IMAP accounts**, field **Indexing method**.
 
 :::info[New Accounts Only]
 The indexer is copied onto the account when the account is created: an account registered without `imapIndexer` gets the global value at that moment, and keeps it. Changing the global default afterwards affects only accounts created later. To move an existing account to a different indexer, use the [flush API](/docs/api/put-v-1-account-account-flush) described below.

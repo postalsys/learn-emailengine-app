@@ -87,7 +87,7 @@ No `plain` field comes back with it: when a message carries no HTML part, the pl
 The two-wrapper output, `rel="noopener noreferrer"` on links and the removal of SVG and MathML arrived in EmailEngine v2.84.2. Earlier versions return one wrapper that also carries the body's styles, set only `target="_blank"` on `a` elements, and keep inline SVG and MathML.
 :::
 
-**Sanitization.** The HTML goes through [DOMPurify](https://github.com/cure53/DOMPurify), twice when the message carries a stylesheet (before and after style inlining) and once otherwise. Only HTML is kept: inline SVG and MathML are removed whole, as the major webmail clients do, because the namespace confusion between the three is where most sanitizer bypasses have come from. Scripts, event handlers, embedding tags and form controls are removed: `script`, `iframe`, `frame`, `frameset`, `noframes`, `object`, `embed`, `applet`, `canvas`, `audio`, `video`, `noscript`, `dialog`, `template`, `form`, `input`, `button`, `select` and `textarea`, plus the document-level `title`, `meta`, `link`, `base`, and `basefont`. The `action`, `formaction`, `popover` and `popovertarget` attributes are dropped wherever they appear. Only the first 256 KB of `style` text in a message is kept, and a message whose markup nests more than 1,000 levels deep, or that the sanitizer cannot process at all, is rendered as escaped plain text instead.
+**Sanitization.** The HTML goes through [DOMPurify](https://github.com/cure53/DOMPurify), twice when the message carries a stylesheet (before and after style inlining) and once otherwise. Only HTML is kept: inline SVG and MathML are removed whole, as the major webmail clients do, because the namespace confusion between the three is where most sanitizer bypasses have come from. Scripts, event handlers, embedding tags and form controls are removed: `script`, `iframe`, `frame`, `frameset`, `noframes`, `object`, `embed`, `applet`, `canvas`, `audio`, `video`, `noscript`, `dialog`, `template`, `form`, `input`, `button`, `select` and `textarea`, plus the document-level `title`, `meta`, `link`, `base`, and `basefont`. The `action`, `formaction`, `popover` and `popovertarget` attributes are dropped wherever they appear. Only the first 256 KB of `style` text in a message is kept, and a message whose markup nests more than 1,000 levels deep, or that the sanitizer cannot process at all, is rendered as escaped plain text instead. A message whose HTML and plain text bodies together run past 2,097,152 characters is not processed at all: its plain text comes back escaped in a `<div style="white-space: pre-wrap">`.
 
 **Structure repair.** Unclosed and malformed markup is normalized into valid HTML. The result is the content of the message body only, a fragment rather than a full document, so you can inject it into a container element. It comes as two wrappers: an outer `<div style="overflow: auto; contain: paint;">` that carries nothing else, and inside it a `<div>` holding the sanitized styles of the message's own `body`. The outer element clips everything the message does, so a negative margin, a `display: contents` or a wide box-shadow on the body stays inside it instead of painting over your page, and the paint containment makes it the containing block of any positioned descendant as well.
 
@@ -100,7 +100,7 @@ The two-wrapper output, `rel="noopener noreferrer"` on links and the removal of 
 **Plain text messages.** A message with no HTML part is converted from its plain text body, with quoted lines rendered as nested blockquotes in graduated shades of blue.
 
 :::warning[Sanitized is not trusted]
-Web-safe HTML is safe to render. It is not a guarantee about intent. The markup still comes from whoever sent the message, and anything DOMPurify permits, including class names, survives. See [Relabel, do not trust](#relabel-do-not-trust) for a concrete case.
+Web-safe HTML is safe to render. It is not a guarantee about intent. The markup still comes from whoever sent the message, and anything DOMPurify permits, including the sender's own class names, survives. The collapse marker's class names are the one exception, see [Relabel, do not trust](#relabel-do-not-trust).
 :::
 
 ## Quoted Thread History
@@ -180,7 +180,7 @@ container.querySelectorAll('details.ee-collapsed-thread > summary.ee-collapsed-t
 
 ### Relabel, Do Not Trust {#relabel-do-not-trust}
 
-A sender can put the same markup in their own HTML, and it survives sanitization. Set the label on every match rather than only on empty ones, so the control always reads as one of your two labels instead of whatever text arrived with the message. The example above does this: it assigns `textContent` unconditionally.
+Since v2.82.0 EmailEngine removes every class name that starts with `ee-collapsed-thread` from the sender's HTML before it is processed, so an element carrying the marker is always one EmailEngine added. In earlier versions a sender could write the same markup in their own HTML and it survived sanitization, which let a message fold whatever it chose to hide. Set the label on every match rather than only on empty ones, so the control always reads as one of your two labels whichever version produced the HTML. The example above does this: it assigns `textContent` unconditionally.
 
 ### When History Is Not Folded
 
@@ -199,11 +199,20 @@ If detection fails for any other reason, the whole message is rendered. A messag
 
 ### Turning Folding Off
 
-Set the environment variable to restore the previous output shape:
+Folding can be turned off for the whole instance, which restores the previous output shape and skips the detection work on every message. It applies to webhook payloads and to API responses that ask for web-safe HTML alike.
+
+- **Admin interface:** check **Keep quoted thread history expanded** in the **Payload contents** card under **Configuration** > **Webhooks**.
+- **Settings API:** set `disableThreadCollapse` to `true` with [`POST /v1/settings`](/docs/api/post-v-1-settings). `null` clears the stored value.
+- **Environment:** set `EENGINE_DISABLE_THREAD_COLLAPSE=true`.
 
 ```bash
-EENGINE_DISABLE_THREAD_COLLAPSE=true
+curl -X POST "https://emailengine.example.com/v1/settings" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"disableThreadCollapse": true}'
 ```
+
+The environment variable wins over the setting whenever it is set. The settings page then flags the field and does not save a value for it, so the pinned environment value is never copied into a stored setting that would outlive the variable. Each process reads the setting through a ten-second cache, so a changed setting takes effect within seconds and without a restart. The `disableThreadCollapse` setting was added in v2.86.0; before that the environment variable was the only switch.
 
 See [Environment Variables](/docs/configuration/environment-variables) for the full list.
 

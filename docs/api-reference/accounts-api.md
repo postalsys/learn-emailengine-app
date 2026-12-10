@@ -20,6 +20,8 @@ This page is the reference for the account resource: the fields an account carri
 | [Request reconnect](/docs/api/put-v-1-account-account-reconnect) | `PUT /v1/account/{account}/reconnect` | `write` / `account` |
 | [Request sync](/docs/api/put-v-1-account-account-sync) | `PUT /v1/account/{account}/sync` | `write` / `account` |
 | [Request flush](/docs/api/put-v-1-account-account-flush) | `PUT /v1/account/{account}/flush` | `destructive` / `account` |
+| [Resume syncing](/docs/api/put-v-1-account-account-resume) | `PUT /v1/account/{account}/resume` | `write` / `account` |
+| Calendar, contacts and tasks status | `GET /v1/account/{account}/calendar-contacts` | `read` / `calendar` |
 | [Verify IMAP and SMTP settings](/docs/api/post-v-1-verifyaccount) | `POST /v1/verifyAccount` | `read` / `provisioning` |
 | [Discover email settings](/docs/api/get-v-1-autoconfig) | `GET /v1/autoconfig` | `read` / `diagnostics` |
 | [Discover email settings with credentials](/docs/api/post-v-1-autoconfig) | `POST /v1/autoconfig` | `read` / `provisioning` |
@@ -96,6 +98,8 @@ The permission column is the `x-ee-action` and `x-ee-group` pair the operation p
 | `subconnections` | array | Folders monitored with a dedicated IMAP connection each |
 | `webhooks` | string | Account-specific webhook URL |
 | `webhooksCustomHeaders` | array | Extra headers sent with every webhook for this account |
+| `calendarSync`, `contactSync`, `taskSync` | boolean | Whether calendars, contacts and tasks are synced for this account and their [webhooks](/docs/reference/webhook-events#calendars-contacts-and-tasks) sent. Present while the calendar, contacts and tasks feature is on. Since 2.93.0 |
+| `dav` | object | CalDAV and CardDAV settings of an IMAP account: `caldavUrl`, `carddavUrl` (discovered from the email domain when not set), `auth` (a login that differs from the IMAP one; the password is never returned) and `disabled`. Since 2.93.0 |
 | `proxy` | string | Proxy URL for this account's outbound connections, used instead of the instance-wide proxy: IMAP and SMTP sessions and, for an OAuth2 account, its token requests and Gmail API or Microsoft Graph requests. See [What the per-account proxy covers](/docs/accounts/imap-smtp#what-the-per-account-proxy-covers) |
 | `smtpEhloName` | string | Hostname used in SMTP EHLO |
 | `locale`, `tz` | string | Default locale and timezone for content rendered for this account |
@@ -131,7 +135,7 @@ An account that keeps failing to authenticate for longer than `EENGINE_MAX_IMAP_
 
 The operator's own switch, `imap.disabled`, puts an account in the same `unset` state, so `authFailureDisabledAt` is what tells an automatic disable from a deliberate one: an account with `authFailureDisabledAt` set was parked by EmailEngine, one with `imap.disabled` and no timestamp was disabled on purpose.
 
-Supplying working credentials lifts the switch and reconnects the account: `PUT /v1/account/{account}` with new `imap` settings, or a new OAuth2 authorization through the [hosted authentication form](/docs/accounts/hosted-authentication). In 2.79.4 a partial IMAP update that only changes the password keeps the flag unless it also sets `disabled` to `false`; 2.79.5 lifts it on the changed `imap.auth` alone. The admin account page shows the reason and the time, with a **Resume syncing** button. Calling reconnect on a parked account does nothing and answers `{"reconnect": false}`.
+Supplying working credentials lifts the switch and reconnects the account: `PUT /v1/account/{account}` with new `imap` settings, or a new OAuth2 authorization through the [hosted authentication form](/docs/accounts/hosted-authentication). `PUT /v1/account/{account}/resume` lifts it without new credentials, for when the cause was fixed elsewhere, and answers `{"resumed": true}`; on an account EmailEngine did not switch off, including one an operator set to send-only, it answers `409` with the code `NotSwitchedOff`. In 2.79.4 a partial IMAP update that only changes the password keeps the flag unless it also sets `disabled` to `false`; 2.79.5 lifts it on the changed `imap.auth` alone. The admin account page shows the reason and the time, with a **Resume syncing** button. Calling reconnect on a parked account does nothing and answers `{"reconnect": false}`.
 
 The field, both recovery paths and the reconnect response date from EmailEngine 2.79.4. 2.79.3 recorded the park only as `imap.disabled`, so re-authorizing an OAuth2 account it had parked reported success without lifting anything. 2.79.5 marks those OAuth2 accounts on its first start so that they become recoverable; their `authFailureDisabledAt` then holds the time of that start rather than the original park. 2.79.5 also stops parking delegated accounts, since the owner of the borrowed credential is what gets switched off, and stop reporting a switched-off account as send-only in the accounts listing and the admin interface, though this endpoint still answers `sending` with `sendOnly: true` for one.
 

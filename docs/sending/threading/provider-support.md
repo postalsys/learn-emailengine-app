@@ -16,17 +16,19 @@ Both Gmail backends assign a thread ID to every message.
 
 **Backends**:
 
-- IMAP with OAuth2: `threadId` from the `X-GM-THRID` attribute of Gmail's `X-GM-EXT-1` IMAP extension
+- IMAP (OAuth2 or app password): `threadId` from the `X-GM-THRID` attribute of Gmail's `X-GM-EXT-1` IMAP extension
 - Gmail API: `threadId` from the API
 
 **Characteristics**:
 
-- Thread ID format: long numeric string, for example `"1759349012996310407"`, the same value over either backend
+- Thread ID format: over IMAP a long decimal string, for example `"1759349012996310407"`; over the Gmail API a hexadecimal string, for example `"186a769b1b944587"`. Use the value the account's own backend reported
 - Availability: webhooks, message listings, message details, search results
 - The `\All` folder is available for cross-folder thread search
 - On the Gmail API, `reference.threadId` on submit attaches an outgoing message to a thread directly; see [Sending threaded messages](/docs/sending/threading/sending-threaded#using-the-reference-api)
 
 ### Example Response
+
+A Gmail account over IMAP:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/gmail/messages?path=INBOX" \
@@ -137,8 +139,8 @@ The procedure is: search the relevant folders by `subject`, fetch the candidates
 
 | Provider          | Backend       | Native threading | Thread ID format      | \All folder |
 | ----------------- | ------------- | ---------------- | --------------------- | ----------- |
-| Gmail             | IMAP + OAuth2 | Yes              | Long numeric          | Yes         |
-| Gmail             | Gmail API     | Yes              | Long numeric          | Yes         |
+| Gmail             | IMAP          | Yes              | Long decimal          | Yes         |
+| Gmail             | Gmail API     | Yes              | Hexadecimal           | Yes         |
 | Microsoft 365     | Graph API     | Yes              | Graph conversation ID | Yes         |
 | Microsoft 365     | IMAP + OAuth2 | No               | N/A (manual only)     | No          |
 | Yahoo/AOL/Verizon | IMAP          | Yes (OBJECTID)   | Short numeric         | No          |
@@ -182,8 +184,8 @@ curl "https://emailengine.example.com/v1/account/example" \
 
 Two fields of the [account response](/docs/api/get-v-1-account-account) settle it together:
 
-- `type` names the provider: `gmail` for a Google account, `outlook` for a Microsoft account, `imap` for a password-authenticated IMAP account
-- `baseScopes` says which backend an OAuth2 account uses: `imap` for IMAP with OAuth2, `api` for the Gmail or Graph API. It is present only for OAuth2 accounts, and defaults to `imap` when the [OAuth2 application](/docs/api/get-v-1-oauth-2-app) does not set it
+- `type` names the provider: `gmail` or `gmailService` for a Google account, `outlook` or `outlookService` for a Microsoft account, `imap` for a password-authenticated IMAP account
+- `baseScopes` says which backend an OAuth2 account uses: `imap` for IMAP with OAuth2, `api` for the Gmail or Graph API. It is present only for OAuth2 accounts, and defaults to `imap` when the [OAuth2 application](/docs/api/get-v-1-oauth-2-app) does not set it. An `outlookService` account always uses the Graph API, whatever `baseScopes` says
 
 ### Test thread ID availability
 

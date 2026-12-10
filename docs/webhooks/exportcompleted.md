@@ -39,7 +39,7 @@ The event confirms that the file is available through the [Download Export API](
 | `startDate` | string | Yes | ISO 8601 start of the exported date range |
 | `endDate` | string | Yes | ISO 8601 end of the exported date range |
 | `messagesExported` | number | Yes | Messages written to the export file |
-| `messagesSkipped` | number | Yes | Messages that were queued but could not be fetched, see below |
+| `messagesSkipped` | number | Yes | Messages that were queued but not written: gone when fetched, or too large for an export with `includeAttachments`, see below |
 | `bytesWritten` | number | Yes | Bytes of NDJSON written, before compression |
 | `duration` | number | Yes | Milliseconds from the moment the worker picked the job up to completion |
 | `expiresAt` | string | Yes | ISO 8601 time after which the export is deleted |
@@ -101,11 +101,11 @@ An export created without `folders` reports an empty array:
 ### messagesExported vs messagesSkipped
 
 - **`messagesExported`**: Messages fetched and written to the export file
-- **`messagesSkipped`**: Messages that were listed while indexing but could not be fetched afterwards: the message was deleted or moved between indexing and export, the server answered 404 for it, or EmailEngine could not generate an ID for it
+- **`messagesSkipped`**: Messages that were listed while indexing but not written: the message was deleted or moved between indexing and export, the server answered 404 for it, or EmailEngine could not generate an ID for it. In an export with `includeAttachments`, a message larger than the `exportMaxMessageSize` setting (50 MB by default) is skipped as well, see [Export Limits](/docs/receiving/exporting#export-limits)
 
 A skipped message is dropped, not retried. Transient fetch errors are retried and do not count as skipped; if the retries run out, the export fails instead and sends [`exportFailed`](/docs/webhooks/exportfailed). A folder that disappears mid-export is treated as empty rather than skipped.
 
-A high `messagesSkipped` count on a busy mailbox usually means messages were deleted or moved while the export ran.
+A high `messagesSkipped` count on a busy mailbox usually means messages were deleted or moved while the export ran; on an export with attachments it can also mean oversized messages.
 
 ### bytesWritten
 
@@ -178,7 +178,7 @@ async function handleExportCompleted(event) {
 }
 ```
 
-The download is encrypted when EmailEngine runs with a service secret. See [Encryption](/docs/receiving/exporting#encryption) for the file format.
+When `EENGINE_SECRET` is set, the export file is stored encrypted on disk and decrypted by EmailEngine as it is downloaded, so the response is a plain gzip-compressed NDJSON file either way. See [Encryption](/docs/receiving/exporting#encryption).
 
 ## Relationship to Other Events
 

@@ -6,7 +6,7 @@ description: Connect EmailEngine with low-code platforms like Zapier, Make.com, 
 
 # Low-Code and No-Code Integrations
 
-Learn how to integrate EmailEngine with low-code platforms and automation tools using webhooks and custom routing.
+How to connect EmailEngine to low-code platforms and automation tools with webhooks and webhook routes.
 
 ## Overview
 
@@ -32,11 +32,12 @@ EmailEngine's Webhook Routes feature allows you to set up custom webhook handlin
 - **Filtering**: Each route selects its events by type, account, folder and conditions on the payload
 - **Transformation**: A JSON template turns EmailEngine payloads into the body the target service expects
 
-**Example**: A single "new email" event can trigger:
+**Example**: A single `messageNew` event can trigger:
 1. Default webhook to your application
-2. Discord notification for bounces
-3. Slack message for VIP senders
-4. Zapier trigger for specific subjects
+2. Slack message for VIP senders
+3. Zapier trigger for specific subjects
+
+while a separate route sends `messageBounce` events to a Discord channel.
 
 ## Creating a Webhook Route
 
@@ -148,7 +149,7 @@ With the event filter, the route's `filter` is:
 }
 ```
 
-In the admin form, tick **messageBounce**, choose **A custom JSON body** under **What to send**, and paste the `template` object. `timestamp` is the time of the bounce event.
+In the admin form (**Integrations** > **Webhook Routes**), keep **Event filter** selected, tick **Bounce received** (`messageBounce`), choose **Custom JSON body** under **What to send**, and paste the `template` object. `timestamp` is the time of the bounce event.
 
 The same route as deprecated scripts:
 
@@ -599,5 +600,5 @@ EmailEngine logs to stdout using the pino logger. There is no log file - logs ar
 
 - [Webhooks overview](/docs/webhooks/overview) - The payloads these platforms receive
 - [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different automations with the event filter
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering before the platform is invoked
+- [Pre-processing functions](/docs/webhooks/pre-processing) - Reference for the deprecated script runtime the script examples on this page use
 - [API Reference](/docs/api-reference) - The calls an automation makes back into EmailEngine

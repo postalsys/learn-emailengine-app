@@ -129,7 +129,7 @@ Run in containers with Docker or Docker Compose.
 
 #### [Source Installation](/docs/installation/source)
 
-Run from source code (Node.js 22.19+ required, 24+ recommended). This is also the installation that runs in [FIPS mode](/docs/deployment/fips-mode) on a FIPS-enabled host.
+Run from source code. EmailEngine refuses to start on Node.js older than 22.19.0; the supported range is 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer (`engines.node` is `^22.22.2 || ^24.15.0 || >=26.0.0`). This is also the installation that runs in [FIPS mode](/docs/deployment/fips-mode) on a FIPS-enabled host.
 
 [View source guide →](/docs/installation/source)
 
@@ -175,7 +175,7 @@ One-click droplet with everything pre-configured.
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/postalsys/emailengine)
 
-The button reads the `app.json` in the EmailEngine repository. It provisions a `heroku-redis` add-on and sets `EENGINE_WORKERS=1` because the Heroku Redis add-on caps the number of client connections; raise the worker count only together with a larger Redis plan. It also sets `NODE_TLS_REJECT_UNAUTHORIZED=0`, which the template needs to reach the Heroku Redis add-on over TLS and which disables certificate validation for every outbound TLS connection EmailEngine makes.
+The button reads the `app.json` in the EmailEngine repository. It provisions a `heroku-redis` add-on and sets `EENGINE_WORKERS=1` because the Heroku Redis add-on caps the number of client connections; raise the worker count only together with a larger Redis plan. It also sets `EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED=false`, because the Heroku Redis add-on presents a certificate no CA signed. That turns off certificate validation for the Redis connection only; every other outbound TLS connection is still verified. Before v2.88.0 the template set `NODE_TLS_REJECT_UNAUTHORIZED=0` instead, which disabled validation for every outbound TLS connection, so an app deployed from the older template should replace that variable.
 
 #### Easypanel
 
@@ -212,7 +212,7 @@ curl http://localhost:3000/health
 
 ### 2. Set the Admin Password
 
-Open `http://localhost:3000` in your browser. A new instance has no admin password, so the admin interface opens without a login and refuses to issue access tokens until one is set. Set it under **Account** > **Security** before the instance faces a network; see [Admin Password and API Authentication](/docs/deployment/security#admin-password-and-api-authentication) for the CLI and provisioning alternatives.
+Open `http://localhost:3000` in your browser. A new instance has no admin password, so the admin interface opens without a login and refuses to issue access tokens until one is set. Set it with the **Enable authentication** button on the warning card at the top of each page, or from the user menu in the top right corner under **Account security**, before the instance faces a network; see [Admin Password and API Authentication](/docs/deployment/security#admin-password-and-api-authentication) for the CLI and provisioning alternatives.
 
 ### 3. Configure OAuth2
 

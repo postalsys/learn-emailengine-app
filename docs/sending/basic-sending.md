@@ -473,7 +473,7 @@ Override the default retry count for this message:
 }
 ```
 
-The value can be 0 to 100; 0 and 1 both mean a single attempt. The default is 10, set instance-wide as **Delivery attempts** under **Configuration** > **Email Processing** (the `deliveryAttempts` key in the [Settings API](/docs/api/post-v-1-settings)). A higher value keeps a message retrying for longer rather than making it more likely to arrive, so raise it only where a late delivery still has value.
+The value can be 0 to 100; 0 and 1 both mean a single attempt. The default is 10, set instance-wide as **Delivery attempts** under **Configuration** > **Email processing** (the `deliveryAttempts` key in the [Settings API](/docs/api/post-v-1-settings)). A higher value keeps a message retrying for longer rather than making it more likely to arrive, so raise it only where a late delivery still has value.
 
 #### SMTP Gateway
 
@@ -667,10 +667,10 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=Sent" \
 
 ### Monitor Queue
 
-Check the outbox queue status. The outbox is a single global queue (it is not scoped per account):
+Check the outbox queue status. `GET /v1/outbox` lists the queue of the whole instance; since v2.86.0 `GET /v1/account/{account}/outbox` lists the messages of one account, and is reachable with a token bound to that account:
 
 ```bash
-curl "https://emailengine.example.com/v1/outbox" \
+curl "https://emailengine.example.com/v1/account/example/outbox" \
   -H "Authorization: Bearer <token>"
 ```
 
@@ -750,7 +750,7 @@ For sending multiple emails:
 
 ### Connection Pooling
 
-EmailEngine keeps one pooled SMTP connection per distinct connection configuration (server, credentials, proxy, local address, and TLS options), sends up to 100 messages over it, and closes it after 10 minutes without a send. Messages for the same configuration go out one at a time over that connection, and each delivery attempt has a 2 minute socket timeout. Nothing needs configuring for this; the knobs for parallel delivery across accounts are the submit worker settings under [performance tuning](/docs/advanced/performance-tuning).
+EmailEngine keeps one pooled SMTP connection per distinct connection configuration (server, credentials, proxy, local address, and TLS options), sends up to 100 messages over it, and closes it after 10 minutes without a send. Messages for the same configuration go out one at a time over that connection. Each delivery attempt has a 2 minute socket timeout and, since v2.88.0, an 8 minute total deadline (see [SMTP Timeout](/docs/sending/outbox-queue#smtp-timeout)). Nothing needs configuring for this; the knobs for parallel delivery across accounts are the submit worker settings under [performance tuning](/docs/advanced/performance-tuning).
 
 ### Webhook Processing
 

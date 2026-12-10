@@ -13,10 +13,10 @@ The `messageFailed` webhook event is triggered when EmailEngine gives up on a qu
 The `messageFailed` event fires when the delivery job for a queued message ends without success, because:
 
 - All delivery attempts were used up: the `deliveryAttempts` of the submission, or the `deliveryAttempts` setting, or 10 by default
-- An attempt failed permanently, so the remaining attempts were not spent. For SMTP submissions that is a `5xx` server reply other than `503`, or, without a server reply, an `EAUTH`, `ENOAUTH`, `EOAUTH2`, `ETLS`, `EENVELOPE`, `EMESSAGE` or `EPROTOCOL` error
+- An attempt failed permanently, so the remaining attempts were not spent. For SMTP submissions that is a `5xx` server reply other than `503`, or, without a server reply, an `EAUTH`, `ENOAUTH`, `EOAUTH2`, `ETLS`, `EENVELOPE`, `EMESSAGE` or `EPROTOCOL` error. Since v2.88.0 a delivery that runs past `EENGINE_SMTP_SEND_DEADLINE` (8 minutes by default) is permanent too, see [Retry Behavior](/docs/webhooks/messagedeliveryerror#retry-behavior)
 - The [gateway](/docs/sending/transactional-service) the submission named no longer exists (`GatewayNotFound`). This is decided before any connection is made, so no `messageDeliveryError` precedes it
 
-The event is sent for every submission type: SMTP, Gmail API and Microsoft Graph API. For SMTP submissions each failed attempt has already produced a [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) event with the details of the error; for API submissions this event is the only report of the failure.
+The event is sent for every submission type: SMTP, Gmail API and Microsoft Graph API. Each failed attempt has already produced a [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) event with the details of the error. For Gmail API and Graph submissions that is the case since v2.79.8; in earlier releases this event was the only report of their failure.
 
 ## Payload Schema
 
@@ -48,7 +48,7 @@ There is no `envelope` on this event. Correlate by `queueId` or `messageId` with
 | Field | Type | Description |
 |-------|------|-------------|
 | `localAddress` | string | Local IP address used for the SMTP connection |
-| `proxy` | string | Proxy URL used for the connection |
+| `proxy` | string | Proxy URL used for the connection, with any user name and password removed (since v2.82.0; earlier releases sent the URL as configured) |
 | `name` | string | Hostname used in the `EHLO` greeting |
 | `requestedLocalAddress` | string | The `localAddress` requested in the submission, when a different one was used |
 
@@ -145,7 +145,7 @@ EmailEngine's queue identifier for this submission. Use this to:
 
 - Correlate with the original [Submit API](/docs/api/post-v-1-account-account-submit) response
 - Match with `messageDeliveryError` events during retry attempts
-- Find the job in the **Failed** tab of **Submission Queue** under **System > Queues**
+- Find the job in the **Failed** tab of **Outgoing messages** under **System > Queues**
 
 ### error
 
@@ -164,7 +164,7 @@ Common patterns:
 
 ## Handling the Event
 
-This is the terminal event for the submission, so the handler closes the record the Submit API's `queueId` opened and tells whoever submitted the message. For an SMTP submission the preceding [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) events carry the error code and server reply; here `error` is a single line, so keep it as the reason rather than parsing it:
+This is the terminal event for the submission, so the handler closes the record the Submit API's `queueId` opened and tells whoever submitted the message. The preceding [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) events carry the error code and, for an SMTP submission, the server reply; here `error` is a single line, so keep it as the reason rather than parsing it:
 
 ```javascript
 async function handleMessageFailed(event) {
@@ -196,7 +196,9 @@ async function handleMessageFailed(event) {
 
 Before `messageFailed` is sent, the queue retries transient failures with an exponential backoff: 5 seconds after the first failure, doubling each time, with a random reduction of up to 20 percent, for up to 10 attempts by default. The schedule, the `deliveryAttempts` setting and the distinction between permanent and transient failures are described on the [Outbox queue](/docs/sending/outbox-queue#delivery-attempts) page.
 
-The failed job stays in the submit queue for inspection: the last 500 failed jobs are kept for 7 days by default, see [Keep Completed and Failed Jobs](/docs/sending/outbox-queue#keep-completed-and-failed-jobs). The message itself is no longer queued and cannot be resumed; submit it again to retry.
+The failed job stays in the submit queue for inspection: the last 500 failed jobs are kept for 7 days by default, see [Keep Completed and Failed Jobs](/docs/sending/outbox-queue#keep-completed-and-failed-jobs).
+
+Since v2.84.0 the message content of the most recent failures is kept with the job (100 messages and 100 MB in total by default, `EENGINE_QUEUE_KEEP_FAILED_CONTENT` and `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE`), so the message can be sent again with a fresh set of attempts: with [Retry a failed message](/docs/api/post-v-1-outbox-queueid-retry) (`POST /v1/outbox/{queueId}/retry`), or with the retry action on the message's page in the queue browser. The retry keeps the `queueId`, so a later `messageSent` or `messageFailed` carries the same one. Once the content has been dropped the retry is refused, and the message has to be submitted again. Earlier releases deleted the content when the job failed.
 
 ## Relationship to Other Events
 
@@ -205,7 +207,7 @@ The `messageFailed` event is the terminal failure state in the email delivery li
 | Event | Description |
 |-------|-------------|
 | `messageSent` | Successful handoff to the provider |
-| `messageDeliveryError` | A failed SMTP attempt, retried or not |
+| `messageDeliveryError` | A failed delivery attempt, retried or not |
 | `messageFailed` | EmailEngine has given up (this event) |
 | `messageBounce` | Bounce notification received after a successful handoff |
 
@@ -213,8 +215,8 @@ The `messageFailed` event is the terminal failure state in the email delivery li
 
 | Aspect | messageDeliveryError | messageFailed |
 |--------|---------------------|---------------|
-| When triggered | Each failed SMTP attempt | Once, when the job ends without success |
-| Submission types | SMTP only | SMTP, Gmail API, MS Graph |
+| When triggered | Each failed delivery attempt | Once, when the job ends without success |
+| Submission types | SMTP, Gmail API and MS Graph (API submissions since v2.79.8) | SMTP, Gmail API, MS Graph |
 | Retries remaining | Usually | None |
 | Action required | Monitor, may self-resolve | Intervention needed |
 | Payload detail | Error code, server response, envelope, retry info | Message and queue IDs, one error line, network routing |
@@ -222,7 +224,7 @@ The `messageFailed` event is the terminal failure state in the email delivery li
 ## Related Events
 
 - [messageSent](/docs/webhooks/messagesent) - Successful handoff to the provider
-- [messageDeliveryError](/docs/webhooks/messagedeliveryerror) - A failed SMTP attempt, with the error details
+- [messageDeliveryError](/docs/webhooks/messagedeliveryerror) - A failed delivery attempt, with the error details
 - [messageBounce](/docs/webhooks/messagebounce) - Bounce message received after delivery
 
 ## See Also

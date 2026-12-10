@@ -98,9 +98,8 @@ docker logs -f emailengine
    - Admin may have disabled IMAP/SMTP protocols
 
    **Solution:**
-   - Enable in [Microsoft 365 admin center](https://admin.microsoft.com/)
-   - Navigate to Users > Active users > Mail settings
-   - Enable IMAP and SMTP AUTH
+   - Enable in the [Microsoft 365 admin center](https://admin.microsoft.com/): **Users** > **Active users**, select the user, then **Mail** > **Manage email apps**
+   - Enable IMAP and Authenticated SMTP
    - Or use MS Graph API: [Outlook setup guide](./microsoft-365/outlook-365)
 
 #### For OAuth2 Accounts
@@ -134,7 +133,7 @@ docker logs -f emailengine
    **Solution:**
    - Open the app under **Integrations** > **OAuth2 Apps**. An app whose credentials the provider has rejected is badged **Failing** and carries the provider's message at the top of its page
    - Press **Verify setup** on the app page, or call [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify), to walk the authentication chain step by step. See [Verifying the app setup](/docs/accounts/oauth2-setup#verifying-the-app-setup)
-   - Check the client ID, secret and redirect URL against Google Cloud Console or Microsoft Entra
+   - Check the client ID, secret and redirect URL against the Google Cloud console or the app registration in the Microsoft Entra admin center
    - [Gmail OAuth2 setup guide](./gmail/gmail-imap)
    - [Outlook OAuth2 setup guide](./microsoft-365/outlook-365)
 
@@ -363,8 +362,8 @@ Gmail has completely disabled account password authentication. The "Less secure 
 **Error Code:** AADSTS50011
 
 **Solution:**
-1. Check redirect URI in Azure AD app registration
-2. Must match exactly in EmailEngine OAuth2 settings
+1. Check the redirect URI in the app registration in the Microsoft Entra admin center (**App registrations** > your app > **Authentication**)
+2. It must match the **Redirect URL** of the app in EmailEngine exactly
 3. Check for:
    - http vs https
    - Trailing slashes
@@ -378,7 +377,7 @@ Gmail has completely disabled account password authentication. The "Less secure 
 **Solution:**
 - Organization admin must grant consent
 - Or admin can pre-approve app for all users
-- In Azure AD > App registrations > API permissions > Grant admin consent
+- In the Microsoft Entra admin center: **App registrations** > your app > **API permissions** > **Grant admin consent for** your organization
 
 #### Shared Mailbox Access Denied
 
@@ -388,10 +387,10 @@ Gmail has completely disabled account password authentication. The "Less secure 
 
 **Solution:**
 1. Verify user has "Full Access" permission to shared mailbox
-2. In Microsoft 365 admin:
-   - Recipients > Shared > Select mailbox
-   - Mailbox delegation > Full Access
-   - Add user
+2. In the Exchange admin center:
+   - **Recipients** > **Mailboxes**, select the shared mailbox
+   - On the **Delegation** tab, edit **Read and manage (Full Access)**
+   - Add the user
 3. Wait 15-30 minutes for permissions to propagate
 
 ### Yahoo/AOL/Verizon Issues
@@ -435,6 +434,18 @@ iCloud requires 2FA enabled to generate app-specific passwords.
 Webhooks that do not arrive, or arrive late, are a problem of the instance rather than of one account: see [Webhooks Not Delivered](/docs/troubleshooting#webhooks-not-delivered) and [Webhooks Delayed](/docs/troubleshooting#webhooks-delayed) on the general troubleshooting page. The one account-level check is the push subscription of an API account: a Microsoft Graph account carries `outlookSubscription` in its account object, and a Gmail API account reports its watch as `gmailWatch`, with the state of the Pub/Sub application itself in [`GET /v1/pubsub/status`](/docs/api/get-v-1-pubsub-status). See [Watch state](/docs/accounts/gmail/gmail-pubsub#watch-state).
 
 ## Connection Issues
+
+### Server Settings Not Detected
+
+**Symptoms:** `GET /v1/autoconfig` answers `{"imap": false, "smtp": false, "_source": "unknown"}`, or the hosted authentication form says it could not detect the settings and asks the user for them.
+
+**Common causes:**
+
+- The domain is on hosted Exchange, whose autodiscovery answers only an authenticated request. The GET never carries a password, so it cannot resolve such a domain. Use `POST /v1/autoconfig` with the password in `auth.pass`; the hosted form already sends the password the user typed
+- The domain publishes no SRV records, autoconfig document or autodiscovery endpoint, and no mail server answered the connection probe on ports 993 and 465 with a certificate valid for its name
+- The [`EENGINE_WEBHOOK_EGRESS_POLICY`](/docs/configuration/environment-variables) policy blocks the address an autodiscovery host resolves to
+
+**Solution:** Enter the server settings by hand, or ask the provider for them. See [Server Settings Auto-Detection](./imap-smtp#server-settings-auto-detection) for the lookup order and the `_source` values.
 
 ### Too Many Connections
 
@@ -576,8 +587,8 @@ A refresh the provider rejects (`invalid_grant` in the logs) puts the account in
 
 **Solution:**
 
-1. Check redirect URI in OAuth2 app configuration (Google Cloud Console / Azure AD)
-2. Check redirect URL in EmailEngine OAuth2 app settings
+1. Check the redirect URI at the provider: the OAuth client's **Authorized redirect URIs** in the Google Cloud console (**Google Auth Platform** > **Clients**), or the app registration's **Authentication** page in the Microsoft Entra admin center
+2. Check the **Redirect URL** of the app under **Integrations** > **OAuth2 Apps** in EmailEngine
 3. They must match **exactly**:
    - Case-sensitive
    - http vs https
@@ -600,13 +611,15 @@ The port differs, so the provider rejects the redirect.
 
 1. **Check required scopes:**
    - Gmail IMAP: `https://mail.google.com/`
-   - Gmail API: `gmail.modify`
-   - Outlook IMAP: `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`
-   - Outlook Graph: `Mail.ReadWrite`, `Mail.Send`, `offline_access`
+   - Gmail API: `https://www.googleapis.com/auth/gmail.modify` (or the narrower scopes of a read-only or send-only app)
+   - Outlook IMAP: `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid`, `profile`
+   - Outlook Graph: `Mail.ReadWrite`, `Mail.Send`, `offline_access`, `User.Read`
+
+   The app's page under **Integrations** > **OAuth2 Apps** lists in its **Access and scopes** card every scope the app requests, including calendar, contacts, tasks and custom scopes, which is the list to grant at the provider.
 
 2. **Update OAuth2 app in provider console:**
-   - Google Cloud Console > APIs & Services > OAuth consent screen > Scopes
-   - Azure AD > App registrations > API permissions
+   - Google Cloud console: **Google Auth Platform** > **Data Access**
+   - Microsoft Entra admin center: **App registrations** > your app > **API permissions**
 
 3. **Update EmailEngine OAuth2 app** if using additional scopes
 

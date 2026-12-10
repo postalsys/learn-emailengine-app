@@ -25,7 +25,7 @@ The pieces involved:
 - **Gateways**: deliver through a dedicated SMTP relay instead of the account's own server
 - **Bounce detection**: a delivery status notification arriving in the mailbox becomes a `messageBounce` webhook
 - **Sent Mail copy**: an SMTP delivery is uploaded to the account's Sent Mail folder unless disabled. Gmail and Microsoft Graph file the sent message themselves, so the `copy` flag is a no-op on those accounts
-- **Reply flags**: a reply sent with `reference` flags the original as `\Answered`
+- **Reply flags**: a reply sent with `reference` over SMTP flags the original as `\Answered`; Gmail API and MS Graph sends leave the flags unchanged
 
 ## Delivery via REST API
 
@@ -98,7 +98,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
 - Subject from the original, with a `Re:` prefix
 - `In-Reply-To` and `References`
 - The recipients of a reply
-- The `\Answered` flag on the original once the reply is sent
+- The `\Answered` flag on the original once the reply is sent over SMTP
 
 Any field you supply, such as `subject` or `to`, wins over the derived value:
 
@@ -175,15 +175,15 @@ EmailEngine includes an SMTP submission server, off by default, for software tha
 
 ### Enable the SMTP Server
 
-1. Open **Configuration > SMTP Server** in the admin interface
-2. Check **Enable SMTP Server**
-3. Set **Port** (`2525` by default) and, if needed, **Listen Address**
-4. Check **Require Authentication** and set a **Global Password**
+1. Open **Configuration > SMTP server** in the admin interface
+2. Switch on **Run the SMTP server**
+3. Set **Port** (`2525` by default) and, if needed, **Listen address**
+4. Check **Require authentication** and, optionally, set a **Global password**
 5. Save
 
 The same settings are `smtpServerEnabled`, `smtpServerPort`, `smtpServerHost`, `smtpServerAuthEnabled`, and `smtpServerPassword` on `POST /v1/settings`. `smtpServerTLSEnabled` switches the listener to implicit TLS; `STARTTLS` is never offered, in either mode. `smtpServerProxy` enables the HAProxy PROXY protocol for a load balancer in front.
 
-The listener starts on `127.0.0.1:2525`, so it is reachable from the EmailEngine host only until **Listen Address** is widened.
+The listener starts on `127.0.0.1:2525`, so it is reachable from the EmailEngine host only until **Listen address** is widened.
 
 ### Authentication
 
@@ -460,11 +460,11 @@ Open **System > Queues** in the admin interface and select **Outgoing messages**
 
 ### Retry Behavior
 
-A temporary failure is retried with exponential backoff: 5 seconds after the first failed attempt, then 10, 20, 40 seconds and so on, with jitter shortening each delay by up to 20% so that a batch of failures does not retry in lockstep. The default is 10 attempts, set globally as **Delivery attempts** under **Configuration > Email Processing** (`deliveryAttempts` on `POST /v1/settings`) and per message with `deliveryAttempts` on submit or the `X-EE-Delivery-Attempts` header. A permanent rejection, an SMTP 5xx other than 503, ends the job before the attempts run out. [Outbox queue](/docs/sending/outbox-queue) has the full classification.
+A temporary failure is retried with exponential backoff: 5 seconds after the first failed attempt, then 10, 20, 40 seconds and so on, with jitter shortening each delay by up to 20% so that a batch of failures does not retry in lockstep. The default is 10 attempts, set globally as **Delivery attempts** under **Configuration > Email processing** (`deliveryAttempts` on `POST /v1/settings`) and per message with `deliveryAttempts` on submit or the `X-EE-Delivery-Attempts` header. A permanent rejection, an SMTP 5xx other than 503, ends the job before the attempts run out. [Outbox queue](/docs/sending/outbox-queue) has the full classification.
 
 ### Manual Queue Management
 
-From the queue browser, a failed message can be retried while its content is still kept (see [Retrying failed messages](/docs/sending/outbox-queue#retrying-failed-messages)), a scheduled message can be sent now, and a message that is not being delivered right now can be removed. Pausing the queue holds every waiting job until it is resumed; the same is available as `PUT /v1/settings/queue/submit` with `{"paused": true}` or `{"paused": false}`. Over the API, a message is retried with `POST /v1/outbox/{queueId}/retry`, sent now with `POST /v1/outbox/{queueId}/promote`, and removed with `DELETE /v1/outbox/{queueId}`.
+From the queue browser, a failed message can be retried while its content is still kept (see [Retrying failed messages](/docs/sending/outbox-queue#retrying-failed-messages)), a scheduled message can be sent now, and a message that is not being delivered right now can be removed. Pausing the queue holds every waiting job until it is resumed; the same is available as `PUT /v1/settings/queue/submit` with `{"paused": true}` or `{"paused": false}`. Over the API, a message is retried with `POST /v1/outbox/{queueId}/retry`, sent now with `POST /v1/outbox/{queueId}/promote`, and removed with `DELETE /v1/outbox/{queueId}`. Since v2.86.0 the same operations also exist under `/v1/account/{account}/outbox`, for a token bound to one account.
 
 ### Queue Performance
 

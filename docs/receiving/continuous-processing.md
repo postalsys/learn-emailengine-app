@@ -167,7 +167,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `notifyText` | Include `text.plain` and `text.html` |
 | `notifyTextSize` | Cap each text part at this many bytes |
 | `notifyWebSafeHtml` | Replace `text.html` with the sanitized [web-safe rendering](/docs/receiving/web-safe-html) |
-| `notifyHeaders` | Header names to include under `headers`; `["*"]` includes all of them |
+| `notifyHeaders` | Header names to include under `headers`; `["*"]` includes all of them. `["*"]`, or a list naming `otp-token`, also adds the parsed one-time passcode as `otp` (since v2.87.0), which every receiver of the webhook then sees; list the headers by name to leave it out |
 | `notifyCalendarEvents` | Parse iCalendar attachments into `calendarEvent` |
 | `notifyAttachments`, `notifyAttachmentSize` | Include attachment content as base64, see [Working with Attachments](/docs/receiving/attachments#attachments-in-webhook-payloads) |
 
@@ -186,7 +186,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-This is the instance-wide default; the same key on an account overrides it. [IMAP indexers](/docs/accounts/imap-indexers) compares the two indexers in detail.
+The setting (**Configuration** > **Email processing** in the admin UI) is copied onto each IMAP account when the account is added, so it applies to accounts added after the change. An account can name its own `imapIndexer` when it is [registered](/docs/api/post-v-1-account), and an existing account switches indexer through a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer`. [IMAP indexers](/docs/accounts/imap-indexers) compares the two indexers in detail.
 
 ## Processing Pipeline Implementations
 
@@ -550,7 +550,7 @@ async function processEmailContent(email) {
 
 ### Selective Processing
 
-Process only relevant messages:
+Events that a pipeline never wants do not have to leave EmailEngine. The `inboxNewOnly` setting limits `messageNew` on the main webhook to messages arriving in the Inbox, and a [webhook route](/docs/webhooks/webhook-routing) selects events by type, account, folder and payload conditions without any code (since v2.92.0). What is left can be filtered in the handler:
 
 ```javascript
 async function processMessage(event) {
@@ -711,9 +711,25 @@ app.get('/health', (req, res) => {
 - A message that turns up later with a date before `notifyFrom`, for example an old message moved into the folder, is indexed but produces no webhook
 - To run history through an account that already exists, [flush it](/docs/api/put-v-1-account-account-flush): `PUT /v1/account/{account}/flush` clears the cached index and re-syncs from scratch, and takes its own `notifyFrom` for that re-sync (default `now`, meaning nothing already in the mailbox is reported)
 
-**Gmail API and MS Graph accounts:**
-- `notifyFrom` is ignored. These accounts follow the provider's own change tracking from the moment they first connect, so only messages that arrive after that produce `messageNew`
-- To process history on such an account, run an [export](/docs/receiving/exporting) for the date range and feed its file through the same processing function
+**Gmail API accounts:**
+- `notifyFrom` is ignored. The account follows Gmail's own change history from the moment it first connects, so only messages that arrive after that produce `messageNew`
+- To process history, run an [export](/docs/receiving/exporting) for the date range and feed its file through the same processing function
+
+**Microsoft Graph accounts:**
+- `notifyFrom` is ignored when the account is added. The account follows Graph change notifications from the moment it first connects
+- A [flush](/docs/api/put-v-1-account-account-flush) with a `notifyFrom` in the past announces the messages received since then again, at most 30 days back (since v2.86.0)
+- [`PUT /v1/account/{account}/sync`](/docs/api/put-v-1-account-account-sync) with `since` (at most 30 days back, since v2.82.1) announces messages received since that time that were never announced. Messages announced more than about six hours earlier are no longer remembered and are announced again
+- For anything older, run an [export](/docs/receiving/exporting)
+
+### Missed changes
+
+Each backend has a safety net for a change the server never reported:
+
+- **IMAP.** Every folder is compared with the server on the resync cycle (`imap.resyncDelay` on the account, default 900 seconds). Some servers keep a session alive while its view of the selected folder stops moving; setting `EENGINE_IMAP_STALE_CHECK_INTERVAL` (a duration such as `1h`, disabled by default) makes EmailEngine check the main folder over a second connection after that long without new mail, and reconnect when the server holds messages the primary connection has not seen
+- **Gmail API.** When no Pub/Sub notification arrives, the account polls Gmail for changes every `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` (default `10m`)
+- **Microsoft Graph.** Every `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` (default `10m`, `0` disables, never below 10 seconds) each account runs a recovery pass that announces new messages whose change notification Graph dropped. It recovers new messages only, not updates or deletions
+
+See [Environment variables](/docs/configuration/environment-variables) for the format of these values.
 
 ### Watching account state, and polling
 
@@ -724,7 +740,7 @@ Webhooks report messages. Whether an account is still connected and able to prod
 The same message can be reported more than once:
 
 - **Retries.** A delivery that your endpoint did not acknowledge is retried with the same body. The `X-EE-Wh-Event-Id` request header is stable across retries of one event, so it is the key for exactly-once handling.
-- **Moves.** Moving a message into a monitored folder makes it a new message there, with a new `id`, and it is reported again. The payload's `seemsLikeNew` is `false` when EmailEngine has already seen the message's `emailId` or Message-ID in this account, or when the message is in the Sent folder, and `true` otherwise; Gmail API accounts always report `true`.
+- **Moves.** Moving a message into a monitored folder makes it a new message there, with a new `id`, and it is reported again. The payload's `seemsLikeNew` is `false` when the message is in the Sent folder (or carries the Sent label), and on IMAP and Microsoft Graph accounts also when EmailEngine has already seen the message's `emailId` or Message-ID in this account; it is `true` otherwise. Gmail API accounts do not check for earlier sightings, so they report `true` for every message that is not in Sent.
 - **Gmail over IMAP.** Gmail exposes every label as an IMAP folder, but EmailEngine syncs only `[Gmail]/All Mail`, `[Gmail]/Spam` and `[Gmail]/Trash` on such an account, so a message that carries several labels is reported once, from All Mail, with its labels in `labels`. Moving it to Spam or Trash removes it from All Mail and reports it again in the destination. Over the Gmail API the same message is one object and is reported once.
 
 To collapse those into one record, key on the message rather than on its location: `emailId` where the server provides one (Gmail, and IMAP servers with the `OBJECTID` extension), and the `Message-ID` header in `messageId` otherwise.
@@ -791,5 +807,5 @@ In-memory sets are lost on restart; a production pipeline keeps the same keys in
 - [messageNew webhook](/docs/webhooks/messagenew) - The payload every example on this page consumes
 - [Webhooks overview](/docs/webhooks/overview) - Delivery guarantees and retries for the events driving a pipeline
 - [IMAP indexers](/docs/accounts/imap-indexers) - Choosing how much change detection a pipeline needs
-- [Pre-processing](/docs/webhooks/pre-processing) - Filtering events before they reach your endpoint
+- [Webhook routes](/docs/webhooks/webhook-routing) - Selecting events by account, folder and content before they reach your endpoint
 - [Exporting messages](/docs/receiving/exporting) - Backfilling history the pipeline did not see

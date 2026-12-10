@@ -15,7 +15,7 @@ The `authenticationSuccess` event fires when an account logs in successfully and
 1. The account has never reached the `connected` state before (initial connection, or the first connection after a [flush](/docs/api/put-v-1-account-account-flush))
 2. The account carries a stored error from a previous [`authenticationError`](/docs/webhooks/authenticationerror), and has now recovered
 
-It is **not** sent on every successful login. A routine reconnection after a dropped connection, a restart or a token renewal on an account that was not in an error state produces no webhook. The stored error is cleared once the account is connected again, so the next failure and recovery are reported as a fresh pair.
+It is **not** sent on every successful login. A routine reconnection after a dropped connection, a restart or a token renewal on an account that was not in an error state produces no webhook. The successful login itself clears the stored error, so the next failure and recovery are reported as a fresh pair. Before EmailEngine 2.80.0 an IMAP account cleared it only after a completed folder sync, so an account that could log in but not sync reported this event again on every reconnect.
 
 Recovery from a [`connectError`](/docs/webhooks/connecterror) does not send it either. Since EmailEngine 2.80.0 a login that follows a connection failure clears the stored error silently, because a server that was briefly unreachable says nothing about the credentials; before 2.80.0 it was reported as `authenticationSuccess`. Watch the account `state` through [Get Account](/docs/api/get-v-1-account-account) or the [`/v1/changes`](/docs/api/get-v-1-changes) stream to see a connection failure end.
 

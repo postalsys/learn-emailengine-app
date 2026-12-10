@@ -27,7 +27,7 @@ Support is provided by the developer of EmailEngine. The [license agreement](htt
 
 ## What a Subscription Covers
 
-A subscription covers every version of EmailEngine and every update released during the subscription period, on any number of instances. The features are the same on the trial and on a paid subscription; see [Licensing](/docs/licensing) for the terms.
+A subscription covers every version of EmailEngine and every update released during the subscription period, on any number of instances. The features are the same on the trial and on a paid subscription. Limited licenses (the Developer plan and Starter) carry an account cap and other limits; see [Licensing](/docs/licensing) for the terms.
 
 ## Self-Help Resources
 

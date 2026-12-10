@@ -99,7 +99,7 @@ curl "https://emailengine.example.com/v1/autoconfig?email=user@example.com" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Response includes detected IMAP and SMTP settings:
+The response includes the detected IMAP and SMTP settings:
 
 ```json
 {
@@ -117,6 +117,12 @@ Response includes detected IMAP and SMTP settings:
 ```
 
 You can then use these settings when [registering an account](/docs/api/post-v-1-account).
+
+Depending on what was found, the response can also carry:
+
+- `appPassword` - `{ required, provider, instructions }` when the provider is known to need an app password instead of the account password
+- `provider` - `gmail` or `outlook` when the address or its domain identifies a mailbox that signs in through that OAuth2 provider (Gmail and Google Workspace, Outlook.com and Microsoft 365). It matches the `provider` of an [OAuth2 application](/docs/accounts/oauth2-setup), so a setup flow can offer that sign-in instead of asking for a password. Absent when unknown
+- `dav` - `{ caldavUrl, carddavUrl }` when the domain's autoconfig document names CalDAV or CardDAV servers. See [CalDAV and CardDAV accounts](/docs/calendars-contacts/caldav-carddav)
 
 #### Servers That Refuse Anonymous Autodiscovery
 
@@ -156,7 +162,17 @@ The response is the same shape both endpoints return:
 }
 ```
 
-`_source` names the resolver that answered: `mx` for a provider recognized from the domain's MX records, `srv` for DNS SRV records, `well-known`, `autoconfig` and `mozilla` for an autoconfig XML file found at the domain's `.well-known` path, at its `autoconfig.` subdomain or in the Mozilla ISPDB, and `autodiscover` for Exchange. An `auth` object carrying a `user` is included only when the server named the login to use, which the legacy Exchange endpoint does and the SOAP one does not; fall back to the email address when it is absent.
+`_source` names the resolver that answered: `mx` for a provider recognized from the domain's MX records, `srv` for DNS SRV records, `well-known`, `autoconfig` and `mozilla` for an autoconfig XML file found at the domain's `.well-known` path, at its `autoconfig.` subdomain or in the Mozilla ISPDB, and `autodiscover` for Exchange.
+
+When none of those answer, EmailEngine works from what the domain's DNS does publish, and `_source` names that step:
+
+| `_source` | How the settings were found |
+|-----------|-----------------------------|
+| `microsoft365` | `autodiscover.<domain>` is a CNAME to `autodiscover.outlook.com` (Microsoft 365 behind a mail filter), or, as a last resort, the domain's SPF record includes `spf.protection.outlook.com`. Returns the Microsoft 365 servers with `provider: "outlook"` |
+| `mozilla-mx` | The Mozilla ISPDB lists one of the domains the MX host sits under (for example `mail.example.net` for `mx1.mail.example.net`) |
+| `probe` | A TLS connection to the likely hosts (the MX host, `imap.` and `mail.` of the domain, and similar) found a server with a certificate valid for its name. The result is IMAP on port 993 and SMTP on port 465, both with implicit TLS. The probe reads the server greeting only and never logs in |
+
+An Exchange autodiscovery host that asks for a password stops this stage without a guess, so for such a domain use the POST with credentials. An `auth` object carrying a `user` is included only when the server named the login to use, which the legacy Exchange endpoint does and the SOAP one does not; fall back to the email address when it is absent.
 
 An address whose domain describes no mail server returns `{"imap": false, "smtp": false, "_source": "unknown"}`. That is a normal answer, not an error.
 
@@ -395,6 +411,8 @@ curl -X POST https://emailengine.example.com/v1/settings \
 ```
 
 Or via environment variable: `EENGINE_SETTINGS='{"ignoreMailCertErrors": true}'`
+
+In the admin interface, the global switch is **Allow insecure email certificates** under **Configuration > Security**, and the per-account override is the **Allow invalid certificates** checkbox in the IMAP and SMTP sections of the account's edit page.
 
 :::warning[Security Warning]
 Only disable certificate verification for development/testing. In production, use proper SSL/TLS certificates (e.g., from Let's Encrypt).
@@ -655,13 +673,13 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
   }'
 ```
 
-EmailEngine will generate a form URL where users can:
+EmailEngine generates a form URL. On the IMAP path of that form the user:
 
-1. Enter their IMAP/SMTP settings
-2. Test the connection
-3. Complete setup
+1. Enters a name, the email address and the password
+2. Waits while EmailEngine discovers the server settings for the address and, when both IMAP and SMTP were found, verifies them with that password
+3. Reviews the IMAP and SMTP settings and tests the connection, a step that is skipped when the discovered settings verified (unless the link was created with `skipServerSettings: false`)
 
-EmailEngine can auto-detect settings for many common providers.
+When autodiscovery reports that the address signs in through Google or Microsoft and an OAuth2 application for that provider is enabled for the form, the form offers that sign-in, with a choice to continue over IMAP with a password, before asking for server settings. A link created with `type: "imap"` skips that offer.
 
 [Learn more about hosted authentication →](/docs/accounts/hosted-authentication)
 
@@ -933,7 +951,7 @@ Since v2.79.9, `proxyEnabled` and `proxyUrl` apply to everything EmailEngine sen
 - Gmail API and Microsoft Graph API requests
 - OAuth2 authorization and token requests
 - Webhook deliveries
-- Autodiscovery lookups for `GET /v1/autoconfig` and the hosted authentication form
+- Autodiscovery lookups for `GET` and `POST /v1/autoconfig` and the hosted authentication form, including the connection probe described in [Servers That Refuse Anonymous Autodiscovery](#servers-that-refuse-anonymous-autodiscovery)
 - Requests to a configured [authentication server](/docs/accounts/authentication-server)
 - EmailEngine's own requests: license validation, update checks, ACME certificate issuance and renewal, OpenAI requests, and error reports to Sentry
 
@@ -1005,5 +1023,5 @@ For environments with strict outbound firewalls, see [Outbound Connection Whitel
 - [Managing accounts](/docs/accounts/managing-accounts) - Updating, pausing, and deleting an account once it exists
 - [Hosted authentication](/docs/accounts/hosted-authentication) - Letting the user enter their own server settings
 - [IMAP indexers](/docs/accounts/imap-indexers) - How EmailEngine detects change in a mailbox
-- [Proxying connections](/docs/receiving/imap-proxy-server) - Routing mail traffic through a proxy
+- [Local IP address binding](/docs/configuration/local-addresses) - Choosing the source address of an account's connections
 - [Troubleshooting accounts](/docs/accounts/troubleshooting) - When a connection or login fails

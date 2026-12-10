@@ -148,7 +148,9 @@ IMAP accounts accept any header name. Gmail API and Microsoft Graph accounts acc
 { search: { sentBefore: '2025-12-31' } }
 ```
 
-Only IMAP servers distinguish received and sent dates. Gmail API and Microsoft Graph accounts treat `sentSince` like `since` and `sentBefore` like `before`.
+IMAP accounts compare `sentSince` and `sentBefore` against the Date header, and Microsoft Graph accounts against the message's `sentDateTime`. Gmail has no separate sent date, so Gmail API accounts treat `sentSince` like `since` and `sentBefore` like `before`.
+
+IMAP servers compare whole days unless they support the WITHIN extension, Gmail API accounts reduce the date to its day, and Microsoft Graph's default mode compares the full timestamp. Allow a day of slack when an exact boundary matters, and filter the results on their `date`.
 
 ### Size Operators
 
@@ -162,7 +164,7 @@ Only IMAP servers distinguish received and sent dates. Gmail API and Microsoft G
 { search: { smaller: 10000 } }
 ```
 
-Size criteria are applied by IMAP accounts, Gmail IMAP included. Microsoft Graph accounts reject them in the default mode with a 400. Gmail API accounts do not translate them, so they have no effect there; use `gmailRaw` with Gmail's own `larger:` and `smaller:` operators instead.
+Size criteria are applied by IMAP accounts, Gmail IMAP included, and by Gmail API accounts, which translate them into Gmail's `larger:` and `smaller:` operators. Microsoft Graph accounts reject them in the default mode with a 400 and the code `UnsupportedSearchTerm`; the [`$search` mode](#microsoft-graph-search-mode) accepts them.
 
 ### Flag Operators
 
@@ -232,7 +234,7 @@ To read a whole conversation in one request, oldest first, use the [conversation
 { search: { emailIds: ['id1', 'id2', 'id3'] } }
 ```
 
-`emailId` and `threadId` need a server that assigns such IDs: Gmail API, Microsoft Graph, Gmail over IMAP, and IMAP servers with the OBJECTID extension (RFC 8474); other IMAP servers fail the search with a 422 and the code `MissingServerExtension`. The values are the `emailId` and `threadId` fields of listed messages; see [Message IDs](/docs/receiving/ids-explained).
+On Gmail API accounts `emailId` returns that one message and `threadId` the messages of that thread, and the other criteria are not applied in those two modes. `emailId` and `threadId` need a server that assigns such IDs: Gmail API, Microsoft Graph, Gmail over IMAP, and IMAP servers with the OBJECTID extension (RFC 8474); other IMAP servers fail the search with a 422 and the code `MissingServerExtension`. The values are the `emailId` and `threadId` fields of listed messages; see [Message IDs](/docs/receiving/ids-explained).
 
 ### Gmail-Specific Operators
 
@@ -270,8 +272,8 @@ Not every criterion reaches every server. A criterion the backend cannot honor i
 | `subject`, `from`, `body`             | Yes                      | Yes                                   | Yes                                               |
 | `to`, `cc`, `bcc`                     | Yes                      | Yes                                   | Rejected; use `useOutlookSearch`                  |
 | `since`, `before`                     | Yes                      | Yes                                   | Yes                                               |
-| `sentSince`, `sentBefore`             | Yes                      | Treated as `since` / `before`         | Treated as `since` / `before`                     |
-| `larger`, `smaller`                   | Yes                      | Ignored                               | Rejected; use `useOutlookSearch`                  |
+| `sentSince`, `sentBefore`             | Yes                      | Treated as `since` / `before`         | Yes (`sentDateTime`)                              |
+| `larger`, `smaller`                   | Yes                      | Yes                                   | Rejected; use `useOutlookSearch`                  |
 | `seen`, `unseen`, `flagged`           | Yes                      | Yes                                   | Yes                                               |
 | `draft`                               | Yes                      | Rejected                              | Yes                                               |
 | `answered`, `deleted`                 | Yes                      | Rejected                              | Rejected                                          |
@@ -284,10 +286,12 @@ Not every criterion reaches every server. A criterion the backend cannot honor i
 
 ### Microsoft Graph `$search` mode
 
-Add `useOutlookSearch=true` to the query string (available since v2.48.3) to run the criteria through Graph's `$search` instead of `$filter`. This mode accepts only `to`, `cc`, `bcc`, `larger`, `smaller`, `body`, `before`, `sentBefore`, `since` and `sentSince`. Any other field in the `search` object, `from`, `subject`, the flag criteria and `labels` included, is rejected with a 400 and the code `UnsupportedSearchTerm`, so it is a different search rather than a wider one. The cost:
+Add `useOutlookSearch=true` to the query string (available since v2.48.3) to run the criteria through Graph's `$search` instead of `$filter`. This mode accepts only `from`, `to`, `cc`, `bcc`, `subject`, `body`, `larger`, `smaller`, `before`, `sentBefore`, `since` and `sentSince`. Any other field in the `search` object, the flag criteria, `header`, `emailId`, `threadId` and `labels` included, is rejected with a 400 and the code `UnsupportedSearchTerm`, so it is a different search rather than a wider one. The cost:
 
 - At most 1,000 results, ordered by relevance rather than date
 - No `total`, no `pages` and no `prevPageCursor` in the response; only `nextPageCursor` pages through the results
+- Dates are matched by day
+- A cursor that Graph no longer accepts fails with a 400 and the code `SearchCursorExpired`; run the search again
 
 Leave it off unless you need one of the fields `$filter` cannot reach.
 

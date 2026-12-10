@@ -20,6 +20,11 @@ The event is sent by the main process after the account has been assigned to a w
 
 Re-registering an account ID that already exists does not fire it again. A `POST /v1/account` for an existing account, or a hosted-form re-authorization of one, updates the stored account and reconnects it instead. The lifecycle events that follow a fresh registration are described under [Event Sequence](#event-sequence).
 
+Two cases delay or prevent it:
+
+- Under a limited license with an account cap (since v2.94.0), a registration that would exceed the cap is refused with `EAccountLimit` and no account is stored, so no event is sent. When concurrent registrations pass the check together, the newest accounts are held back instead of connected: they still receive `accountAdded`, but no connection attempt follows until a place under the cap frees up
+- An account that is registered in Redis but was never assigned to a worker, for example because the process stopped between storing and assigning it, is picked up by an hourly sweep (since v2.91.0) and announced with `accountAdded` once it is assigned, which can be well after it was registered
+
 Like every event, it is delivered only if `accountAdded` or `*` is in `webhookEvents`. See [Webhooks Overview](/docs/webhooks/overview) for the allowlist.
 
 ## Payload Schema

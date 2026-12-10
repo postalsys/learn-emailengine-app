@@ -26,14 +26,14 @@ Microsoft 365 shared mailboxes are mailboxes not bound to a specific user. Multi
 | **Adding new mailboxes** | API call only | API call only | Re-authentication |
 | **Admin consent** | Required (once) | Not required | Not required |
 | **Email backend** | MS Graph API only | IMAP/SMTP or MS Graph | IMAP/SMTP or MS Graph |
-| **New mail on MS Graph** | Yes | No, see [below](#ms-graph-api-backend) | No, see [below](#ms-graph-api-backend) |
+| **New mail on MS Graph** | Yes, through change notifications | Only through the periodic recovery pass, see [below](#ms-graph-api-backend) | Only through the periodic recovery pass, see [below](#ms-graph-api-backend) |
 | **Personal accounts** | Not supported | Supported | Supported |
 | **Main account usable** | N/A | Yes | No |
 | **Best for** | Enterprise, automation | Multi-mailbox with user consent | Testing, single mailbox |
 
 ### Application Access (Recommended)
 
-Add any mailbox in your organization - including shared mailboxes - without interactive user login. Uses the OAuth2 client credentials flow with MS Graph API. An Azure AD admin grants the application access to all mailboxes once, and you add accounts by specifying the email address.
+Add any mailbox in your organization - including shared mailboxes - without interactive user login. Uses the OAuth2 client credentials flow with MS Graph API. An Microsoft Entra admin grants the application access to all mailboxes once, and you add accounts by specifying the email address.
 
 **Best for:**
 
@@ -68,7 +68,7 @@ With direct access, the authenticating user's credentials are stored with the sh
 
 ## Application Access Setup (Recommended)
 
-Application access is the simplest way to add shared mailboxes. You need an Azure AD application configured with application permissions (client credentials). See [Outlook Application Access (Client Credentials)](./outlook-client-credentials) for the full setup guide.
+Application access is the simplest way to add shared mailboxes. You need an Microsoft Entra application configured with application permissions (client credentials). See [Outlook Application Access (Client Credentials)](./outlook-client-credentials) for the full setup guide.
 
 Once your application is configured in EmailEngine, add a shared mailbox with a single API call:
 
@@ -87,7 +87,7 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-Replace `AAABkTn2CRQAAAAB` with your OAuth2 application ID from EmailEngine (find it under **Integrations > OAuth2 Apps** or via `GET /v1/oauth2`).
+Replace `AAABkTn2CRQAAAAB` with your OAuth2 application ID from EmailEngine (the **Provider ID** on the app's page under **Integrations > OAuth2 Apps**, or `id` in `GET /v1/oauth2`).
 
 No delegation configuration, no interactive login, no extra scopes. The application permissions grant direct access to all mailboxes in the organization.
 
@@ -157,15 +157,14 @@ Application access does not need them.
 **Step 2: Add scopes in EmailEngine**
 
 1. In EmailEngine, open the OAuth2 app under **Integrations** > **OAuth2 Apps** and click **Edit app**
-2. Expand the **Custom scopes** section at the bottom of the form
-3. Add the same scopes to the **Additional scopes** field:
+2. In the **Access** card, type each scope into the **Custom** row and press Enter:
    ```
    Mail.ReadWrite.Shared
    Mail.Send.Shared
    ```
 
-   Add `User.ReadBasic.All` as well for a send-only shared mailbox.
-4. Click **Update app** to save the changes
+   Add `User.ReadBasic.All` as well for a send-only shared mailbox. Through the API, the same scopes go into the `extraScopes` array of [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app).
+3. Click **Update app** to save the changes
 
 **Step 3: Refresh OAuth2 grant**
 
@@ -188,7 +187,7 @@ Delegated access requires a main user account authenticated via OAuth2. Shared m
 
 ### Prerequisites
 
-1. **Azure AD OAuth2 application** configured for delegated access - see [Outlook OAuth2 Setup (Delegated Access)](./outlook-365)
+1. **Microsoft Entra app registration** configured for delegated access - see [Outlook OAuth2 Setup (Delegated Access)](./outlook-365)
 2. **Shared mailbox permissions** - the main user must have access to the shared mailbox in Microsoft 365 admin center
 3. **OAuth2 app registered in EmailEngine** under **Integrations > OAuth2 Apps**
 4. **Additional scopes** if you use the MS Graph API backend - see [Additional Scopes for MS Graph API](#additional-scopes-for-ms-graph-api)
@@ -399,14 +398,14 @@ Available with delegated access and direct access only (application access uses 
 
 ### MS Graph API Backend
 
-Available with all three approaches, but only application access receives new mail.
+Available with all three approaches, but only application access receives change notifications.
 
 :::warning[No change notifications with delegated or direct access]
-EmailEngine learns about new and changed messages on the MS Graph API backend through Microsoft Graph change notifications. Microsoft only allows a delegated token to subscribe to the signed-in user's own mailbox, and the `Mail.ReadWrite.Shared` family of scopes does not support subscriptions at all ([Microsoft Graph documentation](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions#contact-event-and-message)). With delegated or direct access, the subscription for a shared mailbox is refused, so new mail is not synced.
+EmailEngine learns about new and changed messages on the MS Graph API backend through Microsoft Graph change notifications. Microsoft only allows a delegated token to subscribe to the signed-in user's own mailbox, and the `Mail.ReadWrite.Shared` family of scopes does not support subscriptions at all ([Microsoft Graph documentation](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions#contact-event-and-message)). With delegated or direct access, the subscription for a shared mailbox is refused.
 
-Since v2.80.0, EmailEngine reports this as a connection error with the code `SubscriptionSetupError` after three failed attempts, and tries again on every hourly pass. Until a subscription succeeds, the account's own API operations (reading or moving a message) answer with HTTP 503. Earlier versions kept reporting the account as connected. See [Change Notifications](./outlook-365#change-notifications) for the schedule.
+Since v2.82.2, when the shared mailbox can still be listed and the [periodic recovery pass](./outlook-365#recovering-missed-notifications) is on (every 10 minutes by default), the account stays `connected` and new messages are found by that pass, up to one interval late. Changes to and deletions of existing messages are not reported. The refused subscription stays visible in `outlookSubscription.state`. When the mailbox cannot be listed, or the pass is turned off, the account reports a connection error with the code `SubscriptionSetupError` and its API operations answer with HTTP 503. In v2.80.0 to v2.82.1 every refused subscription was reported that way; earlier versions kept reporting the account as connected while it received nothing. See [Subscription failures](./outlook-365#subscription-failures).
 
-To sync a shared mailbox over MS Graph, use [application access](#application-access-setup-recommended). To keep delegated or direct access, use the IMAP/SMTP backend instead.
+For real-time sync of a shared mailbox over MS Graph, use [application access](#application-access-setup-recommended). To keep delegated or direct access with IDLE-based change detection, use the IMAP/SMTP backend instead.
 :::
 
 - No SMTP authentication workarounds needed

@@ -53,7 +53,7 @@ Which folders are searched when `path` is omitted:
 - **Gmail API, Microsoft Graph, and IMAP accounts with an All Mail folder:** `\All`, so the whole account in one search.
 - **Other IMAP accounts:** the Inbox and the Sent folder, where the two sides of a conversation normally are. A message filed in another folder is not found; name that folder with `path` to read it.
 
-A message found in more than one folder is returned once. `total` is the number of distinct messages found, and a conversation longer than `limit` is not returned whole. Entries carry the envelope, flags and labels but no body; fetch the [message details](/docs/api/get-v-1-account-account-message-message) for the messages whose content you need. The endpoint needs the `read` action on the `message` permission group, like the search endpoint, and the MCP tool `get_thread` wraps it.
+A message found in more than one folder is returned once. Each folder search fetches at most `limit` messages, so a conversation longer than `limit` is not returned whole, and `total` counts the distinct messages fetched, not the length of the conversation. Entries carry the envelope, flags and labels but no body; fetch the [message details](/docs/api/get-v-1-account-account-message-message) for the messages whose content you need. The endpoint needs the `read` action on the `message` permission group, like the search endpoint, and the MCP tool `get_thread` wraps it.
 
 A `threadId` exists only where the server assigns one (see [Provider support](/docs/sending/threading/provider-support)). On an IMAP server without thread IDs, build the conversation from headers as described [below](#building-threads-manually).
 
@@ -74,7 +74,7 @@ Since v2.92.0, searching `\All` on an IMAP account without such a folder answers
 
 ### Search All Folders at Once
 
-**Gmail example** using the [Search messages endpoint](/docs/api/post-v-1-account-account-search):
+**Gmail over IMAP example** using the [Search messages endpoint](/docs/api/post-v-1-account-account-search):
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll" \
@@ -125,7 +125,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll
 }
 ```
 
-Results are returned newest first. Sort client-side if you need chronological order. A `\All` listing carries `path` on every entry, which is how you tell which folder a message actually sits in.
+On IMAP and Microsoft Graph accounts the results are returned newest first; sort client-side if you need chronological order. On those backends a `\All` listing carries `path` on every entry, which is how you tell which folder a message actually sits in. Gmail API entries carry no `path`; their `labels` say where the message is filed.
 
 **Microsoft Graph API example**:
 
@@ -140,7 +140,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/outlook-graph/search?pat
   }'
 ```
 
-On the Gmail API the search resolves the thread through the API's own thread listing; on the Graph API it filters on `conversationId`. Either way one request returns messages from the Inbox, Sent Mail, and every other folder.
+On the Gmail API a `threadId` search reads the thread from the API's own thread resource and returns its messages in Gmail's thread order, and any other search terms in the request are not applied. On the Graph API it filters on `conversationId`. Either way one request returns messages from the Inbox, Sent Mail, and every other folder.
 
 ## Folder-by-Folder Search
 
@@ -356,7 +356,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll
 }
 ```
 
-The cursor carries the backend it came from as a prefix: `imap_` for IMAP accounts, `gmail_` for the Gmail API, `ms_` for the Graph API. Pass it back as the `cursor` query parameter rather than incrementing `page`, which only IMAP accounts support.
+The cursor carries the backend it came from as a prefix: `imap_` for IMAP accounts, `gmail_` for the Gmail API, `ms_` for the Graph API. Pass it back as the `cursor` query parameter rather than incrementing `page`: Gmail API accounts answer a `page` above 0 with an error.
 
 ## See Also
 

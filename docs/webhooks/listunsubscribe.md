@@ -36,7 +36,7 @@ Adding an address through the [Blocklists API](/docs/api/post-v-1-blocklist-list
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `recipient` | string | Yes | Email address that was unsubscribed |
-| `messageId` | string | No | Message-ID of the message whose unsubscribe link was used. Absent when the link was generated from the admin interface rather than embedded in a message |
+| `messageId` | string | No | Message-ID of the message whose unsubscribe link was used. Absent when the link was taken from the admin interface (**Suppression Lists**, where each listed address links to its subscription management page) rather than from a message |
 | `listId` | string | Yes | The list the recipient was removed from |
 | `remoteAddress` | string | Yes | IP address the request came from, resolved as described under [`trackOpen`](/docs/webhooks/trackopen#client-address). For a one-click unsubscribe this is the mail provider's server, not the recipient |
 | `userAgent` | string | No | `User-Agent` header of the request, when one was sent |
@@ -82,7 +82,7 @@ A one-click request from a mail provider that sends no `User-Agent` header:
 
 ## Getting the Unsubscribe Headers into a Message
 
-EmailEngine adds the headers itself. Set `listId` on the [submit request](/docs/api/post-v-1-account-account-submit) and send to one recipient at a time, and it adds `List-ID`, a signed `List-Unsubscribe` URL and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` to the message:
+EmailEngine adds the headers itself. Set `listId` on a [mail merge](/docs/sending/mail-merge) submission, and it adds `List-ID`, a signed `List-Unsubscribe` URL and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` to each message of the merge:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/marketing/submit" \
@@ -93,24 +93,21 @@ curl -X POST "https://emailengine.example.com/v1/account/marketing/submit" \
       "name": "Newsletter Team",
       "address": "newsletter@example.com"
     },
-    "to": [
-      {
-        "address": "subscriber@company.com"
-      }
-    ],
     "subject": "Weekly Newsletter",
     "html": "<p>Hello!</p><p>Here is your weekly newsletter.</p>",
-    "listId": "weekly-newsletter"
+    "listId": "weekly-newsletter",
+    "mailMerge": [
+      { "to": { "address": "subscriber@company.com" } }
+    ]
   }'
 ```
 
-Three conditions apply, and if any of them is not met the message is sent without the headers and can never produce this event:
+`listId` is only accepted together with `mailMerge`; the API rejects it on a plain submission with a `400`. A merge with a single entry is how list handling is applied to one recipient. Two more conditions apply:
 
-- The `serviceUrl` setting must be set, because the unsubscribe URL is built from it
-- `listId` must be in hostname format, such as `weekly-newsletter`
-- The message must have exactly one `to` recipient. Use [mail merge](/docs/sending/mail-merge) to send a campaign, which submits one message per recipient
+- `listId` must be in hostname format, such as `weekly-newsletter`, or the request is rejected
+- The `serviceUrl` setting must be set, because the unsubscribe URL is built from it. Without it the messages are sent without the list headers and can never produce this event
 
-A recipient who is already on the suppression list for that `listId` is not sent to at all; the submit response reports the message as skipped. [Suppression Lists](/docs/sending/deliverability/suppression-lists) covers the whole flow and how to manage the list.
+A recipient who is already on the suppression list for that `listId` is not sent to at all; that entry of the submit response's `mailMerge` array carries `skipped` instead of a queue ID. [Suppression Lists](/docs/sending/deliverability/suppression-lists) covers the whole flow and how to manage the list.
 
 ## Handling the Event
 
@@ -146,7 +143,7 @@ async function handleListUnsubscribe(event) {
 
 ### The Unsubscribe Flow
 
-1. **Sending**: a message submitted with `listId` to a single recipient gets `List-ID`, `List-Unsubscribe` and `List-Unsubscribe-Post` headers. The unsubscribe URL carries the account, list, recipient and Message-ID in a signed blob, so it cannot be forged or edited
+1. **Sending**: each message of a mail merge submitted with `listId` gets `List-ID`, `List-Unsubscribe` and `List-Unsubscribe-Post` headers. The unsubscribe URL carries the account, list, recipient and Message-ID in a signed blob, so it cannot be forged or edited
 2. **Recipient action**: the mail client sends a one-click `POST` to the URL, or the recipient opens it and confirms on the page
 3. **Validation**: EmailEngine verifies the signature and that the account exists. A one-click request that fails either check is answered with a plain acknowledgement rather than an error, as RFC 8058 asks, and nothing is recorded; the page shows its invalid-link state instead
 4. **Suppression**: the recipient is added to the suppression list for that `listId`
@@ -160,7 +157,7 @@ EmailEngine keeps one suppression list per `listId`. After an unsubscribe:
 
 - Future submissions with the same `listId` to that recipient are skipped rather than sent, and the submit response says so
 - Other lists are unaffected, so a recipient on several lists leaves only the one the message named; give each list its own `listId`
-- The entry stays until it is removed through the [Blocklists API](/docs/api/delete-v-1-blocklist-listid), the admin interface, or the recipient's own re-subscription, which sends [`listSubscribe`](/docs/webhooks/listsubscribe)
+- The entry stays until it is removed through the [Blocklists API](/docs/api/delete-v-1-blocklist-listid), the admin interface (**Email > Suppression Lists**), or the recipient's own re-subscription, which sends [`listSubscribe`](/docs/webhooks/listsubscribe)
 
 ### Duplicate Detection
 
@@ -175,6 +172,6 @@ The suppression entry is written before the event is queued, so a handler that f
 ## See Also
 
 - [Webhooks Overview](/docs/webhooks/overview) - Configuring the webhook URL and the `webhookEvents` allowlist
-- [Virtual Lists](/docs/sending/deliverability/suppression-lists) - Sending list mail with `listId` so that this event can fire
 - [Suppression Lists](/docs/sending/deliverability/suppression-lists) - Reading and editing the suppression lists this event updates
-- [Mail Merge](/docs/sending/mail-merge) - Sending one message per recipient
+- [Mail Merge](/docs/sending/mail-merge) - Sending list mail with `listId`, one message per recipient
+- [Blocklists API](/docs/api/post-v-1-blocklist-listid) - Adding and removing suppression list entries from your application

@@ -18,7 +18,7 @@ Pre-processing functions are short pieces of JavaScript that EmailEngine runs ag
 :::warning[Webhook route scripts are deprecated]
 The filter and map functions of webhook routes are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01); a route that still uses them then sends nothing. Use the code-free [event filter](/docs/webhooks/webhook-routing#event-filter) instead: its conditions replace a filter function, and selected fields or a JSON template replace a map function. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows the equivalent of each common script.
 
-The [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) and the `scriptEnv` setting it reads are not affected.
+The [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) script, the `openAiPreProcessingFn` setting, is deprecated on the same schedule since v2.92.0. The code-free `openAiPreProcessingFilter` setting replaces it: it selects messages by account, folder and the same [conditions](/docs/webhooks/webhook-routing#conditions) a route uses, tested against the message as the `messageNew` webhook carries it. A stored filter takes precedence over a stored script, and `POST /v1/settings` refuses a request that sets both. EmailEngine logs `Deprecated AI pre-processing script in use` at warn level, at most once an hour per worker, while the script is in use.
 :::
 
 ## Where They Run
@@ -28,7 +28,7 @@ The same runtime serves two features:
 | Feature | Filter function | Map function | Configured at |
 | ------- | --------------- | ------------ | ------------- |
 | [Webhook routes](/docs/webhooks/webhook-routing) (deprecated) | Decides whether the route gets the event | Rewrites the body sent to the route's URL | **Integrations** > **Webhook Routes**, per route, on the **Scripts (deprecated)** tab |
-| [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) | Decides which messages are sent to the LLM | none | `openAiPreProcessingFn` setting |
+| [AI pre-processing filter](/docs/receiving/ai-processing#ai-pre-processing-filter-openaipreprocessingfn) (deprecated) | Decides which messages are sent to the LLM | none | `openAiPreProcessingFn` setting. The **AI processing** configuration page offers the script editor only while a script is stored, and otherwise the code-free filter |
 
 The rest of this page is written for webhook routes. The AI filter uses the same globals, timeout and error handling. Releases before v2.82.0 ran a third script, the Document Store pre-processing filter and map, which was removed with that feature.
 
@@ -235,7 +235,7 @@ Node's `vm` isolates variables, not privileges. Code running here can reach the 
 
 ### Configuring scriptEnv
 
-In the admin UI, open **Configuration** > **Webhooks** and fill in the **Script Variables (JSON)** editor. Through the API, `scriptEnv` is a string containing the JSON object (up to 1 MB):
+In the admin UI, open **Configuration** > **Webhooks** and fill in the **Script variables (JSON)** editor in the **Webhook scripts** card. Through the API, `scriptEnv` is a string containing the JSON object (up to 1 MB):
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -387,7 +387,7 @@ return payload;
 
 ## Configuring a Route
 
-1. Open **Integrations** > **Webhook Routes** and create a route, or open an existing one and click **Edit**, then choose the **Scripts (deprecated)** tab. New routes should use the **Event filter** tab instead
+1. Open **Integrations** > **Webhook Routes** and create a route, or open an existing one and click **Edit route**, then choose the **Scripts (deprecated)** tab. New routes should use the **Event filter** tab instead
 2. Enter the filter in the **Filter function** editor. Click **Set test payload** to load one of the example payloads, or paste your own JSON; the **Evaluation result** line updates as you type, showing `filter matches` or `no match`
 3. Enter the map in the **Map function** editor. Its preview shows the body the route would deliver for the test payload, and reads `Filter function must return true to activate output mapping` until the filter matches
 4. Save. Routes are re-read on the next event, so the change applies without a restart

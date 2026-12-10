@@ -64,7 +64,7 @@ A worker holds a lock on an active job for 3 minutes and renews it while the del
 - `messageSent` webhook is emitted
 - The stored message content is removed from Redis
 
-By default a completed job is removed from the queue as soon as it finishes. To keep completed jobs for debugging, set the **Job History Limit** described under [Configuration](#keep-completed-and-failed-jobs). Even then only the job metadata remains; the message content is gone.
+By default a completed job is removed from the queue as soon as it finishes. To keep completed jobs for debugging, set the **Completed job history limit** described under [Configuration](#keep-completed-and-failed-jobs). Even then only the job metadata remains; the message content is gone.
 
 ### 4. Failed
 
@@ -76,9 +76,9 @@ By default a completed job is removed from the queue as soon as it finishes. To 
 
 **What happens**:
 - `messageFailed` webhook is emitted
-- The stored message content is removed from Redis
+- The message content is kept for a possible retry while it fits the bounds described under [Retrying failed messages](#retrying-failed-messages), and removed otherwise
 
-Failed jobs are kept, unlike completed ones: a failure is the only record that a delivery was given up on. By default the last 500 failed entries are retained for 7 days; `EENGINE_QUEUE_KEEP_FAILED` and `EENGINE_QUEUE_KEEP_FAILED_AGE` (seconds) change those bounds. The retained entry holds the job metadata and the last error, not the message itself.
+Failed jobs are kept, unlike completed ones: a failure is the only record that a delivery was given up on. By default the last 500 failed entries are retained for 7 days. The `queueKeepFailed` and `queueKeepFailedAge` (seconds) settings change those bounds (v2.86.0 and later; **Failed job limit** and **Failed job retention (days)** under **Configuration > General**), and the `EENGINE_QUEUE_KEEP_FAILED` and `EENGINE_QUEUE_KEEP_FAILED_AGE` environment variables override the settings when set. The retained entry holds the job metadata and the last error; the message content is retained separately and within tighter bounds.
 
 **How EmailEngine decides that an error is permanent:**
 
@@ -96,7 +96,7 @@ Failed jobs are kept, unlike completed ones: a failure is the only record that a
 | `EPROTOCOL` | SMTP protocol mismatch |
 | `GatewayNotFound` | The gateway the message was queued for has been deleted since |
 
-Everything else (network timeouts, connection resets, a server that closed the connection) is retried.
+Everything else (network timeouts, connection resets, a server that closed the connection) is retried, with one exception: a delivery that runs into the total send deadline (see [SMTP Timeout](#smtp-timeout)) fails at once with `ETIMEDOUT`, because EmailEngine cannot tell whether the server already has the whole message, and a retry could deliver it twice.
 
 ### 5. Delayed
 
@@ -167,7 +167,9 @@ From there you can:
 
 ### Outbox API
 
-The [outbox API](/docs/api/get-v-1-outbox) lists the jobs in the delayed, waiting, active, and failed states, in that order, and each entry carries its `state`. Completed jobs never appear here, even when the Job History Limit retains them; they are visible in the queue browser only.
+The [outbox API](/docs/api/get-v-1-outbox) lists the jobs in the delayed, waiting, active, and failed states, in that order, and each entry carries its `state`. Completed jobs never appear here, even when the Completed job history limit retains them; they are visible in the queue browser only.
+
+Since v2.86.0 the listing takes two filters: `state` (one of `delayed`, `waiting`, `active`, `failed`) and `account`. The same endpoints also exist per account under `/v1/account/{account}/outbox` (list, get, delete, retry and promote), which an access token bound to that account can reach. The per-account listing shows the messages whose content is still stored: scheduled and waiting messages, those being delivered, and failed messages kept for a retry.
 
 #### List queued messages
 
@@ -247,7 +249,7 @@ curl "https://emailengine.example.com/v1/outbox/4646ac53857fd2b2" \
   -H "Authorization: Bearer <token>"
 ```
 
-The response is one entry in the same shape as the list. The endpoint works while the message content is still stored, which means the waiting, active, and delayed states. Once a message has completed or failed for good, its content is removed and the endpoint returns 404, even when the Job History Limit keeps the job's metadata in Bull Board.
+The response is one entry in the same shape as the list. The endpoint works while the message content is still stored: in the waiting, active, and delayed states, and for a failed message whose content is kept for a retry. A completed message, or a failed one whose content was dropped, returns 404, even when the queue still retains the job's metadata and shows it in the queue browser.
 
 ## Managing Queue Jobs
 
@@ -316,10 +318,14 @@ Moves a message out of *Delayed* so it is delivered at the next opportunity, whe
 
 When the last delivery attempt fails, the message record stays in the failed set and, since v2.84.0, so does the message content, so the message can be retried as it was. The content is bounded separately from the job record, because a message can be as large as `EENGINE_MAX_SMTP_MESSAGE_SIZE`:
 
-- `EENGINE_QUEUE_KEEP_FAILED_CONTENT` - how many of the most recent failed messages keep their content (default `100`)
-- `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` - how much that content may add up to in total (default `100MB`)
+| Setting | Environment variable | Admin UI field | Default | Meaning |
+|---|---|---|---|---|
+| `queueKeepFailedContent` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | Retryable failed messages | `100` | How many of the most recent failed messages keep their content |
+| `queueKeepFailedContentSize` | `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | Retryable message content (MB) | 100MB | How much that content may add up to in total (bytes in the settings API, a byte size such as `100MB` in the variable) |
 
-Past either bound the oldest content is dropped first, and content is dropped with its job record after `EENGINE_QUEUE_KEEP_FAILED_AGE`, when the failed set is cleaned, and when the account is deleted. Setting either variable to `0` keeps no content, which is how releases before v2.84.0 behaved. A failed message whose content was dropped is still listed, marked **Content discarded**, and can only be sent again by resubmitting it. The overview of the queue browser shows how many messages currently keep their content and how much space they take.
+The fields are in the **Queue management** card under **Configuration > General**. The settings exist since v2.86.0; before that only the environment variables did. A variable that is set wins over the setting, and the page marks a field whose variable is set. The count is also capped by the failed job limit (`queueKeepFailed`), since content cannot outlive its job record.
+
+Past either bound the oldest content is dropped first, and content is dropped with its job record after the failed job retention age (`queueKeepFailedAge`), when the failed set is cleaned, and when the account is deleted. Setting either bound to `0` keeps no content, which is how releases before v2.84.0 behaved. A failed message whose content was dropped is still listed, marked **Content discarded**, and can only be sent again by resubmitting it. The overview of the queue browser shows how many messages currently keep their content and how much space they take.
 
 ## Configuration
 
@@ -353,7 +359,7 @@ Completed jobs are removed as soon as they finish, to save Redis memory. To keep
 1. Open **Configuration > General**
 2. Set **Completed job history limit** (`queueKeep`) to the number of completed jobs to keep. 0 disables the history
 
-Retained completed jobs are also dropped after 24 hours, whichever limit is reached first. Failed jobs have their own floor, described under [Failed](#4-failed): at least 500 entries for 7 days, or the Job History Limit when that is higher.
+Retained completed jobs are also dropped after 24 hours, whichever limit is reached first. Failed jobs have their own bounds in the same card, described under [Failed](#4-failed): the **Failed job limit** (`queueKeepFailed`, default 500, raised to the completed job history limit when that is higher) and **Failed job retention (days)** (`queueKeepFailedAge`, default 7 days).
 
 :::warning
 The retention policy is attached to a job when it is created, so a change applies to jobs queued after the change. Retained jobs are visible in the queue browser, and retained failed jobs also in `GET /v1/outbox`. `GET /v1/outbox/{queueId}` returns 404 for a completed job, because the message content is removed on completion; a failed job answers while its content is kept (see [Retrying failed messages](#retrying-failed-messages)).
@@ -362,6 +368,8 @@ The retention policy is attached to a job when it is created, so a change applie
 ### SMTP Timeout
 
 The SMTP socket timeout during delivery is 2 minutes. A server that stays silent longer than that fails the attempt with a retriable error.
+
+Since v2.88.0 a delivery over SMTP also has a total deadline of 8 minutes (`EENGINE_SMTP_SEND_DEADLINE`, which can only shorten it), which catches a server that keeps the connection alive but never finishes. A delivery that runs into it fails without a retry; its content is kept within the bounds under [Retrying failed messages](#retrying-failed-messages), so it can be retried from the outbox once the server behaves. The account is then held back for 10 minutes (`EENGINE_SUBMIT_PENALTY`): its next queued messages are moved back to *Delayed* with their attempt count unchanged, so the shared queue keeps delivering for other accounts.
 
 ### Throttling
 

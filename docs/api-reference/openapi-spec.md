@@ -8,6 +8,8 @@ sidebar_position: 7
 
 EmailEngine describes its entire HTTP API with an OpenAPI document. The same document powers the [full API reference](/docs/api/emailengine-api) on this site, so anything you can read there is also available as machine-readable JSON that API clients, code generators, and testing tools can consume directly.
 
+EmailEngine builds the document itself, from the request and response validation schemas of its registered routes, so it describes exactly the routes the running instance serves. Since v2.77.0 this is done in-house rather than by the hapi-swagger plugin, and the bundled Swagger UI page was retired at the same time in favor of the admin API reference described below.
+
 Two things are left out on purpose. Neither describes the pre-2.79.0 token paths (`POST /v1/token`, `DELETE /v1/token/{token}`, `GET /v1/tokens/account/{account}`), which still answer for existing integrations but are omitted so that new ones use `/v1/tokens`. And the [MCP endpoint](/docs/mcp) at `/mcp` is not a REST operation, so it does not appear in the document; its tools wrap the operations that do.
 
 ## Where to get the document
@@ -32,17 +34,17 @@ This copy carries a generic placeholder as its server URL, which most tools will
 `/swagger.json` is intentionally unauthenticated, so the API reference page and external tooling can read it without a session. It describes the shape of the API only and exposes no account data or settings. If the endpoint should not be publicly reachable, block it at your reverse proxy.
 :::
 
-EmailEngine also renders the same document as a browsable reference in its own admin interface, under **API Reference** in the side menu (`/admin/reference`).
+EmailEngine also renders the same document as a browsable reference in its own admin interface, under **Integrations** > **API Reference** in the side menu (`/admin/reference`). The old `/admin/swagger` address redirects there.
 
 ## What the document contains
 
 | Property         | Value                                                                    |
 | ---------------- | ------------------------------------------------------------------------ |
 | OpenAPI version  | 3.0.0                                                                    |
-| Paths            | Every operation of the REST API, all under `/v1`                         |
+| Paths            | Every operation of the REST API, all under `/v1`. Operations that a startup switch leaves out are absent: with `EENGINE_CALENDAR_CONTACTS_ENABLED=false` the calendar, contacts and tasks operations are not in the document |
 | Operation IDs    | Every operation has one, derived from method and path (`postV1Account`)  |
 | Authentication   | A single `bearerAuth` scheme (`bearerFormat: opaque`), applied to every operation |
-| Tags             | One per group in the API reference sidebar                               |
+| Tags             | One per group in the API reference sidebar, for example `Account`, `Message`, `Submit`, and since v2.93.0 `Calendar`, `Contacts` and `Tasks` |
 | Permissions      | Each operation carries `x-ee-action` and `x-ee-group`, the grant a [narrowed token](/docs/api-reference/access-tokens#permissions) needs for it, and `x-ee-impact`, the impact the action is derived from |
 | Behavior notes   | `x-ee-behavior` lists, per operation, the provider differences and side effects the description mentions, as separate strings |
 | Examples         | `x-codeSamples` carries hand-written request examples (`lang`, `source`, optional `label`) where the generated ones would mislead, in the form Redoc and Scalar also read |

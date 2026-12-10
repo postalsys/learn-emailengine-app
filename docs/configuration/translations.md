@@ -29,8 +29,11 @@ EmailEngine includes translations for the following languages:
 | Spanish  | `es`        |
 | Italian  | `it`        |
 | Turkish  | `tr`        |
+| Finnish  | `fi`        |
+| Latvian  | `lv`        |
+| Lithuanian | `lt`      |
 
-Swedish, Spanish, Italian and Turkish were added in EmailEngine v2.81.0.
+Swedish, Spanish, Italian and Turkish were added in EmailEngine v2.81.0, and Finnish, Latvian and Lithuanian in v2.95.0. The same languages are available for API validation messages.
 
 ## Language Selection
 
@@ -86,9 +89,9 @@ curl -X POST https://emailengine.example.com/v1/settings \
 
 1. Open the EmailEngine admin dashboard
 2. Navigate to **Configuration** > **General**
-3. Find the **Default Language** setting
+3. Find the **Default language** setting in the **Language** card
 4. Select your preferred language from the dropdown
-5. Click **Save**
+5. Click **Save changes**
 
 ### Pre-selecting Language in Hosted Authentication
 
@@ -203,4 +206,4 @@ Validation error messages come from a separate package. Their translations are m
 - [Hosted Authentication](/docs/accounts/hosted-authentication) - The public forms that translations apply to
 - [Virtual Mailing Lists](/docs/sending/deliverability/suppression-lists) - The hosted unsubscribe page, another localized public page
 - [API Reference Overview](/docs/api-reference#error-handling) - The shape of the validation errors that are translated
-- [Configuration Options](/docs/configuration/settings) - The `locale` setting among all the others
+- [Settings Reference](/docs/configuration/settings) - The `locale` setting among all the others

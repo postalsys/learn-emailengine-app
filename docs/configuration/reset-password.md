@@ -48,6 +48,7 @@ Resetting the password is also the way back in when the second factor is gone, b
 
 - Two-factor authentication is turned off
 - Every registered passkey for the account is deleted
+- Every admin session is ended, so anyone signed in has to sign in again
 
 Both happen unconditionally, even when you already know the password. If you only want to rotate the password and keep 2FA, change it from the admin interface instead.
 
