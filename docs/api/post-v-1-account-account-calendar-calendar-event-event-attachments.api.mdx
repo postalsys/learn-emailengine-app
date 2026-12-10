@@ -1,0 +1,70 @@
+---
+id: post-v-1-account-account-calendar-calendar-event-event-attachments
+title: "Add an event attachment"
+description: "Attaches a file of up to 25 MB to an event and returns the attachment ID.<br/><br/>On Google accounts the attachments of an event are links to Drive files. They are listed with their url, and they can not be downloaded, added or removed through this API.<br/><br/>On a CalDAV server that has no attachment store of its own, the file is stored inside the event, up to 1 MB."
+sidebar_label: "Add an event attachment"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Add an event attachment"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/v1/account/{account}/calendar/{calendar}/event/{event}/attachments"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Attaches a file of up to 25 MB to an event and returns the attachment ID.<br/><br/>On Google accounts the attachments of an event are links to Drive files. They are listed with their url, and they can not be downloaded, added or removed through this API.<br/><br/>On a CalDAV server that has no attachment store of its own, the file is stored inside the event, up to 1 MB.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./post-v-1-account-account-calendar-calendar-event-event-attachments.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./post-v-1-account-account-calendar-calendar-event-event-attachments.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./post-v-1-account-account-calendar-calendar-event-event-attachments.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

@@ -1,0 +1,70 @@
+---
+id: post-v-1-account-account-message-message-rsvp
+title: "Answer a meeting invitation"
+description: "Accepts, tentatively accepts or declines an invitation the message carries. When the account has calendar access the answer is given in its calendar, which tells the organizer, and `calendarUpdated` is true. Otherwise an iCalendar REPLY is emailed to the organizer from the account, queued like any other message and threaded under the invitation, and `calendarUpdated` is false.<br/><br/>Delivery is asynchronous. A 2xx means the message was queued, not that it was sent. Failed attempts are retried with exponential backoff up to the configured deliveryAttempts; follow the outcome through the Outbox endpoints or the messageSent, messageDeliveryError and messageFailed webhooks.<br/><br/>For SMTP accounts EmailEngine uploads the sent message to the Sent Mail folder after delivery. Gmail API and MS Graph accounts file sent messages themselves, so no upload is performed."
+sidebar_label: "Answer a meeting invitation"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Answer a meeting invitation"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/v1/account/{account}/message/{message}/rsvp"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Accepts, tentatively accepts or declines an invitation the message carries. When the account has calendar access the answer is given in its calendar, which tells the organizer, and `calendarUpdated` is true. Otherwise an iCalendar REPLY is emailed to the organizer from the account, queued like any other message and threaded under the invitation, and `calendarUpdated` is false.<br/><br/>Delivery is asynchronous. A 2xx means the message was queued, not that it was sent. Failed attempts are retried with exponential backoff up to the configured deliveryAttempts; follow the outcome through the Outbox endpoints or the messageSent, messageDeliveryError and messageFailed webhooks.<br/><br/>For SMTP accounts EmailEngine uploads the sent message to the Sent Mail folder after delivery. Gmail API and MS Graph accounts file sent messages themselves, so no upload is performed.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./post-v-1-account-account-message-message-rsvp.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./post-v-1-account-account-message-message-rsvp.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./post-v-1-account-account-message-message-rsvp.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

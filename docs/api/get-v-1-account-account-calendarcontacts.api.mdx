@@ -1,0 +1,70 @@
+---
+id: get-v-1-account-account-calendarcontacts
+title: "Calendar, contacts and tasks status"
+description: "Which backend serves the account (Microsoft Graph, Google or CalDAV/CardDAV), what access its authorization carries for calendars, contacts and tasks (write, read or none), whether sync is on for each, and how the last sync round went. A calendar, contacts or tasks request refused with a 403 for missing access can be checked against it."
+sidebar_label: "Calendar, contacts and tasks status"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Calendar, contacts and tasks status"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/v1/account/{account}/calendar-contacts"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Which backend serves the account (Microsoft Graph, Google or CalDAV/CardDAV), what access its authorization carries for calendars, contacts and tasks (write, read or none), whether sync is on for each, and how the last sync round went. A calendar, contacts or tasks request refused with a 403 for missing access can be checked against it.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-v-1-account-account-calendarcontacts.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-v-1-account-account-calendarcontacts.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-v-1-account-account-calendarcontacts.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

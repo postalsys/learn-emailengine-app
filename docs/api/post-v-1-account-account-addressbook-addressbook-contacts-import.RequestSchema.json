@@ -1,0 +1,1 @@
+{"title":"Body","body":{"content":{"application/json":{"schema":{"type":"object","properties":{"content":{"type":"string","description":"Base64 encoded vCard document, one or more cards","example":"QkVHSU46VkNBUkQ=","maxLength":2796203}},"required":["content"],"title":"ImportContacts"}}}}}

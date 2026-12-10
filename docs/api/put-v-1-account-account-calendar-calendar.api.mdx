@@ -1,0 +1,70 @@
+---
+id: put-v-1-account-account-calendar-calendar
+title: "Update a calendar"
+description: "Changes the fields given and returns the calendar as stored. `capabilities.update` of the calendar lists the fields its provider allows to change.<br/><br/>Only Google accounts can change the description and time zone of a calendar. On Microsoft 365 and CalDAV accounts a calendar can only be renamed, and a request changing anything else is refused."
+sidebar_label: "Update a calendar"
+hide_title: true
+hide_table_of_contents: true
+api: eJztGmtzG7fxr+ygH2rPnCjq4TRm07SKTKfqyLJHktNpbU8E3i1JxDjgDOBIMRr+984CuBdJSbZFTdNM/cE63gGLfb+wN0wXaLgTWp1kbMCK0v20d5SmulQu/jnmElXGTfWXJSxDmxpR0C42YMdTriZowU0RxgJlZmEiZqiAqwwMutKo8DGNEIBbsE4bzHpwlfKCj4QUTqDtlUXGHV6BHnc3SGFd5wDhLBRGz0SGBriUem7BaUg9Kr3vRmb3e//fayUX8KPWE4nAAz0WUq7iSg+yRY1H2Ykc4VetkNDgNRI9eK3glUiNtnrs4OCbZ371MZcvjn5qgDcb/DmaEBghGFQ8xyzxezgY/FSidQENoSbA1cJN6QGlRRAWDI5Li1mPJazghufo0Fg2eHfDCBAbsOsdxB3CVZeOJUyQKKbIMyQJ2XSKOWeDG+YWBa0WyuEE14V3HhGJgEAoyIWUwmKqVWZ7cM6FjcJNdZ5XDKK1fKRngYXD4dmPJ2fDny9PXg1fv72EDMe8lA7G2gAHqdVkx5RKEX2R8j8DhxmXJcIIpZ5HQYRdU25BacDxGFMiDa95Xkhkg4N+v99PWC6UyMucDeiZX4fnP+3Tx/7yf4/AZVLLVGSYF9qhShc7H3Fxv1itM0JN1qT6VolPJcJHXJBVFAZnqBxkZSFFyh2S6aRoLaEbTc3yHCvU2yxnthzlwu3s7R8cPmOe96eoJm5acb/6tdffP0zY9U6q1QyN8zgakbOBMyUu18TyQAxbPIuWV/Gq4G765ZwSGSonxgKNFymdhzkXEhroDUtKi2Zv/4B16N9/9s2Xk/8ZxxLFwmAWITV0p40//hrCK3cOJy968J4VRuTcLN4zIPDBHCISf7S14rbObNgRt66wo3/47RrVDz1zhRcfEub4hJxiDZl9CKvQuh90tiA2pFo5VF4ivAjqJbTa/cUSSjfr/NKjX4LbyYV6Yyg8Umhig72EFa2flRzW+dxw5o3RBMuuacoqZ+4Ccok8hxzRCTVZgXTYf06gyF39W6t7kBmWhP3uJZdSKMVWjLe/9ICcX1px80QVpWPLJX0zaAutbCB9v9+nPys67YN3KwCy5OuZ32W1yH4rCn2/0GtVfIiQVSklH9GnYPUs1VKbu2H8oT/6tn94sGn3V2rIGpyKMw2YkdYSuWJeQ3hG+dbmr3qu0GySdPeQLzeyI6VgGH9tsDOeZQatvRsGV+pv8Vcv1flGzz7WJudek72L9gBlZtlgzKXFykgqB/WuPvjDul299rzwUs0LrVC5Nn7cGL5oo/eO+ehIkITDfAMtG2z3uAFNB7Wy7PvNLSSrm+WYoUR3y7eQvt9Niof8RZR4v0Ia8tLn/myTpzpu07dpQfRih5sc14macSkyEOTuYMe7Coqm0CTeCXwq0SyAm0mZE1MT0KbO4gu+kJpnkIkMlKbf1oKH6d1dD46k1bEUwgzmU1StWG/RzNBUCb//EAEnlK3OpyKdQsotxk/BD0PKjRHoCw6dYahcKE2qoMVlQlmHPAu1jK+efDX1EN/c5d5PNZ2Axmizpk3WcVfaY521NeO2euTvl5dvIOzwdLWV59Cn9+GQe8NBG5DD624G9wPP4LxOJVmO1vLJRj/TBTqks6Fa3obY0SGCGQrVDbbQhXgqrCPZBN2L1a2bcgdjLiRmLTVi60Zzi/1+Nj0vWqVvTLOb8zwGpenS+Z4VfIIX4ld8zyAvraPiVqL1SCsyCvxUcklJ/V6/3ydOUCFzLyZnlN1HFFq8uJ0VrXAdEaKzfBJ872EvSymDhX/2iT24IAy59SVLKPucLnYkzlCGnQlk2jnM4leFln5Q1G1j63Sv36tiQ9tTNXbktcw7O3bP9+Dbu5Z1C82veDoVCncoSpMzDcbqbSwBMQY+4yLE4Ta2r7iQI319pt1LXaosBADHhdwYULsnHmWZoEcu41lxZ/e4Hlyue8LouwIjK8eYB1yg7lgRNkKN9X8BlWBgbVRul9R5hFGHoL31EHRUuimVgmljeZjFUMTT1NuX/oiKOkO58HUxBQevnz4UzX1LwfnFhcNse/59BbVH9/F7W/LxbxUv3VQb8StmW3LyrwLngXdY0pF9l1ub5X+wQf5BxhkqsVnumcYg4InhykGBxqsB6YpvHAjbKCM8CXtsqgtMqqrHq8nJG4i+h1TbGZHShqdb1JYOIY+uLAdbUpaX2oxElqHakqa0lS/IgS3rzgRmF/7NvfDJHfnNXh8a+SrEjHrJdSK5oiOUGi5AdEnkhWCtEuVNrUH3C5XwaGlcUMHNKHELXAFP6276xOiygIILs4ZvA9JCpj3mQqWyzHAF9xsWALIBmxvhiNUeLBvUslquKlm143N4/FEonyA37rzNuOrItWo44vBZUsS0nWQdvTnpHNGo0MohLc9yvi44L85cOzy6vchdxyWVgnqtjStYE4xovAMVJBq0m9I9S1iOtoP7fv+g1+/t7R309rqe0HuCF94RbPaDh+t+8ExTT71UlQ+sLQbIqboFPKm9WeRZUuUFCaBLe08bK8DrrdY5DWqP7tUOt+TVCOU6b9uCVzuvpVElQFXaMa5OeXAy2g244Zgm/WzpV/Vyo27tP1/XrXPqTkqRC1KN1Psr0jKtIedqUamahTkahJxnCHPhpiG2tmPx9lSqjdEj69T+8y3p1KXW8Ir4FZXBbku31qXjqx8nP4P0i3CZB6VyQgbH0YCbC5XpOXk0dB3XddBpehMCp7Rhk0I929w3cmiopojFQlDiHQqApcLrAr37DG91mpbG+OaPkJ3rrZab255mbUTt8dTr2dY6MzXiFwFxL4wtqdiRArFRZJVwHruaroiridpyLd3xj53D1tR5Qw1CHBcpQqlqgDEKz7X5iKartMEpUiimdMGXntWuBBy1SidcKJDc4YMugu7H8dF1e1tFRoX8W9WS2FY0+0z7lHuGMOUqk/E6uUmeoqR6cNkVTG/7IfufXlfOtDvaqJWRBy0WrOvnMgnDLSOc8pkgtr9jv4NBng+RrLVaxr+tCprOjaRD5csjP/fj+6grnEmYnzH5vXCIxhtaZEZO1URGjq2sCpxrFtUcpAGBHN1Ux8k2VvWH2e5sbzeSsXsTH5a71cbdm+ppSQMVPlIEEZRG0jiOc4Ud7O76TiESUdjr3h52TedfujQwpMVDv7gKPk8MFpKnMc9c0CqeurKJTm/PT596KiympRFu4ZEYITdoqNHEBu8+tD9fkBcN7q+9qDZtQrwaEfFXd34RS+LDy3jDyXTBP5W47n8oolR4tvJhMlhy5OfN4MWwKd3juEprFmKlJF25+m7uqlcvpNvt3uhO2lwNRTXJKgDe7z1/1uvH2MNT10Kmve2iLAptSDluly4vil1br4v3vyy++VuhrePSLqyX/jJhUqRIzmzzgafx610HZjjbPT05Hp5dDH8evjo6OQ3zZz137dbmCjrA41AkGef58OJyXEriiw8HOVfcG2BnxMgmYFFl9D5GFhsstxXtwwa6hQVOTsFCXkonClmfZ2zvvXqvhjO6JK0snnpCsR3UaEvib0cpLxahqeBXXB3FdplPCwbwg1dI+M5v+f4KwgQcdTBp8V8DwJ/9179crdzN9uCS3lvghtyLLSkA+lHUmf7ob2RCDyYgFdcWvp0fujNtfvIsFzFtHPMUPZVV5RMiqXXNeFqHs/78yEXqAtIu5QSX0s+8fUQs/BwrpQs0e6issJQjJWA1WEEs5go1pSRcSutlSK66Av+pxBKhLGCEU2pgIU+noVPTg9P2RGLd1grxYIRxPjfXBsFonVeFLsJVe6q0YnuyNjTZyDreEXbmfD0r/nHx+gxQzVDqAgd0H1bmaEQKV01mdpUABzvVxsGVTyeuQPIRyhg5pmXOVZNwXEX9vOrBkEhFlRVahE6kwTERk+k0XM+HYBSuzlt5HQ0Oex4EdP05c7rvc1NcQI5cedL8/WAFK2pkZaUSuVG9Vefg+4/aupyrltVvmohaGQmq8+L/j1E/9hh1DIKUlu8WkoswsmJ8fyHkBe/YbI8lrYnSQfPYEuEgbU0bTrV1tPPmZsQtvjVyuaTX3iVRfKa8xIjQ0n13wzJh6TmLY0N36MOTquH7FD5/WnQjjdUAglq0siQWL+Zraimr+irsHjp49xU4t1K8ZVKNR38Ze3/7c+G3cKaV+TbT/zWHvkyKD54TvwPD9Vn2DpJh0XFAZeeS4DQr1loEzY4jf8F959p22v/m7SXlt3EWOPelLjN8TtPEfB50SnvOhMk3enfDJFeT0tfkLICkf/8B34rwsg==
+sidebar_class_name: "put api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Update a calendar"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"put"}
+  path={"/v1/account/{account}/calendar/{calendar}"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Changes the fields given and returns the calendar as stored. `capabilities.update` of the calendar lists the fields its provider allows to change.<br/><br/>Only Google accounts can change the description and time zone of a calendar. On Microsoft 365 and CalDAV accounts a calendar can only be renamed, and a request changing anything else is refused.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./put-v-1-account-account-calendar-calendar.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./put-v-1-account-account-calendar-calendar.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./put-v-1-account-account-calendar-calendar.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

@@ -1,0 +1,1 @@
+{"title":"Body","body":{"content":{"application/json":{"schema":{"type":"object","properties":{"description":{"type":"string","example":"Team meetings","maxLength":4096},"timeZone":{"type":"string","example":"Europe/Tallinn","maxLength":100},"name":{"type":"string","example":"Projects","maxLength":256}},"required":["name"],"title":"CreateCalendar"}}}}}

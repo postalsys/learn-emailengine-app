@@ -1,0 +1,70 @@
+---
+id: delete-v-1-account-account-calendar-calendar-event-event
+title: "Delete an event"
+description: "Deletes the event. For an occurrence of a recurring event, `scope` says whether that occurrence, it and the ones after it, or the whole series is removed. When the account organizes a meeting the attendees get a cancellation, as `notify` says, with `comment` included.<br/><br/>Microsoft 365 always emails the attendees of an event that has any, and refuses notify=none for such an event.<br/><br/>On CalDAV accounts whose server does not send meeting messages itself, EmailEngine emails the invitation, update, cancellation or reply through the account's own submit queue, so it is delivered like any other message the account sends."
+sidebar_label: "Delete an event"
+hide_title: true
+hide_table_of_contents: true
+api: eJztW21zGzly/itd8yV21YiiJPuSZW4v4a3lPaVkrUuSdytlu1bgTJPECQOMAQwpror/PdUNzJtI27RM57KX/SINOUCjXx70C9C8T0yJVnhp9FmejJIcFXr8+WicZabSPv77QSjUubD1/9MFas9/kjTJ0WVWlkQiGSUvmIADP0dAGjGAl8aC0GCyrLIWdYZgpiDAIn2WehbGpXDjMlPiDTixcrCco5+jBT8XvjM1BelB6JzpG40OxNSjBelTMJa/Xc6NQnBoJTqQDiwWZoH5AH6Zo+YRIkgFxs6Elr8RESgQPfHC771HnSM6mKEHAZnQGSrFWkpBOLjRxsvpKrCawlL6OdxkpihQ+xuQOlNVjvngzxN7+Bf+80pm1jgz9XDyp+cg1JJExEJI5R6sSKrRQSNB9rlwIPQqZaktTiuHDsL632ujEabGgquyeTOvs+5PGn4Q6sX451pmUqxxrJ4FWshNIAYOdd7ooEDnxIy05x2qaQqnxOmpnkmNXa6lXkgftVKVufCY9nRFFrFYqhX4uTXVbN7V/r84MEsNrpoU0sOHCitMwRmyr3SQo5ILtJiDkrdICgDDeIi89exIzLtBkialsKJAj9Ylo7f3iRYFJqPk7gDxwMsCTUV4lQTTOYocbZImLptjIZLRfeJXJY2W2uOMX/WBfYkfKnQeIiGQGgqplHSYGVoeLoV0EfgEBQZpHCsmZhFYPj29+PHs4vTX67NXpz+9uYYcp6JSno0oQBk9O7CV1mQFGxb8dxCwEKpCmKAyS6ZSzyJsaAM4nWJGouGdKEqFyehkOBwO06SQWhZVkYzoWdyF5389ppfD9e9PwHXa2FTmWJTGo85WB7e4+rxZnSdXs2HVN1p+qBBucQXeQGnDxsurUslMeITSmgydI3bNlFlzosCa9a7Kk4Dkg6Pjk2fPE9b9OeqZn9farz8dDY+fpcndQWb0Aq1nHq0skpG3Fa43zPKVHHZ0FrdLratS+PmXa0rmqL2cSrRsUnbz5BGgpd6qpHJoj45Pkp78x8//9OXi77AsSSwt5pFSK3cWo9YjBa+DHpy9GMC7pLSyEHb1LgEi7x64tBq4nTVbdcSpD9QxfPZvG1J/7Zof1QXGoP0YRXDAh7MXPZnG41e34x/Pjq9//O5kPB5/v4NwHTof5TMEuJrRDxWy2nbl9Je5YR2V1ixkjrYOWmJCzood2FzoGY4oYNpVE35TMFqtutG48k7mwbPFbCFEtic/GjNT+JSzDm0mJl8NYGuUZ0kkuocBPEbuJthzEtGszCKxWWnjKkU61+S939af7jxaLeiRaCXvN9T8T6CEDiA4N3wsHnbLQEdRIUF+P5eul3iGLzSyCEFl/Cnmn/CEfW9IOykhgQlOjcU6YRWgcVm/d15Yz/vYRvU9zFx7AJDaecqrOijofDU1SpllkDtO3kTD71EFXR8ekuvHAmBMCMQmM6fchjdAJ1ntebVXVDFQvNV452GJePvQr21JoHZZZP0+TbyYUX7aOPnkPTlCVxrt0JEsx8Mh/dtWWDVbJUmTzGhPT6P7RJQhHZBGH/7d0fj7Td2Yyd9DmlhaKvq8DKuFki/vDJwYo1D0NBLccyLzbbr+RDSggO6l55evZRGEuIzCJus1vX+2TdwzvRBKkhLLysNB8GTCz6HN8VNgGICws4rA4dJQcIQ0thQrZUQOucy5wimFc8A0WU0DGCtnwKKvrMac6k3dSStifRQ8Vag2I+GU7Lqcy2wOmXAYXwWBIBOWwS0gMzk2hWpDLQ6jzYsiD1twKlFRmeO+yqZ97f3cyAlorbEbRnde+Mr9YHLcofT52/X1awgzWK6uyZ/xRgiLfHYbdgl5vOsni38VOVw2WWsSC70d0hJau64LexR7GCKarGrXISmsFasNiufSebJNwF6YFIrxqZAK8w6MyCF5LNznt9nO8rxoP9UZfbsec1DZvpzvklLM8Er+hu8SKCrnYYKg0DHTXIXjh0oo8mdHw+GQNEE102c5uaBCIrLQ0cXHVdFJdSNDtBanmZ+P0ZVSYYfvvOIArohD4bg6ChWmN+WBwgWqMDOF3HiPeXyr0dEHSpi63HozGA5Enlt0ruey2n3EKHtJJJPPvKe4lWT9nfURmV+JbC41HlgUuZgoDJuV91gKcgpiIaSiF/3gJKSamLsL41+aSjM/OXrK7XYIhHku6VGouFac2V9uANebnjD6rqDI2jEWgRdoThGJG6mn5h/ASjwZ6rDycUtthKCjzRA0rvycqs6s3XmYx1Aksoz3l7lFTedVheQSnIID45ND0VKEwzUaXFKI3Zt/f8DaN/fxR3vy8W+0qPzcWPkb5nty8q+C5kH0VNKzfV9b2+1/ssX+wcY5arnd7s3p6cwK7aFEyzAgrHA6S8lyDUZ4EuZwHZPW1TvD5Ow1RN9D0PZWZjTh6R7R0hPkm4PlZE9geWnsROY56j0hpQu+YAciHNM6zK/4m8/SJ3fEk0M93NhXI+aYp20i+QAjlBquQPZFFKWseaBjkNcNgj5vVOKjg7gAwe0s8Q0CCIYV56Qza6oSSiHtBr8tSQe5Yc5jQfOA9/skEExGydJKT6pmssmosdX6IcjqGbvo+FZqTpBbd95VXL2krlQIkHWFEnnYyYqYdZOs8euz3hIthB4s0vEsl5uGY3MWxuM45hM78ZIpyYdijSvYMIxsvUMoTcN9SBzOBwYt78fDk8FwcHR0Mjjqe0L2BC/YEWz3g882/eCFoeP7Stc+sNkxQE7Vr+BJ482iztI6L0gBfTZ42u4CvNtrndOy9s292rM9eTViucnb9uDVLhtr1AlQnXZM61W+OhntB9ywTJt+dvBVf7kVW8ffbWLrkq4wlKQrQLzL2F8RyoyBgu78ItQcLNEiFCLHcETIsbUbi/cHqS5H3xhTx9/tCVPXxsAr0lcEg9sXtjatw9WPVzuIfhXuDaHSXqrgOFpyS6lzsySPhr7nuk6GPf8qPJ7ThG2Aer793Cici9fFQgDxAQXASuNdiew+w7fxaJMOf6Tq3aR13Nz+kLWVtW8Hr+d7O5lpGL8KjLMx9gSxsQa51WS1cb51NV0L1wi151q65x97i23AeUsNQhqXGUKlG4IxCi+NvUXbB21witwTIWPpWc9KwdNR6UxIDUp4xtKecL2Nx2+O7X0VGTXzb3THYntB9oXhlHuBMBc6V/Hmuk2eoqUGcN03zGD/IfsXxsqF8eOtqIw66KhgE5/rNPTRyKIUmedOMedtxQIm8d0E52IhySRvk//djqckTf5ftTq9jxpvSrAt1qirsV4rgkfNtR33R/EhcM+sacKdOA8I0j1cZ2xj5mb0H+b+xuZ+YIFo9p2sFWDQDm3gQFeRBfq5afs+k/qwPjlcHB1GJg7v48P6sJ57eF8/rQ/ZIof3/G8dbqAXdQNeZRU1ZXlfutHhIesXWdeD6JsGmSk2vNp/m8r2DBNN+oQ0LrJYAqxolMh81SYOby7Pn7JYjm61pV8xExMUFi2dASajt++7r68owIXI1B3UeF1ivL5k5ntRHpSk8eGlsYUgV2hK8aHCzdBAwb7ms1OqrLtH5NEFd8UNBxGkxEDnePDd88Ewxmt2vs21eHfaVVWWxtIe/rjaRVkeumYcv+HONf7mP0vjvFBu5dgs6zRRMkMKANsXPI9vP7VgjovD87MfTi+uTn89fTU+Ow/tgQN/55PNxqAO8di1Qlepl6dX19NKkV7YFxRCixm3LHQ7wFzKu6W7y4NL6WRIYUIuvABB/spBUSkvS9V2ybjBO/1On3JvQ32VTOdo8QitNWPKN8pUS8hwEMMjbsbxiJHdxAj+ykiBP/OUv9xAaFCE0Ixx8x+B4K/89vubB/fZA7im7x0IaqFwrqKkgX3kwtzyLVY4twpMxbElX4GEE62uPkVeyJhqT0WGLGVdLYbsw/m2e7CnWV4/apFOTmmW9lIoxS2Jt4gl+VNOsag1VDvpPHd0OwNOkoqFRkNpnFDKsQ25bSSSZw8JVQkTnNOhH4psHnziAM67DaPNUSBR0nTJOZML1FBQj4k1pqgPBxBuuk2/tdrTjZ7W1tbxXjU2BLhWFf919dMFoF6gMiWO6A6xKtDKDG7abPYmBQFubqyHG07BbkCJCarY9TKvCqHbJO0m4vNmAKckKuq8NDKc3trQMJObLLQ0hEac0G7QyYUpgLEOAru8zpKCqZ/jCgoUmkXjO9WaVkRkvUsVCqsHD50Dn9ka5wuhO7t+s/ekt3Hv20rij/7/P/r//3H9/zFuU5F3WCoh+TSeg9N9TGzeJoujJO20Qo/ax06iPOomzRHyo/DwPk3mxnkidX8/EQ7fWLVe09ehKY1Sjlw62ul5MpoK5fAT2+WfoEnzI2oPKWjTx1unn5ye7q6f32Pb4icVUvexPlIfuzUyfmL9tpGy5eA9fbAyXHF9EXyf1BdgT2H3Rv2t3NUNWboHlprrevKXKavD3dc21D+C57bQeizTnUb5R6wf3NWaWoHjz2K+zLb/938P9EmgP/jV1yP321f/PugTHG7+hqnHZBg05t6hzruNk9peHf/i9Pz0+jRZr/8HgcdbvA==
+sidebar_class_name: "delete api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Delete an event"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"delete"}
+  path={"/v1/account/{account}/calendar/{calendar}/event/{event}"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Deletes the event. For an occurrence of a recurring event, `scope` says whether that occurrence, it and the ones after it, or the whole series is removed. When the account organizes a meeting the attendees get a cancellation, as `notify` says, with `comment` included.<br/><br/>Microsoft 365 always emails the attendees of an event that has any, and refuses notify=none for such an event.<br/><br/>On CalDAV accounts whose server does not send meeting messages itself, EmailEngine emails the invitation, update, cancellation or reply through the account's own submit queue, so it is delivered like any other message the account sends.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./delete-v-1-account-account-calendar-calendar-event-event.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./delete-v-1-account-account-calendar-calendar-event-event.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./delete-v-1-account-account-calendar-calendar-event-event.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

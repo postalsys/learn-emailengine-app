@@ -1,0 +1,70 @@
+---
+id: post-v-1-account-account-tasklist-tasklist-task
+title: "Create a task"
+description: "Adds a task to a task list and returns it as stored.<br/><br/>Microsoft To Do has no cancelled status, and Google Tasks keeps only open (needsAction) and completed tasks. Any other status is refused on those accounts."
+sidebar_label: "Create a task"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Create a task"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/v1/account/{account}/tasklist/{taskList}/task"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Adds a task to a task list and returns it as stored.<br/><br/>Microsoft To Do has no cancelled status, and Google Tasks keeps only open (needsAction) and completed tasks. Any other status is refused on those accounts.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./post-v-1-account-account-tasklist-tasklist-task.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./post-v-1-account-account-tasklist-tasklist-task.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./post-v-1-account-account-tasklist-tasklist-task.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

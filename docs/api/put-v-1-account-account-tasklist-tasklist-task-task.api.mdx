@@ -1,0 +1,70 @@
+---
+id: put-v-1-account-account-tasklist-tasklist-task-task
+title: "Change a task"
+description: "Changes the fields given and returns the task as stored. Fields left out stay as they are. Setting `status` to completed completes the task, and setting it back to needsAction reopens it.<br/><br/>Microsoft To Do has no cancelled status, and Google Tasks keeps only open (needsAction) and completed tasks. Any other status is refused on those accounts."
+sidebar_label: "Change a task"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "put api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Change a task"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"put"}
+  path={"/v1/account/{account}/tasklist/{taskList}/task/{task}"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Changes the fields given and returns the task as stored. Fields left out stay as they are. Setting `status` to completed completes the task, and setting it back to needsAction reopens it.<br/><br/>Microsoft To Do has no cancelled status, and Google Tasks keeps only open (needsAction) and completed tasks. Any other status is refused on those accounts.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./put-v-1-account-account-tasklist-tasklist-task-task.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./put-v-1-account-account-tasklist-tasklist-task-task.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./put-v-1-account-account-tasklist-tasklist-task-task.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

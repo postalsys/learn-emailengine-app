@@ -1,0 +1,70 @@
+---
+id: get-v-1-account-account-message-message-invitations
+title: "List meeting invitations in a message"
+description: "Reads the calendar parts (text/calendar and .ics files) of a message and returns what they say: the method, every event with its times, organizer and attendees, and which attendee is the account. A message without calendar data returns an empty list."
+sidebar_label: "List meeting invitations in a message"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"List meeting invitations in a message"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/v1/account/{account}/message/{message}/invitations"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Reads the calendar parts (text/calendar and .ics files) of a message and returns what they say: the method, every event with its times, organizer and attendees, and which attendee is the account. A message without calendar data returns an empty list.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-v-1-account-account-message-message-invitations.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-v-1-account-account-message-message-invitations.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-v-1-account-account-message-message-invitations.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

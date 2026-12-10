@@ -1,0 +1,70 @@
+---
+id: post-v-1-account-account-freebusy
+title: "Check free/busy"
+description: "Returns the busy times of up to 20 addresses inside a window of at most 400 days, one schedule per address. On Microsoft 365 and Google these can be other people of the account's organization, as far as the organization shares their availability; an address whose times are not available gets an error in its entry.<br/><br/>CalDAV accounts report the busy times of the account's own addresses only. Any other address gets an error in its entry instead of busy times."
+sidebar_label: "Check free/busy"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Check free/busy"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/v1/account/{account}/freebusy"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Returns the busy times of up to 20 addresses inside a window of at most 400 days, one schedule per address. On Microsoft 365 and Google these can be other people of the account's organization, as far as the organization shares their availability; an address whose times are not available gets an error in its entry.<br/><br/>CalDAV accounts report the busy times of the account's own addresses only. Any other address gets an error in its entry instead of busy times.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./post-v-1-account-account-freebusy.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./post-v-1-account-account-freebusy.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./post-v-1-account-account-freebusy.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

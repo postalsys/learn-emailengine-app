@@ -1,0 +1,70 @@
+---
+id: get-v-1-account-account-addressbooks
+title: "List address books"
+description: "Lists the account's address books. Each entry tells whether it is the default one (which every contact endpoint also accepts as `primary`), whether the account can only read it, and its kind: a contact folder on Microsoft 365, a contact group on Google ('myContacts' holds every contact) or an address book on CardDAV."
+sidebar_label: "List address books"
+hide_title: true
+hide_table_of_contents: true
+api: eJztWm1zG7kN/isYfqk9s5ZlO7n21FdfoqRubV/Gdq7TiTNnaglJPHPJDcmVrfPov3dAct8s5exrlGk700+WlyQIAuADgMADMyVa7qXRJ4KN2Az9DwfHeW4q7es/Qlh0bmLMrWMZE+hyK0tawUbsVDrvwM8ReJz9Gwc8LoCwYgBjns8BtbdL8KiUg7s5+jlakB5kXCtwyivlwWiEnbu5pAULtEvIjfY894BalEZqD1w5Q1th6R1wBzellQW3y5vdrKHb4QZyrsFotQSLXID0GXBNfx3cSi1GwJstpkYJtGA0nMncGmemHo6+eZl1psysqUqa8daYmULYuWbF8lUcdNcM5kYJ1+d8F4wFrnsyIQqvuBWvj38YsIyV3PICPVrHRh8emOYFshG730Pc87JAU3mWMUnCniMXaFnGXD7HgrPRA/PLkmZL7XEWhvrqucBPFToPiRBIDYVUSjrMjRZuABdcOoxKyE1RkHDquXxiFhhGxuPztyfn4x+vTs7G37+/atQ1pbOBMnq2ZyutpZ6BjRv+HjgsuKoQJqjMXU/Jc+5AG8DpFHM6Gt7zolTIRkfD4XCYsUJqWVQFG9Fvfh9///aQBoer/70DrrJGp1JgURqPOl/u3eLyabU6b6WerWn1vZafKoRbXII3UFpcoPYgqlLJnHuE0pocnSN2zTSw5niBNetdkTNXTQrp9w4Oj168ZEH2p6hnfl5Lv/7vYHj4ImP3e7nRC7Q+8GhlwUbeVrhaU8sXctiRWbrItaxK7ue/XlJSoPZyKtEGldJ+WHCpoKXeiqRyaA8Oj1jv/Icvv/n1x3/GtnRiaVEkSh8z5vmMgIDVuMI+0ixXGu3Q0caHwyH9WcfhPvCyjBEGoQ7c8jKKXhq9/5OjJQ/rQjSTn+KVLC15BS/jhonsd4FqO5tby4MNeyzc01SkeFpdx12UPHk9gGuW8P2aARnEY1dTX7nuyXvKTMsfKXP44nerLFnYOk/t6kYHq4yRv3j6BMmL7PR8yG6WXMdOdBzBKeRGKcxpGewkb7Db2zySok+aEPBD+yEQC/qtSZCReOnDuuNWXX8nnldZI4WW/YkxCrmmQfKM32u1cXS1kSzb/HmsvSVlf2YVmehFMmS2WtGsF5tM+UQvuJICpC4rD3tB43TtoXWUGXyqyMlyO6sK1N5lJNGEHlDypTJcgJACtKH/nYNAM9j/AI4piLDoK6tRUNigO3fToV0gEZtWDkUYSIQz8i4xOsm5wzQUDwQ5t3T4EC0IDFFGgLWaWpomtfMUiZgpcJhKVAKUDJj8b1/WvvR+aM4JaK2xa/fQee4r98oIfEb88Nerq3cQV4RzdQ30RXDHcZMn70WXkMf7PuJ+xwVcNNDPCnSOzzZezT7RMe0N9fQuxZ4NEc0g6k3otQFGzTTZXlwEfs49TLlUKDpm9Hzke/Z5Xrf/1W6x3S9wUNn+Oa9ZyWd4KX/GawZF5TxMEBQhoZ9T5GsBP1VckRM+GA6HAcdw+TQn5+SNEwsdWXxeFB3ETQwF3CFv/eRmbyql4g1/9o4DuCQOuQshRgzTvCn3FC5QxZUZCOM9ijSq0dE/RvcF6M1gOEjeowdc7T0KVvaGSLInxoOfyPs36zNnPuP5XGrcI/DlE4XxsoY7loGcAl9wqWigx+0Zl2pi7s+Nf2OqCO0CPZfKPcu3SvrJVdorrexvN4CrdSRM2BUFWQNjEXmBJn8kbqSemv8AK/GCdVn5vKbWXNDBugs6rvycQre8vXkokiui5JPul7lFTflrIUMcS84h2GdwRXchBfApU0WxPXx/xNpXx/iDLWH8e80rPzdW/oxiSyB/FiUPvCeSfvjRG9qs/6MN+o86FqjlZr0Lg1HBM8u1hxJtMAOylRDoS9caI+zENS43JWZ18BrM5ORdE7lapPOHYG53i9bSO8hXN5ajLRnLG2MnUgjUW7KUrvFFPcTAN4QcKC7DlyfpExyFxcEeWv1qRIEiawPJRzZCoeESZP+IvJQ1D5T/vWss6GmlEh8di4smuJkl7sLjU0wzKCaNeUjJpV3jtyXpQJjAudS5qgQ+4v2BRYJsxO6s9NhkJKNGV6u1HDKteI6MKdOiUKCF867g6i11paKDjJlzw8OztJgSrxRvHL876W3RmtCjTTrIcrGuuKDOwnhMSc/zeMmVpLeRFgrWFCNbdKCExIAJz5xpOroe74fDo8FwcHBwNDjoI2FAgtcBCDbj4It1HDw39AZW6RoDmxtD77nSL2GnQbMks6yOCzJAnw9221uA91vNc1rWvjqqvdgSqhHLTdy2BVS7aLRRB0B12DGtd/niYLTvcOM2bfjZsa/640bbOvx23bYu6B1QyUKSaeQBr8jKjIGC62Vtag7u0CIUXCDcST+PvrXri7dnUl2OvrJNHX67JZu6MgbOSF7JGNy2bGtdOyH78eoZR7+Mj+9QaS9VBI6W3J3UwtwRoqF3/ef/Hr5yj6e0YJNBvdz8buTRUk6RkoVoxHvkACuN9yUG+IxfTZ5X1obHH6l6z9EdmNueZW1k7euZ18utvcw0jF9GxoMytmRixxrkRpXVyvna2XR9uOZQW86le/jY22zNnDfkICRxmSNUuiGYvPCdsbdo+0YbQTGUPGVKPetVGVDplc+41KC4D7a0JbvexONXt+1tJRk18+91R2NbsexzE0LuBcKca6FS+acNnpKmBnDVV8xg+y77H8FWzo0/3miVSQYdEazb5yqLxegm6Kc9WfpYB/55XSmhzT3qkEaEenZ4b+xRyFionNaUqNjXmVQXN+o5DWUqjhXo5yb1KbD6fZHtLw72k0z3H9KP1T7v9y1EiIk8VVZR3dX70o3298MTE+qZ1DhIkhvkpliT+T9NZWFMk8dhco1aOxZLxfMUoCxpFs991cLa+4vT3cC+w7yy0i8DExPkFi29ULDRh4/d4Uu6fvHedCc1NkGM10XQUK4Jk1iWfrwxtuCebm3JP1W4brgERTWfnUBq1X3ASwbSPW5Mk0iIkc7h4NuXg2FCE54HNElV2+6yy6osjSV1fV7svCz3XTMvjITidPjyl9I4z5VbuqCWVcaUzJHMc/OGp2n0lzYUuNg/PXk1Pr8c/zg+Oz45jR0AA3/v2Vo5t0u8tGYhRSj0XIwvr6aVIrmEC15wzWcEx70ir8vAoRb0PWGFi00oHfyOCwT3HDjVDR0UlfKyVM1+1g2u9bUeh96SutBFWX5K8Fs1ZqHeRZGOjGlimHFznB5AAtCP4LtgKfCHsORPNxB7EFKzys2fI8Efw+gfbx5V2wZwRd8dcIsgnasI0rQAiwtzG97YY1YdmUpzy/BAG/Ptrjy5KGQKBKY8x3DKOpaN2Oh82yDQk2zYP0mR3nVolfaSKxW6Dm4Ry9DpQw6Auj+0k468XgbOgJMkYq7RkJPh1JdEOqQOpJr8pworhKqECc7pSQKpkSnk3gM47faENA8VLvQbTRBmcoEaCmMRrDFFnbog3HT7emqxZ2ttK62uU9UnlStdK4q/XX5/DqgXqEyJ1MikqwKtzOGm9bU31L3k5sZ6uAkO4gYUn6AK6uIwrwquWxdyk+zzpunZSk1XdGSc0mGEyWPBNTZVxWJox1M7auoiGUR2wz53VMHxc1xCgVyHo4WKT00rWWR9SxVyqwePwSG8KBnnC647t35j10Pv7j60oc7/e9W+vFctOSCKpfZLxWV49Aoo+5Cc8Qe2OGBZp21n1P7seeSPGZsb52nFw8OEO3xv1WpFnwPakE+kIMDK+P724YEJ6ei3YKMpVw5/QdM79evcLjy/FWfj2epqsV52QhKWqqjNKVcfV1ndxvXrOP3v71/7jGA6EVvbpdgIiGK65wvhi/vZfoHD9Z67HpNx0nG4pJ2xtaSoF3y+HV+x1epfeasyNw==
+sidebar_class_name: "get api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"List address books"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/v1/account/{account}/addressbooks"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Lists the account's address books. Each entry tells whether it is the default one (which every contact endpoint also accepts as `primary`), whether the account can only read it, and its kind: a contact folder on Microsoft 365, a contact group on Google ("myContacts" holds every contact) or an address book on CardDAV.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-v-1-account-account-addressbooks.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-v-1-account-account-addressbooks.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-v-1-account-account-addressbooks.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      
