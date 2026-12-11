@@ -134,15 +134,15 @@ OAuth2 is the method for production applications:
 
 Go to [Google Cloud Console](https://console.cloud.google.com/) and open the project menu in the top navbar.
 
-![Creating a new Google Cloud project](/img/external/6V0B1AgnvU.gif)
+![The project menu with the New project button](/img/screenshots/google-cloud/01-project-picker.png)
 
 Click the "New project" button to start.
 
-![Naming your project](/img/external/owSQLNV1_5.gif)
+![Naming the new project](/img/screenshots/google-cloud/02-new-project.png)
 
 On the project settings screen, name your project (e.g., "EmailEngine"). All other fields are pre-filled and cannot be changed.
 
-![Waiting for project creation](/img/external/0B4b3JeP3t.gif)
+![The notification for the created project](/img/screenshots/google-cloud/03-project-created.png)
 
 Wait for the project to be created, then select it from the project menu.
 
@@ -152,11 +152,9 @@ Your new project is empty and needs API access configured.
 
 Click the hamburger menu (top-left) > **APIs & Services** > **Enabled APIs & services**.
 
-![Navigating to APIs & Services](/img/external/v3Flo-WBVG.gif)
-
 Find and enable **Gmail API** for your project.
 
-![Enabling Gmail API](/img/external/vz7Is1SAWe.gif)
+![The Gmail API in the API Library](/img/screenshots/google-cloud/04-gmail-api.png)
 
 :::info[Why Enable Gmail API for IMAP?]
 Enabling the Gmail API in the project is what makes the Gmail scopes, including `https://mail.google.com/`, selectable on the **Data Access** page of the Google Auth Platform. EmailEngine uses IMAP and SMTP for the email operations of this kind of account; it reads the signed-in user's address from the OpenID Connect ID token it receives with the OAuth2 tokens, and only calls the Gmail profile endpoint when that ID token carries no address.
@@ -178,11 +176,11 @@ The consent screen shown to users when they authorize EmailEngine to access thei
 
 Click hamburger menu > **APIs & Services** > **OAuth consent screen**, which opens the Google Auth Platform. In a project where it is not configured yet, click **Get started**.
 
-![Navigating to consent screen](/img/external/0h3kuzzsCN.gif)
+![The Google Auth Platform before it is configured](/img/screenshots/google-cloud/06-auth-platform-get-started.png)
 
 ### App Information
 
-![Configuring consent screen details](/img/external/FIRIMzunwz.gif)
+![App information: app name and user support email](/img/screenshots/google-cloud/07-app-information.png)
 
 Provide:
 
@@ -193,7 +191,7 @@ The app's home page and other branding details are on the **Branding** page.
 
 ### Audience
 
-![Selecting user type](/img/external/mT6n2spEgt.gif)
+![Choosing the audience](/img/screenshots/google-cloud/08-audience.png)
 
 **Internal:**
 
@@ -217,7 +215,7 @@ Add a **contact information** email address, accept the user data policy and cli
 
 Open the **Data Access** page, click **Add or remove scopes** and find `https://mail.google.com/` in the list.
 
-![Adding required scope](/img/external/BONjtoR9p6.gif)
+![The https://mail.google.com/ scope among the restricted scopes](/img/screenshots/google-cloud/11-data-access-saved.png)
 
 :::important[Required Scope for IMAP/SMTP]
 The `https://mail.google.com/` scope is **required for IMAP and SMTP access**.
@@ -231,11 +229,11 @@ Check the scope, click **Update**, then **Save**.
 
 Open the **Clients** page of the Google Auth Platform and click **Create client** (or, on **APIs & Services** > **Credentials**, **Create credentials** > **OAuth client ID**).
 
-![Creating OAuth credentials](/img/external/dd27iNGkH0.gif)
+![Creating a Web application client](/img/screenshots/google-cloud/13-create-client.png)
 
 ### Configure OAuth Client
 
-![Configuring OAuth client details](/img/external/5gMPcI0kJe.gif)
+![Authorized JavaScript origins and redirect URIs](/img/screenshots/google-cloud/14-client-uris.png)
 
 **Application type:** Web application
 
@@ -261,7 +259,7 @@ Click **Create**.
 
 ### Download Credentials
 
-![Downloading OAuth credentials](/img/external/4UhRTwH9yL.gif)
+![The new client with the Download JSON button](/img/screenshots/google-cloud/15-client-created.png)
 
 In the dialog that shows the new client, click **Download JSON** to save the credentials file. You'll need this file to configure EmailEngine.
 

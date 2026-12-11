@@ -49,15 +49,15 @@ Setting up the Gmail API takes more steps than IMAP:
 
 Go to [Google Cloud Console](https://console.cloud.google.com/) and open the project menu in the top navbar.
 
-![Creating a new Google Cloud project](/img/external/6V0B1AgnvU.gif)
+![The project menu with the New project button](/img/screenshots/google-cloud/01-project-picker.png)
 
 Click the "New project" button to start.
 
-![Naming your project](/img/external/owSQLNV1_5.gif)
+![Naming the new project](/img/screenshots/google-cloud/02-new-project.png)
 
 Name your project (e.g., "EmailEngine Gmail API").
 
-![Waiting for project creation](/img/external/0B4b3JeP3t.gif)
+![The notification for the created project](/img/screenshots/google-cloud/03-project-created.png)
 
 Wait for the project to be created, then select it from the project menu.
 
@@ -65,13 +65,11 @@ Wait for the project to be created, then select it from the project menu.
 
 Click the hamburger menu (top-left) > **APIs & Services** > **Enabled APIs & services**.
 
-![Navigating to APIs & Services](/img/external/v3Flo-WBVG.gif)
-
 ### Enable Gmail API
 
 Find and enable **Gmail API** for your project.
 
-![Enabling Gmail API](/img/external/vz7Is1SAWe.gif)
+![The Gmail API in the API Library](/img/screenshots/google-cloud/04-gmail-api.png)
 
 This allows EmailEngine to perform Gmail REST API requests.
 
@@ -79,7 +77,7 @@ This allows EmailEngine to perform Gmail REST API requests.
 
 For real-time change notifications, also find and enable **Cloud Pub/Sub API**.
 
-![Enabling Cloud Pub/Sub API](/img/external/KwfF06xSzN.gif)
+![The Cloud Pub/Sub API in the API Library](/img/screenshots/google-cloud/05-pubsub-api.png)
 
 :::info[Why Cloud Pub/Sub?]
 Gmail pushes change notifications (new messages, flag changes, etc.) to Google's Pub/Sub system, not directly to EmailEngine. EmailEngine sets up a Pub/Sub topic and subscription to receive these notifications and convert them into webhooks for your application.
@@ -97,11 +95,11 @@ The consent screen shown to users when they authorize EmailEngine is configured 
 
 Click hamburger menu > **APIs & Services** > **OAuth consent screen**, which opens the Google Auth Platform. In a project where it is not configured yet, click **Get started**.
 
-![Navigating to consent screen](/img/external/0h3kuzzsCN.gif)
+![The Google Auth Platform before it is configured](/img/screenshots/google-cloud/06-auth-platform-get-started.png)
 
 ### App Information
 
-![Configuring consent screen details](/img/external/FIRIMzunwz.gif)
+![App information: app name and user support email](/img/screenshots/google-cloud/07-app-information.png)
 
 Provide:
 
@@ -112,7 +110,7 @@ The app's home page and other branding details are on the **Branding** page.
 
 ### Audience
 
-![Selecting user type](/img/external/mT6n2spEgt.gif)
+![Choosing the audience](/img/screenshots/google-cloud/08-audience.png)
 
 **Internal:**
 
@@ -134,7 +132,7 @@ Add a **contact information** email address, accept the user data policy and cli
 
 Open the **Data Access** page, click **Add or remove scopes** and find `gmail.modify` in the list.
 
-![Adding required scope](/img/external/BONjtoR9p6.gif)
+![Selecting the gmail.modify scope](/img/screenshots/google-cloud/10-add-gmail-modify-scope.png)
 
 Check `gmail.modify`, click **Update**, then **Save**.
 
@@ -144,21 +142,21 @@ The `gmail.modify` scope is the default for Gmail API access. This is different 
 If Google's verification process determines you need different scopes (e.g., `gmail.readonly`, `gmail.send`, `gmail.labels`), see [Using Custom Scopes](#using-custom-scopes) below. After the app is registered in EmailEngine, its **Access** card lists every scope it requests, with a **Copy all** button, so you can add exactly those on the Data Access page.
 :::
 
-![Saving consent screen configuration](/img/external/THYy7q5W6Z.gif)
+![The saved scopes on the Data Access page](/img/screenshots/google-cloud/11-data-access-saved.png)
 
 ## Step 4: Create the OAuth Client for User Authentication
 
 Open the **Clients** page of the Google Auth Platform (also reachable as **APIs & Services** > **Credentials**).
 
-![Navigating to credentials page](/img/external/7bDFveWih1.gif)
+![The Clients page of the Google Auth Platform](/img/screenshots/google-cloud/12-clients.png)
 
 Click **Create client** (on the Credentials page, **Create credentials** > **OAuth client ID**).
 
-![Creating OAuth client ID](/img/external/dd27iNGkH0.gif)
+![Creating a Web application client](/img/screenshots/google-cloud/13-create-client.png)
 
 ### Configure OAuth Client
 
-![Configuring OAuth client details](/img/external/5gMPcI0kJe.gif)
+![Authorized JavaScript origins and redirect URIs](/img/screenshots/google-cloud/14-client-uris.png)
 
 **Application type:** Web application
 
@@ -178,7 +176,7 @@ Click **Create**.
 
 ### Download User Credentials
 
-![Downloading OAuth credentials](/img/external/4UhRTwH9yL.gif)
+![The new client with the Download JSON button](/img/screenshots/google-cloud/15-client-created.png)
 
 In the dialog that shows the new client, click **Download JSON**. Save this file - you'll need it to configure EmailEngine.
 
@@ -198,13 +196,15 @@ EmailEngine needs a service account with permissions to manage Pub/Sub topics an
 
 On the **Credentials** page, navigate to the **Service Account management** page.
 
-![Navigating to service accounts](/img/external/FztCvZP6it.gif)
+![The Service accounts page](/img/screenshots/google-cloud/16-service-accounts.png)
 
 Click **Create Service Account**.
 
 ### Configure Service Account
 
-![Creating service account](/img/external/M5HVdcmnY8.gif)
+![Naming the service account](/img/screenshots/google-cloud/17-create-service-account.png)
+
+![Granting the Pub/Sub Admin role](/img/screenshots/google-cloud/18-service-account-role.png)
 
 **Service account name:** Choose any name (e.g., "EmailEngine Pub/Sub Manager")
 
@@ -226,7 +226,9 @@ Click **Create** to finish.
 
 Once created, select the service account and navigate to **Manage Keys**.
 
-![Generating service account keys](/img/external/VtJcozUfxY.gif)
+![Add key > Create new key on the Keys tab](/img/screenshots/google-cloud/19-add-key-menu.png)
+
+![Choosing the JSON key type](/img/screenshots/google-cloud/20-create-json-key.png)
 
 Click **Add key** > **Create new key** > **JSON format**.
 
