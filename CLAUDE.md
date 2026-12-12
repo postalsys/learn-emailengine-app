@@ -213,7 +213,7 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
      - Message bodies are constants at the top of `capture-collapse-screenshots.js` - edit those to photograph a different client's quoting style
      - `EE_PORT=7098` if something already holds 7099, `EE_HEADED=1` to watch it, `EE_KEEP_RUNNING=1` to leave the instance up
 
-   Captured by hand, because they show other products: the Google Cloud console and Microsoft Entra steps (`static/img/external/*.gif`, `static/img/outlook/`), the Render dashboard, the Gmail category tabs and the Grafana dashboard.
+   Captured by hand, because they show other products: the Google Cloud console and Microsoft Entra steps (`static/img/screenshots/google-cloud/`, `static/img/screenshots/microsoft-entra/`, masked: no real account, tenant, client id or secret), the Render dashboard, the Gmail category tabs and the Grafana dashboard.
 
    **Running Screenshot Capture:**
 

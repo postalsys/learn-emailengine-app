@@ -60,17 +60,13 @@ The default `$filter` mode cannot search `to`, `cc`, `bcc`, body text or message
 
 ## Step 1: Create Microsoft Entra Application
 
-Go to [Azure Portal](https://portal.azure.com/) and navigate to **Microsoft Entra ID > App Registrations**.
+Go to [Azure Portal](https://portal.azure.com/), navigate to **Microsoft Entra ID > App registrations** and click **New registration**.
 
-![Navigate to Microsoft Entra App Registrations](/img/outlook/out001.gif)
-
-Click **New registration**.
-
-![Click New registration button](/img/outlook/out002.gif)
+![App registrations page with the New registration button](/img/screenshots/microsoft-entra/01-app-registrations.png)
 
 ## Step 2: Configure Application Registration
 
-![Application registration form](/img/outlook/out003.gif)
+![Application registration form](/img/screenshots/microsoft-entra/03-register-application.png)
 
 ### Application Name
 
@@ -78,32 +74,38 @@ Choose a name that users will see in the authorization form. Make it clear and r
 
 ### Supported Account Types
 
-Choose who can use this application:
+Choose who can use this application from the **Supported account types** dropdown:
 
-**Personal Microsoft accounts only:**
+![Supported account types dropdown](/img/screenshots/microsoft-entra/02-account-types.png)
 
-- Only free @hotmail.com, @outlook.com, @live.com accounts
-- Select: "Personal Microsoft accounts only"
+**Single tenant only:**
 
-**Single tenant (organization only):**
+- Only accounts from your own Microsoft 365 organization
+- Select: "Single tenant only - *your organization*"
 
-- Only accounts from your Microsoft 365 organization
-- Select: "Accounts in this organizational directory only"
+**Multiple Entra ID tenants:**
 
-**Multi-tenant (any organization):**
-
-- Any Microsoft 365 organization account
+- Microsoft 365 accounts from other organizations
 - Does NOT include personal Microsoft accounts
-- Select: "Accounts in any organizational directory"
+- Select: "Multiple Entra ID tenants"
 
-**Multi-tenant + personal accounts:**
+**Any Entra ID tenant and personal accounts:**
 
 - Both Microsoft 365 and personal accounts
 - Most flexible option
-- Select: "Accounts in any organizational directory and personal Microsoft accounts"
+- Select: "Any Entra ID Tenant + Personal Microsoft accounts"
+
+**Personal accounts only:**
+
+- Only free @hotmail.com, @outlook.com, @live.com accounts
+- Select: "Personal accounts only"
 
 :::tip[Recommended Setting]
-For maximum compatibility, select **"Accounts in any organizational directory and personal Microsoft accounts"** unless you have specific requirements.
+For maximum compatibility, select **"Any Entra ID Tenant + Personal Microsoft accounts"** unless you have specific requirements.
+:::
+
+:::info[Users from other organizations]
+Microsoft does not let users of another organization consent to a newly registered multi-tenant application until its publisher is verified. Until then, an administrator of that organization has to grant consent for them. Accounts of your own organization are not affected.
 :::
 
 ### Microsoft Cloud Environments
@@ -235,7 +237,7 @@ Click **Register** to create the application.
 
 ## Step 3: Copy Application (Client) ID
 
-![Application overview page with client ID](/img/outlook/out004.gif)
+![Application overview page with client ID](/img/screenshots/microsoft-entra/04-overview.png)
 
 On the application overview page, find and copy the **Application (client) ID**. You'll need this for EmailEngine configuration.
 
@@ -245,11 +247,11 @@ Keep this page open - you'll come back to it.
 
 Click **API permissions** in the left menu.
 
-![API permissions page](/img/outlook/out005.gif)
+![API permissions page](/img/screenshots/microsoft-entra/05-api-permissions.png)
 
 By default, only `User.Read` permission exists. Click **Add a permission**.
 
-![Adding permission button](/img/outlook/out006.gif)
+![Request API permissions panel](/img/screenshots/microsoft-entra/06-request-api-permissions.png)
 
 Select **Microsoft Graph** and then **Delegated permissions**.
 
@@ -261,7 +263,7 @@ Make sure you select the **Delegated permissions** tab, not **Application permis
 
 Add these permissions:
 
-![Searching for and selecting IMAP permissions](/img/outlook/out007.gif)
+![Searching for and selecting IMAP permissions](/img/screenshots/microsoft-entra/07-select-imap-permissions.png)
 
 - `IMAP.AccessAsUser.All` - For IMAP access
 - `SMTP.Send` - For sending emails via SMTP
@@ -290,17 +292,17 @@ An EmailEngine OAuth2 app requests one set of mail scopes, selected by its **Con
 
 If the EmailEngine app will have calendar, contacts or tasks access, also add the matching delegated Graph permissions: `Calendars.Read` or `Calendars.ReadWrite`, `Contacts.Read` or `Contacts.ReadWrite`, `Tasks.Read` or `Tasks.ReadWrite`. They apply to both backends. The **Access** card of the EmailEngine app lists the exact set it requests. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
 
-Verify all required permissions are listed, then continue to the next step.
+Click **Add permissions**, then verify all required permissions are listed:
+
+![Configured delegated permissions for the IMAP/SMTP backend](/img/screenshots/microsoft-entra/08-permissions-added.png)
+
+If the application is only for accounts of your own organization, you can click **Grant admin consent for *your organization*** so that its users are not asked to consent when they connect.
 
 ## Step 5: Create Client Secret
 
-Click **Certificates & secrets** in the left menu.
+Click **Certificates & secrets** in the left menu, then **New client secret**.
 
-![Certificates & secrets page](/img/outlook/out008.gif)
-
-Click **New client secret**.
-
-![New client secret](/img/outlook/out009.gif)
+![Adding a new client secret](/img/screenshots/microsoft-entra/09-add-client-secret.png)
 
 ### Configure Secret
 
@@ -327,6 +329,8 @@ The secret value is only shown once. Copy it immediately - you cannot retrieve i
 
 Copy the value from the **Value** column (NOT the "Secret ID").
 
+![Created client secret with its value and secret ID](/img/screenshots/microsoft-entra/10-client-secret-created.png)
+
 ## Step 6: Enable IMAP/SMTP (If Using IMAP Backend)
 
 :::info[Only for IMAP/SMTP Backend]
@@ -335,15 +339,19 @@ Skip this step if you're using MS Graph API as your backend.
 
 If you're managing a Microsoft 365 organization and EmailEngine cannot connect via IMAP/SMTP, you may need to enable these protocols manually.
 
-![Enabling IMAP and SMTP in Microsoft 365 admin center](/img/outlook/enable-imap-smtp.gif)
+![Manage email apps panel in the Microsoft 365 admin center](/img/screenshots/microsoft-entra/11-manage-email-apps.png)
 
 1. Navigate to [https://admin.microsoft.com/](https://admin.microsoft.com/)
 2. Go to **Users > Active users**
-3. Select a user
-4. Navigate to **Mail** settings
-5. Enable **IMAP** and **SMTP AUTH**
+3. Select a user and open the **Mail** tab
+4. Click **Manage email apps**
+5. Check **IMAP** and **Authenticated SMTP**, then click **Save changes**
 
 You may need to do this for each user or configure organization-wide settings.
+
+:::warning[SMTP AUTH is off by default in newer tenants]
+If sending fails with `535 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Tenant`, SMTP AUTH is turned off for the whole organization. Enabling **Authenticated SMTP** for the user as above overrides that, and the change can take up to an hour to apply. Alternatively, use the MS Graph API backend, which does not need SMTP AUTH.
+:::
 
 ## Step 7: Configure EmailEngine
 
