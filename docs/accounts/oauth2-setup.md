@@ -172,6 +172,8 @@ The form is split into cards, top to bottom. Which cards appear depends on the p
   - **Supported account types** (Outlook delegated): a dropdown with **Work, school and personal Microsoft accounts** (`common`, the default for a new app), **Work and school accounts from any organization** (`organizations`), **Personal Microsoft accounts only** (`consumers`), and **Work and school accounts from one organization**, which reveals a **Directory (tenant) ID** field. Stored as `authority` in the API
   - **Directory (tenant) ID** (Outlook application): required, because application access always works in one tenant
 
+  Since v2.96.0, the page of a saved Outlook app also shows when its client secret expires, read from Microsoft Entra, and warns from 30 days before the date. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry)
+
   The **Redirect URL** is your Service URL + `/oauth`, pre-filled from the `serviceUrl` setting, with a copy button. Change it only if you run your own OAuth2 flow
 - **Change notifications** (API connection only): for a Gmail API app, **No Pub/Sub** (changes are checked about every 10 minutes) or **Real time with Cloud Pub/Sub**, which links a Pub/Sub app of the same Google Cloud project; for an MS Graph API app, the two endpoints Microsoft Graph posts change notifications to
 - **Pub/Sub topic** (Cloud Pub/Sub only): optional **Topic name** and **Subscription name**; left empty, EmailEngine generates them. The service account needs the `Pub/Sub Admin` role in the project

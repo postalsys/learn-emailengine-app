@@ -545,6 +545,12 @@ EmailEngine sets these headers on every delivery:
 | `exportCompleted` | A bulk message export finished |
 | `exportFailed` | A bulk message export failed |
 
+### OAuth2 App Events
+
+| Event | Trigger |
+|-------|---------|
+| `oauthSecretExpiring` | The client secret of a Microsoft OAuth2 app expires within 30 days, within 7 days, or has expired. Since v2.96.0. `account` is `null`; never sent to a webhook URL set on an account. See [oauthSecretExpiring](/docs/webhooks/oauthsecretexpiring) |
+
 ### Calendar, Contacts and Tasks Events
 
 Since v2.93.0, while the calendar, contacts and tasks feature is on and the account syncs them (`calendarSync`, `contactSync`, `taskSync`). An instance started with `EENGINE_CALENDAR_CONTACTS_ENABLED=false` has none of these. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).

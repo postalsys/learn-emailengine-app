@@ -24,7 +24,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 
 | Aspect | Details |
 |--------|---------|
-| Reference version | EmailEngine 2.95.0 (the OpenAPI spec this page is checked against) |
+| Reference version | EmailEngine 2.96.0 (the OpenAPI spec this page is checked against) |
 | API Style | RESTful JSON |
 | Authentication | Bearer token (`Authorization: Bearer TOKEN`) |
 | Base URL | `https://emailengine.example.com/v1` (a fresh local install listens on `http://127.0.0.1:3000`) |
@@ -245,8 +245,8 @@ Since 2.92.0 webhook routes can be written through the API (before that, only in
 |--------|----------|-------------|
 | `GET` | `/v1/oauth2` | List OAuth2 apps |
 | `POST` | `/v1/oauth2` | Register OAuth2 app |
-| `GET` | `/v1/oauth2/{app}` | Get OAuth2 app |
-| `PUT` | `/v1/oauth2/{app}` | Update OAuth2 app |
+| `GET` | `/v1/oauth2/{app}` | Get OAuth2 app. Microsoft apps carry `secretExpiry` (`expiresAt`, `daysLeft`, `level`, `source`, `status`, `reason`) since 2.96.0 |
+| `PUT` | `/v1/oauth2/{app}` | Update OAuth2 app. `clientSecretExpiresAt` sets the client secret expiry by hand for a Microsoft app whose date EmailEngine cannot read (since 2.96.0) |
 | `DELETE` | `/v1/oauth2/{app}` | Delete OAuth2 app |
 | `POST` | `/v1/oauth2/{app}/verify` | Verify OAuth2 app setup (read-only diagnostic) |
 
@@ -535,6 +535,14 @@ Replies and forwards go through the `reference` block on `send_message` and `cre
 |-------|-------------|-------------------|
 | `exportCompleted` | Export finished successfully | `data.exportId`, `data.messagesExported`, `data.bytesWritten` |
 | `exportFailed` | Export failed | `data.exportId`, `data.error` |
+
+### OAuth2 App Events
+
+Since 2.96.0. About an OAuth2 app, not an account: `account` is `null`, and the event goes only to the global webhook URL and to webhook routes not bound to an account.
+
+| Event | Description | Key Payload Fields |
+|-------|-------------|-------------------|
+| `oauthSecretExpiring` | A Microsoft OAuth2 app's client secret expires within 30 days, within 7 days, or has expired; sent once per secret at each | `data.app`, `data.expiresAt`, `data.daysLeft`, `data.level` (`warning`, `danger`, `expired`), `data.source` (`graph`, `manual`) |
 
 ### Calendar, Contacts and Tasks Events
 

@@ -633,6 +633,34 @@ An export stopped with an error. There is no resume; start a new export.
 
 Key fields: `data.exportId`, `data.error`, `data.errorCode` (optional), `data.phase` (`pending` before indexing started, `indexing`, `exporting`, or `unknown` when the export record could not be read), `data.messagesExported`, `data.messagesQueued`. Full schema: [exportFailed](/docs/webhooks/exportfailed).
 
+## OAuth2 App Events
+
+Events about an OAuth2 app rather than an account. Their `account` is `null`, and they go only to the global webhook URL and to webhook routes not bound to an account.
+
+### oauthSecretExpiring
+
+Since v2.96.0. The client secret of a Microsoft OAuth2 app expires within 30 days (`warning`), within 7 days (`danger`), or has expired (`expired`). Sent once per secret at each of the three.
+
+```json
+{
+  "serviceUrl": "https://emailengine.example.com",
+  "event": "oauthSecretExpiring",
+  "account": null,
+  "date": "2027-05-31T09:12:44.000Z",
+  "data": {
+    "app": "AAABhaBPHscAAAAH",
+    "name": "Production Outlook",
+    "provider": "outlook",
+    "expiresAt": "2027-06-30T09:00:00.000Z",
+    "daysLeft": 30,
+    "level": "warning",
+    "source": "graph"
+  }
+}
+```
+
+Key fields: `data.app`, `data.name`, `data.provider` (`outlook` or `outlookService`), `data.expiresAt`, `data.daysLeft`, `data.level` (`warning`, `danger`, `expired`), `data.source` (`graph` when read from Microsoft Entra, `manual` when entered by hand). Full schema: [oauthSecretExpiring](/docs/webhooks/oauthsecretexpiring).
+
 ## Calendars, Contacts and Tasks
 
 Since v2.93.0, EmailEngine syncs the calendars, address books and task lists of the accounts that have them and sends these events when something changes at the provider. They are sent only while the calendar, contacts and tasks feature is on (`EENGINE_CALENDAR_CONTACTS_ENABLED`, on by default) and the account syncs that kind of data (`calendarSync`, `contactSync`, `taskSync` on the account). The first sync of a collection is silent, so connecting an account does not announce everything it already holds. None of these events carries a `path` or `specialUse`. Payload details and the per-provider behavior are in [Calendar, contact and task webhooks](/docs/calendars-contacts/webhooks).
@@ -690,6 +718,7 @@ A `*Reset` event means previously stored ids for that collection may no longer m
 | `mailboxReset` | Mailbox | Stored message IDs for a folder are no longer valid |
 | `exportCompleted` | Export | Export finished |
 | `exportFailed` | Export | Export failed |
+| `oauthSecretExpiring` | OAuth2 app | Client secret of a Microsoft OAuth2 app expires within 30 days, within 7 days, or has expired (since v2.96.0) |
 | `calendarEventNew`, `calendarEventUpdated`, `calendarEventDeleted` | Calendar | Event created, changed or deleted |
 | `calendarNew`, `calendarDeleted`, `calendarReset` | Calendar | Calendar added, removed or resynced |
 | `contactNew`, `contactUpdated`, `contactDeleted` | Contacts | Contact created, changed or deleted |

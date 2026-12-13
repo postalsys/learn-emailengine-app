@@ -36,6 +36,7 @@ Quick lookup tables for common EmailEngine configuration and API usage.
 | `listSubscribe` | Subscribe request | User re-subscribed to a list |
 | `exportCompleted` | Export finished | A mailbox export job completed successfully |
 | `exportFailed` | Export failed | A mailbox export job stopped with an error |
+| `oauthSecretExpiring` | Client secret expiring | A Microsoft OAuth2 app's client secret expires within 30 days, within 7 days, or has expired; `account` is `null` (since v2.96.0) |
 | `calendarEventNew`, `calendarEventUpdated`, `calendarEventDeleted` | Calendar event changed | An event was created, changed or deleted at the provider |
 | `calendarNew`, `calendarDeleted`, `calendarReset` | Calendar changed | A calendar was added, removed, or synced again from the start |
 | `contactNew`, `contactUpdated`, `contactDeleted` | Contact changed | A contact was created, changed or deleted |

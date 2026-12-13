@@ -96,6 +96,7 @@ For delegated access setup, see [Setting Up Outlook and Microsoft 365](./outlook
 
 - The Azure portal issues client secrets with a lifetime of up to 24 months
 - Must be rotated before expiration to avoid service disruption
+- Since v2.96.0, EmailEngine reads the expiry date from Microsoft Entra and warns from 30 days before it; see [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry)
 
 ## Step 1: Create Microsoft Entra Application
 
@@ -175,7 +176,7 @@ The secret value is only shown once. Copy it immediately after creation - you ca
 Copy the value from the **Value** column (not the "Secret ID").
 
 :::tip[Secret Expiration Reminder]
-Set a calendar reminder to rotate the client secret before it expires. When the secret expires, **all accounts** using this OAuth2 application will fail to authenticate until a new secret is configured in EmailEngine.
+When the secret expires, **all accounts** using this OAuth2 application will fail to authenticate until a new secret is configured in EmailEngine. Since v2.96.0, EmailEngine shows the expiry date on the app's page, warns in the admin interface from 30 days before it, and sends the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry).
 :::
 
 ## Step 5: Configure EmailEngine
@@ -427,7 +428,7 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 **Do:**
 
 - Store client secrets in secret management systems (Azure Key Vault, AWS Secrets Manager, HashiCorp Vault)
-- Set calendar reminders for secret rotation before expiration
+- Rotate secrets before they expire; since v2.96.0, EmailEngine warns from 30 days ahead
 - Use separate Microsoft Entra applications for different environments (dev/staging/prod)
 - Monitor Microsoft Entra sign-in logs for unusual activity
 
@@ -451,7 +452,7 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 
 - Enable Microsoft Entra audit logs for the application
 - Monitor EmailEngine account states for authentication errors
-- Set up alerts for client secret expiration
+- Alert on client secret expiry, with the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook or the `oauth2_secret_expiry_timestamp_seconds` [metric](/docs/advanced/monitoring#microsoft-client-secrets)
 - Review the list of accessed mailboxes regularly
 
 :::warning[Enable Field Encryption]

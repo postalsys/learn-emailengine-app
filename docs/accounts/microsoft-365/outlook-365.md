@@ -316,7 +316,7 @@ Click **Certificates & secrets** in the left menu, then **New client secret**.
 - Custom
 
 :::tip[Secret Expiration]
-When the secret expires, your application will stop working until you generate a new secret and update EmailEngine. Choose a longer expiration for production, but set a reminder to rotate it before expiry.
+When the secret expires, your application will stop working until you generate a new secret and update EmailEngine. Choose a longer expiration for production. Since v2.96.0, EmailEngine reads the expiry date from Microsoft Entra and warns from 30 days before it; see [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry).
 :::
 
 Click **Add**.
@@ -592,7 +592,9 @@ An account whose refresh keeps failing for longer than [`EENGINE_MAX_IMAP_AUTH_F
 Which events invalidate a Microsoft refresh token, and how long an idle one lives, is covered on the [OAuth2 token management](/docs/accounts/oauth2-token-management) page.
 
 :::danger[Client Secret Expiration]
-Microsoft OAuth2 **client secrets expire**; the Azure portal offers lifetimes of up to 24 months. When the secret expires, **all accounts** using that OAuth2 app fail at their next token refresh. Monitor expiration dates in Microsoft Entra and rotate secrets before they expire.
+Microsoft OAuth2 **client secrets expire**; the Azure portal offers lifetimes of up to 24 months. When the secret expires, **all accounts** using that OAuth2 app fail at their next token refresh. Rotate secrets before they expire.
+
+Since v2.96.0, EmailEngine reads each app's secret expiry from Microsoft Entra, without extra API permissions, and shows it on the app's page under **Client secret expires**. It warns in the admin interface from 30 days before the date, sends the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook at 30 days, 7 days and on expiry, and exposes the date as `secretExpiry` in the API and as the `oauth2_secret_expiry_timestamp_seconds` metric. Where it cannot read the date, the page says why and accepts it by hand. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry).
 :::
 
 [Learn more about OAuth2 token management →](/docs/accounts/oauth2-token-management)

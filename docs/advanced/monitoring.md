@@ -254,6 +254,7 @@ The tables below list every metric EmailEngine registers, from `lib/metrics.js`.
 | `outlook_subscriptions` | Gauge | `status` | MS Graph change-notification subscriptions by state: `valid`, `expired`, `unset`, `failed`, `pending` |
 | `outlook_missed_recovery` | Counter | `reason`, `outcome` | MS Graph missed-notification recovery passes. `reason` names what asked for the pass, for example `periodic` (the timer set by `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`), `missed` (a Graph `missed` lifecycle event) or `manual`; `outcome` is `recovered` when the pass found messages no change notification had announced, `none` otherwise. Since v2.82.1 |
 | `outlook_missed_recovered_messages` | Counter | `reason` | New messages announced by a recovery pass instead of by a change notification. Since v2.82.1 |
+| `oauth2_secret_expiry_timestamp_seconds` | Gauge | `app`, `provider`, `source` | When the client secret of a Microsoft OAuth2 app expires, as a Unix timestamp. `app` is the app ID, `provider` is `outlook` or `outlookService`, `source` is `graph` (read from Microsoft Entra) or `manual` (entered by hand). Only apps whose date is known have a series. Updated every 10 minutes, the first time a minute after EmailEngine starts. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry). Since v2.96.0 |
 
 The OAuth2 and subscription metrics, along with the Grafana dashboard, were added in EmailEngine v2.59.0.
 
@@ -427,6 +428,14 @@ imap_connections{status=~"authenticationError|connectError|disconnected"}
 
 A rising `authenticationError` count is usually expired credentials; see [Account troubleshooting](/docs/accounts/troubleshooting).
 
+### Microsoft Client Secrets
+
+```promql
+oauth2_secret_expiry_timestamp_seconds - time() < 30 * 86400
+```
+
+Fires for every Microsoft OAuth2 app whose client secret expires within 30 days. When the secret expires, every account on that app fails authentication until a new secret is saved. The [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook reports the same thresholds without Prometheus.
+
 ### Webhook Queue Depth
 
 ```promql
@@ -536,6 +545,14 @@ groups:
         annotations:
           summary: "Queue processing stalled"
           description: "Queue {{ $labels.queue }} has waiting jobs but nothing is completing"
+
+      - alert: EmailEngineOAuthSecretExpiring
+        expr: oauth2_secret_expiry_timestamp_seconds - time() < 30 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "Microsoft client secret expiring"
+          description: "The client secret of OAuth2 app {{ $labels.app }} expires in {{ $value | humanizeDuration }}"
 
       - alert: EmailEngineRedisEvictions
         expr: increase(redis_evicted_keys_total[10m]) > 0

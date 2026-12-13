@@ -236,7 +236,7 @@ Because a timed-out or failed attempt is retried, your endpoint will sometimes r
 
 ## Webhook Events
 
-Every event name EmailEngine can send is listed, with its payload, on the [Webhook Events Reference](/docs/reference/webhook-events). The events fall into the same six categories the event pickers in the admin interface use, and each event has its own page:
+Every event name EmailEngine can send is listed, with its payload, on the [Webhook Events Reference](/docs/reference/webhook-events). The events fall into the same categories the event pickers in the admin interface use, and each event has its own page:
 
 | Group | Events | Sent when |
 | --- | --- | --- |
@@ -246,6 +246,7 @@ Every event name EmailEngine can send is listed, with its payload, on the [Webho
 | Account and connection | [accountAdded](/docs/webhooks/accountadded), [accountInitialized](/docs/webhooks/accountinitialized), [accountDeleted](/docs/webhooks/accountdeleted), [authenticationSuccess](/docs/webhooks/authenticationsuccess), [authenticationError](/docs/webhooks/authenticationerror), [connectError](/docs/webhooks/connecterror) | An account is registered, finishes its first sync, is removed, or its login or connection succeeds or fails |
 | Tracking and lists | [trackOpen](/docs/webhooks/trackopen), [trackClick](/docs/webhooks/trackclick), [listUnsubscribe](/docs/webhooks/listunsubscribe), [listSubscribe](/docs/webhooks/listsubscribe) | A recipient opens a tracked message, clicks a tracked link, or unsubscribes from or re-subscribes to a list |
 | Exports | [exportCompleted](/docs/webhooks/exportcompleted), [exportFailed](/docs/webhooks/exportfailed) | A bulk export finishes or fails |
+| OAuth2 apps | [oauthSecretExpiring](/docs/webhooks/oauthsecretexpiring) | The client secret of a Microsoft OAuth2 app expires within 30 days, within 7 days, or has expired. Since v2.96.0. `account` is `null`, and the event never goes to a webhook URL set on an account |
 
 ## Testing Webhooks
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "EmailEngine",
   "description": "Self-hosted email API gateway providing REST API access to email accounts via IMAP, SMTP, Gmail API, and Microsoft Graph API, and since 2.93.0 to their calendars, contacts and tasks via Microsoft Graph, the Google APIs, and CalDAV and CardDAV",
-  "version": "2.95.0",
+  "version": "2.96.0",
   "documentationUrl": "https://learn.emailengine.app/",
   "openApiSpec": "https://go.emailengine.app/swagger.json",
   "agentResources": {
@@ -159,10 +159,10 @@
     "oauth2Apps": {
       "description": "Configure OAuth2 applications for Gmail, Outlook, and Mail.ru",
       "endpoints": [
-        {"method": "GET", "path": "/v1/oauth2", "description": "List OAuth2 apps"},
-        {"method": "POST", "path": "/v1/oauth2", "description": "Register app"},
-        {"method": "GET", "path": "/v1/oauth2/{app}", "description": "Get app"},
-        {"method": "PUT", "path": "/v1/oauth2/{app}", "description": "Update app"},
+        {"method": "GET", "path": "/v1/oauth2", "description": "List OAuth2 apps. Microsoft apps carry secretExpiry, the client secret expiry read from Microsoft Entra or entered by hand (since 2.96.0)"},
+        {"method": "POST", "path": "/v1/oauth2", "description": "Register app. clientSecretExpiresAt sets the client secret expiry of a Microsoft app by hand, used only while EmailEngine cannot read it (since 2.96.0)"},
+        {"method": "GET", "path": "/v1/oauth2/{app}", "description": "Get app. Microsoft apps carry secretExpiry: expiresAt, daysLeft, level (ok, warning, danger, expired), source (graph, manual), status, reason (since 2.96.0)"},
+        {"method": "PUT", "path": "/v1/oauth2/{app}", "description": "Update app. clientSecretExpiresAt sets or clears (null) the manual client secret expiry of a Microsoft app (since 2.96.0)"},
         {"method": "DELETE", "path": "/v1/oauth2/{app}", "description": "Delete app"},
         {"method": "POST", "path": "/v1/oauth2/{app}/verify", "description": "Verify app setup step by step (read-only diagnostic; optional account address enables live mailbox checks for service-account apps)"}
       ]
@@ -499,6 +499,7 @@
     {"event": "listSubscribe", "category": "tracking", "description": "User re-subscribed"},
     {"event": "exportCompleted", "category": "export", "description": "Bulk message export completed successfully"},
     {"event": "exportFailed", "category": "export", "description": "Bulk message export failed"},
+    {"event": "oauthSecretExpiring", "category": "oauth2-app", "description": "The client secret of a Microsoft OAuth2 app expires within 30 days, within 7 days, or has expired. account is null; sent only to the global webhook and to routes not bound to an account. Since 2.96.0"},
     {"event": "calendarEventNew", "category": "calendars-contacts-tasks", "description": "A calendar event was created. Since 2.93.0"},
     {"event": "calendarEventUpdated", "category": "calendars-contacts-tasks", "description": "A calendar event was changed. Since 2.93.0"},
     {"event": "calendarEventDeleted", "category": "calendars-contacts-tasks", "description": "A calendar event, or one occurrence of a series, was deleted. Since 2.93.0"},

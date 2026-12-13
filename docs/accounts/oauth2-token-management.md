@@ -279,7 +279,7 @@ EmailEngine automatically uses refresh tokens to obtain new access tokens, which
 Microsoft OAuth2 **client secrets expire** and must be renewed regularly. The expiry is chosen when the secret is created in Microsoft Entra, and the portal allows at most **24 months**. When a client secret expires, EmailEngine can no longer refresh access tokens, causing **all accounts using that OAuth2 app to fail** immediately.
 
 **To prevent service disruption:**
-1. Monitor client secret expiration in Microsoft Entra: **Certificates & secrets** section
+1. Watch the expiry date. Since v2.96.0, EmailEngine reads it from Microsoft Entra and warns from 30 days ahead; see [Microsoft client secret expiry](#client-secret-expiry)
 2. Generate a new client secret **before** the current one expires
 3. Update EmailEngine configuration with the new client secret
 4. Microsoft Entra allows multiple active secrets simultaneously, so you can add the new secret before removing the old one
@@ -297,6 +297,85 @@ Microsoft OAuth2 **client secrets expire** and must be renewed regularly. The ex
 | ------------- | ------------ | ------------------------------------------------------------- | ------------------------ |
 | **Google**    | 1 hour       | No fixed lifetime; invalidated by the conditions listed above | Expires after 6 months   |
 | **Microsoft** | 1 hour       | Replaced on every refresh; invalidated by the conditions above | Expires after 90 days    |
+
+## Microsoft Client Secret Expiry {#client-secret-expiry}
+
+Since v2.96.0, EmailEngine finds out when the client secret of each Microsoft OAuth2 app (providers `outlook` and `outlookService`) expires, and warns before the date. Apps of other providers are not checked.
+
+### How EmailEngine reads the date
+
+An app registration can read itself in Microsoft Entra without any API permission. EmailEngine requests a client credentials token for the app and reads the app's registration from Microsoft Graph, which lists every client secret with its end date and a hint, the first three characters of the secret. The secret whose hint matches the one EmailEngine holds is the one it reports, so the other secrets an app has while it is being rotated are left out. When two secrets share the hint, the earlier end date is used. When Microsoft Graph lists no hints at all, the earliest end date stands in.
+
+The registration exists only in the app's home tenant:
+
+- An app with a **Directory (tenant) ID** (every Outlook application app, and a delegated app limited to one organization) is looked up in that tenant
+- An app whose **Supported account types** are `common`, `organizations` or `consumers` is looked up in the home tenant found on an earlier check, then in the tenants of a random sample of up to 20 of its accounts, then in the tenant that the app's service principal names as its owner
+
+EmailEngine checks an app when it is created, when it is saved with a new client secret, client ID, tenant or Azure cloud environment, and once a day after that. Use **Check now** on the app's page to check at once.
+
+A check that fails never marks the app or its accounts as failing authentication. A network error keeps the date read by the previous check.
+
+### Warnings in the admin interface
+
+The app's page in **OAuth2 Apps** has a **Client secret expires** row in its Credentials list, with the date, where it came from (read from Microsoft Entra, with the time of the last check, or entered by hand) and a status badge: **Valid**, **Expires in N days**, **Expired**, **Not listed**, **Not checked yet** or **Expiry unknown**.
+
+From 30 days before the date:
+
+- The app's page shows a notice with a **Replace secret** button, which opens the app form
+- The OAuth2 Apps list shows a badge with the days left under the app's status
+- The page of each account that uses the app shows a key icon beside the app, with the alert text as its tooltip
+- Every admin page shows an alert: "The client secret of OAuth2 app "My App" expires in 12 days"
+
+The alerts are warnings until 7 days are left, and danger alerts from 7 days on and after the secret has expired. Once Microsoft refuses the expired secret, the app's authentication failure alert takes the place of the expiry alert. With [`EENGINE_DISABLE_SETUP_WARNINGS`](/docs/configuration/environment-variables#security--access-control) set, only the danger alerts are shown.
+
+**Not listed** means Microsoft Entra lists the app's secrets, but not the one EmailEngine holds: the secret was deleted there, or the stored secret belongs to another app. It is shown as a warning.
+
+To replace a secret, create a new one under **Certificates & secrets** in the Microsoft Entra admin center, paste its **Value** into the app form in EmailEngine and save. The accounts keep working without signing in again, and EmailEngine reads the new secret's date shortly after the save.
+
+### When the date cannot be read {#client-secret-expiry-manual}
+
+When the check cannot read the date, the app's page says why and offers an **Expiry date** field. Enter the date shown under **Certificates & secrets** in the Microsoft Entra admin center and click **Save date**; EmailEngine then warns ahead of that date the same way. A date read from Microsoft Entra takes precedence over the entered one, which is used only while the check cannot read it. Saving the app with a new client secret clears the entered date, unless the same save sets a new one.
+
+| Reason (`secretExpiry.reason`) | Shown as |
+| --- | --- |
+| `tenantUnknown` | EmailEngine could not find the app's home tenant, where its registration and secrets are listed: none of the app's accounts belongs to it, and personal Microsoft accounts cannot look it up |
+| `conditionalAccess` | A Conditional Access policy blocked the token request EmailEngine makes to read the date |
+| `secretRejected` | Microsoft Entra refused the client secret |
+| `forbidden` | Microsoft Graph refused to list the app registration |
+| `network` | Microsoft Entra could not be reached |
+| `failed` | The request to Microsoft Entra failed |
+
+`tenantUnknown` is the usual case for a multi-tenant app that has no work or school account from its home tenant yet, including an app whose accounts are all personal Microsoft accounts.
+
+Through the API, send the date as `clientSecretExpiresAt` when [creating](/docs/api/post-v-1-oauth-2) or [updating](/docs/api/put-v-1-oauth-2-app) the app. It takes an ISO 8601 date; a date without a time is the start of that day in UTC, and `null` or an empty string clears it:
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/oauth2/AAABhaBPHscAAAAH" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"clientSecretExpiresAt": "2027-06-30"}'
+```
+
+### Reading the date from the API, webhooks and metrics
+
+- **API:** [`GET /v1/oauth2/{app}`](/docs/api/get-v-1-oauth-2-app) and the [app list](/docs/api/get-v-1-oauth-2) carry a `secretExpiry` object on Microsoft apps:
+
+  | Field | Description |
+  | --- | --- |
+  | `expiresAt` | When the client secret expires, or `null` when that is not known |
+  | `daysLeft` | Whole days left, rounded up; `0` once expired |
+  | `level` | `ok`, `warning` (30 days or fewer left), `danger` (7 days or fewer), `expired`, or `null` when the date is not known. `warning` also for a secret that is not listed |
+  | `source` | `graph` when read from Microsoft Entra, `manual` when entered by hand |
+  | `status` | Outcome of the last check: `ok`, `notListed`, `unavailable` or `unchecked` |
+  | `reason` | Why the last check could not read the date (see the table above) |
+  | `reasonMessage` | The reason as a sentence |
+  | `checkedAt` | When Microsoft Entra was last asked |
+  | `matched` | How the secret was picked out: `hint`, or `earliest` when Microsoft Graph listed no hints |
+
+  The entered date is returned as `clientSecretExpiresAt`.
+
+- **Webhook:** the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) event is sent when the secret has 30 days left, 7 days left, and when it has expired.
+- **Metric:** the `oauth2_secret_expiry_timestamp_seconds` gauge carries the date as a Unix timestamp, for alerting in your own monitoring. See [Monitoring](/docs/advanced/monitoring#oauth2-metrics).
 
 ## Using Tokens with Provider APIs
 
@@ -438,4 +517,5 @@ You can cache a token in your application until its `expires` time. Requesting i
 - [Gmail API scopes](/docs/accounts/gmail/gmail-api-scopes) - What each Google scope combination allows
 - [Authentication server](/docs/accounts/authentication-server) - Keeping token management outside EmailEngine entirely
 - [authenticationError webhook](/docs/webhooks/authenticationerror) - Being told when a token stops working
+- [oauthSecretExpiring webhook](/docs/webhooks/oauthsecretexpiring) - Being told before a Microsoft client secret expires
 - [Managing accounts](/docs/accounts/managing-accounts) - Re-enabling an account that was parked
