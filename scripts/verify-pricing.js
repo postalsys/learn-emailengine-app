@@ -243,6 +243,23 @@ function parseRegionBody(body) {
     }
 }
 
+// The payload with every formatted block replaced by the numbers it shows.
+const numericFormatted = payload => {
+    const numeric = block => (block && block.prices ? Object.assign({}, block, { formatted: Object.assign({}, block.prices) }) : block);
+    const out = numeric(payload);
+    if (payload.monthly) {
+        out.monthly = numeric(payload.monthly);
+    }
+    if (payload.tiers && payload.tiers.starter) {
+        const starter = numeric(payload.tiers.starter);
+        if (starter.monthly) {
+            starter.monthly = numeric(starter.monthly);
+        }
+        out.tiers = Object.assign({}, payload.tiers, { starter });
+    }
+    return out;
+};
+
 const regionScript = payload => `window.PSYS_REGION = ${JSON.stringify(payload)};`;
 
 // The price-block contract, shared by the yearly prices and the monthly block.
@@ -709,11 +726,9 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
             // sentence. The highest-value single assertion here.
             label: 'formatted values are numbers, not strings',
             options: {
-                stub: regionScript(
-                    Object.assign({}, payload, {
-                        formatted: Object.keys(payload.prices).reduce((acc, cur) => Object.assign(acc, { [cur]: payload.prices[cur] }), {})
-                    })
-                )
+                // Every formatted block is broken, the Starter one included, or
+                // a valid Starter block would rightly still render its price.
+                stub: regionScript(numericFormatted(payload))
             }
         },
         {
