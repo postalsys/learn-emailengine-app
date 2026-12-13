@@ -230,8 +230,8 @@ See [Compliance and data handling](/docs/deployment/compliance) for the full out
 3. Open the web interface at `http://localhost:3000`
 4. Click **Start a 14-day trial** on the **License key missing** card of the dashboard, or **Get a free developer license** to start the [Developer plan](#developer-plan) instead
 
-![Unlicensed EmailEngine dashboard with the trial button](/img/screenshots/license-trial-button.png)
-_A fresh, unlicensed installation shows the "Start a 14-day trial" button at the top of the dashboard_
+![Unlicensed EmailEngine dashboard with the trial and developer license buttons](/img/screenshots/license-trial-button.png)
+_A fresh, unlicensed installation shows the "Start a 14-day trial" and "Get a free developer license" buttons at the top of the dashboard_
 
 ### Step 2: Create an Account
 
@@ -275,8 +275,8 @@ Business has no limit on keys, Starter allows 6 and the Developer plan 1. There 
 3. Paste the license key into the text field (or use **Upload license file**)
 4. Click **Activate license**
 
-![License configuration page](/img/screenshots/license-config-page.png)
-_The License page accepts an uploaded license file or a pasted license key_
+![License page with an active Developer plan key](/img/screenshots/license-config-page.png)
+_With a key active, the License page shows its plan and limits; **Add license key** below it takes an uploaded license file or a pasted key to replace it_
 
 ---
 

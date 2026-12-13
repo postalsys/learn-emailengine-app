@@ -20,6 +20,11 @@
  *                and for generating the hosted authentication form URLs
  *   EE_STAGE     Set to "false" to skip demo-data staging (the instance must
  *                then already contain the data the screenshots need)
+ *   EE_DEVELOPER_LICENSE
+ *                Path to a Developer plan license file (or its bare base64
+ *                body). When set, it is activated last, replacing the trial,
+ *                and the License page is shot with it as
+ *                license-config-page.png. Without it that shot is skipped
  *
  * Example against a local dev instance:
  *   EE_URL=http://127.0.0.1:7003 EE_PASSWORD=... EE_TOKEN=... \
@@ -47,6 +52,7 @@ const EE_USERNAME = process.env.EE_USERNAME || 'admin';
 const EE_PASSWORD = process.env.EE_PASSWORD || '';
 const EE_TOKEN = process.env.EE_TOKEN || '';
 const EE_STAGE = process.env.EE_STAGE !== 'false';
+const EE_DEVELOPER_LICENSE = process.env.EE_DEVELOPER_LICENSE || '';
 
 const OUTPUT_DIR = path.join(__dirname, '..', 'static', 'img', 'screenshots');
 const VIEWPORT = { width: 1600, height: 900 };
@@ -126,6 +132,51 @@ async function tallShot(page, file) {
     } finally {
         await page.setViewportSize(VIEWPORT);
     }
+}
+
+// The License page with a Developer plan key. A short-lived CI key works too:
+// the page is edited to read as a Developer plan key from postalsys.com does,
+// which has no expiry (so no Expires row, and "Check license now" beside
+// Remove license) and names the customer rather than a CI label
+async function captureDeveloperLicensePage(page) {
+    const license = fs.readFileSync(EE_DEVELOPER_LICENSE, 'utf8').trim();
+    await page.goto(`${EE_URL}/admin/config/license`, { waitUntil: 'load' });
+    await page.locator('#licenseForm').evaluate(form => form.closest('details') && (form.closest('details').open = true));
+    await page.fill('#licenseTextElement', license);
+    await page.click('#licenseForm button[type="submit"]');
+    await page.waitForLoadState('load');
+    await page.goto(`${EE_URL}/admin/config/license`, { waitUntil: 'load' });
+    await page.evaluate(() => {
+        for (const dt of [...document.querySelectorAll('dl.ee-dl dt')]) {
+            const dd = dt.nextElementSibling;
+            const label = dt.textContent.trim();
+            if (label === 'Licensed to') {
+                dd.textContent = 'Example Ltd';
+            } else if (label === 'Environment') {
+                dd.textContent = 'development';
+            } else if (label === 'Expires') {
+                dd.remove();
+                dt.remove();
+            }
+        }
+        if (document.querySelector('form[action="/admin/config/license/recheck"]')) {
+            return;
+        }
+        const remove = document.getElementById('unregister-license-link');
+        const check = remove.cloneNode(true);
+        check.removeAttribute('id');
+        check.removeAttribute('data-overlay');
+        check.className = check.className.replace(/btn-error/g, 'btn-primary');
+        const icon = check.querySelector('[class*="tabler--"]');
+        icon.className = icon.className.replace('tabler--trash', 'tabler--refresh');
+        for (const node of check.childNodes) {
+            if (node.nodeType === 3 && node.textContent.includes('Remove license')) {
+                node.textContent = node.textContent.replace('Remove license', 'Check license now');
+            }
+        }
+        remove.parentNode.insertBefore(check, remove);
+    });
+    await shot(page, null, 'license-config-page.png');
 }
 
 // Provision an Ethereal test account (https://ethereal.email) - safe test
@@ -280,13 +331,12 @@ async function captureScreenshots() {
         await login(page);
 
         // license flow: on an unlicensed instance, capture the dashboard with
-        // the trial button and the license page with the key form, then
-        // activate the 14-day trial so the remaining pages render without
-        // license warning banners
+        // the trial and developer license buttons, then activate the 14-day
+        // trial so the remaining pages render without license warning banners.
+        // The License page is shot at the end, with a Developer plan key
         await page.goto(`${EE_URL}/admin`, { waitUntil: 'load' });
         if (await page.locator('#start-trial-btn').count()) {
             await shot(page, null, 'license-trial-button.png');
-            await shot(page, '/admin/config/license', 'license-config-page.png');
             await page.goto(`${EE_URL}/admin`, { waitUntil: 'load' });
             await page.click('#start-trial-btn');
             await page.waitForSelector('#start-trial-btn', {
@@ -295,7 +345,7 @@ async function captureScreenshots() {
             });
             console.log('Activated the 14-day trial');
         } else {
-            console.log('Skipped license-trial-button.png / license-config-page.png (instance already licensed)');
+            console.log('Skipped license-trial-button.png (instance already licensed)');
         }
 
         // accounts list in its empty state, before staging
@@ -414,6 +464,14 @@ async function captureScreenshots() {
         await page.locator('#imap_secure').setChecked(!!ethereal.imap.secure);
         await page.locator('#smtp_secure').setChecked(!!ethereal.smtp.secure);
         await shot(page, null, '04-account-add-form.png');
+
+        // License page with a Developer plan key, last: its banner would
+        // otherwise head every later shot
+        if (EE_DEVELOPER_LICENSE) {
+            await captureDeveloperLicensePage(page);
+        } else {
+            console.log('Skipped license-config-page.png (set EE_DEVELOPER_LICENSE)');
+        }
 
         console.log('Screenshot capture complete');
     } finally {
