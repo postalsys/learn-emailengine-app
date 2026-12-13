@@ -6,7 +6,8 @@
  * Live verification for region-based pricing across the three moving parts:
  * postalsys.com/region.js (the producer), emailengine.app (the price card and
  * every prose mention on the three pages that state a price), and
- * learn.emailengine.app (the <Price /> parenthetical).
+ * learn.emailengine.app (the <Price /> parenthetical, and the Starter one that
+ * <Price tier="starter" /> renders from the payload's tiers.starter block).
  *
  * Almost nothing here is hardcoded. The expected figures are derived from
  * whatever the live payload currently says, the authored fallbacks are scraped
@@ -84,12 +85,12 @@ const SETTLE_MS = 250;
 // the authored sentence), how many usages sit inside table cells, and whether
 // to reuse the page in the failure scenarios.
 const PAGE_META = {
-    '/docs': { authored: 'uses flat pricing' },
-    '/docs/licensing': { authored: 'Flat subscription', sample: true },
-    '/docs/email-api': { authored: 'Flat annual fee', inTable: 1 },
+    '/docs': { authored: 'is priced by plan' },
+    '/docs/licensing': { authored: 'monthly or yearly subscription', sample: true, inTable: 1 },
+    '/docs/email-api': { authored: 'Business has no mailbox limit', inTable: 1 },
     '/docs/getting-started/introduction': { authored: 'get a license key' },
-    '/docs/comparison/emailengine-vs-nylas': { authored: 'Flat yearly license', sample: true, inTable: 2 },
-    '/docs/comparison/emailengine-vs-unipile': { authored: 'Flat yearly license', inTable: 2 }
+    '/docs/comparison/emailengine-vs-nylas': { authored: 'Business with no mailbox limit', sample: true, inTable: 2 },
+    '/docs/comparison/emailengine-vs-unipile': { authored: 'Business with no mailbox limit', inTable: 2 }
 };
 
 // Third parties that have nothing to do with pricing. frame.js is matched
@@ -190,9 +191,14 @@ function scanDocPages() {
             const source = fs.readFileSync(full, 'utf8');
             const monthlyCount = (source.match(/<Price\s+monthly\s*\/>/g) || []).length;
             const count = (source.match(/<Price\s*\/>/g) || []).length + monthlyCount;
-            if (count) {
+            // Starter call sites are written tier first, <Price tier="starter" /> or
+            // <Price tier="starter" monthly />, and counted apart: their figures come
+            // from another block of the payload
+            const starterMonthlyCount = (source.match(/<Price\s+tier="starter"\s+monthly\s*\/>/g) || []).length;
+            const starterCount = (source.match(/<Price\s+tier="starter"\s*\/>/g) || []).length + starterMonthlyCount;
+            if (count || starterCount) {
                 const url = urlForDoc(root, full, source);
-                pages.push(Object.assign({ path: url, count, monthlyCount }, PAGE_META[url]));
+                pages.push(Object.assign({ path: url, count, monthlyCount, starterCount, starterMonthlyCount }, PAGE_META[url]));
             }
         }
     };
@@ -210,6 +216,10 @@ function figureFor(payload, currency) {
 
 // The monthly counterpart, from the payload's monthly block.
 const monthlyFigureFor = (payload, currency) => figureFor(payload.monthly, currency);
+
+// The Starter block, shaped like the top level (formatted, monthly.formatted).
+// postalsys.com sends it only while Starter is public.
+const starterBlock = payload => (payload && payload.tiers && typeof payload.tiers === 'object' && payload.tiers.starter) || null;
 
 // The exact parentheticals <Price /> and <Price monthly /> render.
 const yearlyNeedle = (payload, currency) => ` (${figureFor(payload, currency)} per year)`;
@@ -324,6 +334,28 @@ async function fetchLivePayload() {
         check('monthly prices and formatted ship together', !!monthly.prices && !!monthly.formatted, JSON.stringify(payload.monthly));
         checkPriceBlock('monthly.', monthly.prices, monthly.formatted);
     }
+
+    // The optional tiers block: an account cap per public tier, and for Starter
+    // the same price contract as the top level, monthly nested
+    if (payload.tiers !== undefined) {
+        check('tiers is an object', !!payload.tiers && typeof payload.tiers === 'object', JSON.stringify(payload.tiers));
+        const tiers = payload.tiers || {};
+        for (const tier of Object.keys(tiers)) {
+            const accounts = tiers[tier] && tiers[tier].accounts;
+            check(`tiers.${tier}.accounts is a positive integer`, Number.isInteger(accounts) && accounts > 0, String(accounts));
+        }
+        const starter = tiers.starter;
+        if (starter) {
+            check('tiers.starter prices and formatted ship together', !!starter.prices === !!starter.formatted, JSON.stringify(starter));
+            checkPriceBlock('tiers.starter.', starter.prices, starter.formatted);
+            if (starter.monthly !== undefined) {
+                const monthly = starter.monthly || {};
+                check('tiers.starter.monthly appears only beside yearly prices', !!starter.formatted, JSON.stringify(starter.monthly));
+                check('tiers.starter.monthly prices and formatted ship together', !!monthly.prices && !!monthly.formatted, JSON.stringify(starter.monthly));
+                checkPriceBlock('tiers.starter.monthly.', monthly.prices, monthly.formatted);
+            }
+        }
+    }
     return payload;
 }
 
@@ -433,7 +465,26 @@ async function checkParentheticalCount(page, { label, needle, count }) {
 
 // Every <Price /> on a page renders the yearly parenthetical; a <Price monthly />
 // renders the monthly one when the payload has a monthly figure, else the yearly.
-async function checkDocParentheticals(page, label, payload, currency, { count, monthlyCount = 0 }) {
+// Starter call sites render the same two forms from tiers.starter, and nothing
+// when the payload has no Starter figure.
+async function checkDocParentheticals(page, label, payload, currency, { count, monthlyCount = 0, starterCount = 0, starterMonthlyCount = 0 }) {
+    const starter = starterBlock(payload);
+    if (starterCount && figureFor(starter, currency)) {
+        const starterMonthly = starterMonthlyCount > 0 && !!figureFor(starter.monthly, currency);
+        const starterYearlyCount = starterMonthly ? starterCount - starterMonthlyCount : starterCount;
+        await checkParentheticalCount(page, {
+            label: `${label}: ${starterYearlyCount} Starter yearly parentheticals`,
+            needle: yearlyNeedle(starter, currency),
+            count: starterYearlyCount
+        });
+        if (starterMonthly) {
+            await checkParentheticalCount(page, {
+                label: `${label}: ${starterMonthlyCount} Starter monthly parentheticals`,
+                needle: monthlyNeedle(starter, currency),
+                count: starterMonthlyCount
+            });
+        }
+    }
     const monthly = monthlyCount > 0 && !!monthlyFigureFor(payload, currency);
     const yearlyCount = monthly ? count - monthlyCount : count;
     await checkParentheticalCount(page, {
@@ -819,6 +870,56 @@ async function checkFailurePaths(browser, payload, authored, docPages) {
     }
 
     await checkMonthly(browser, payload, docPages, sample);
+    await checkStarter(browser, payload, docPages);
+}
+
+// Starter prices. Two stubs: a Starter block with figures no other price has,
+// so the Starter parentheticals are observable, and a payload without tiers, on
+// which a Starter call site renders nothing and only the Business ones remain.
+async function checkStarter(browser, payload, docPages) {
+    const pages = docPages.filter(entry => entry.starterCount > 0);
+    if (!pages.length) {
+        return;
+    }
+    const withStarter = Object.assign({}, payload, {
+        country: 'US',
+        currency: 'usd',
+        tiers: {
+            starter: {
+                accounts: 25,
+                prices: { usd: 491, eur: 451 },
+                formatted: { usd: '$491', eur: '\u20ac451' },
+                monthly: { prices: { usd: 51, eur: 46 }, formatted: { usd: '$51', eur: '\u20ac46' } }
+            }
+        }
+    });
+    const withoutStarter = Object.assign({}, payload, { country: 'US', currency: 'usd' });
+    delete withoutStarter.tiers;
+
+    section('Scenario: docs with a Starter block');
+    for (const entry of pages) {
+        const docs = await newPage(browser, { stub: regionScript(withStarter) });
+        try {
+            await docs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
+            await checkDocParentheticals(docs.page, `${entry.path} with a Starter block`, withStarter, 'usd', entry);
+        } finally {
+            await docs.context.close();
+        }
+    }
+
+    section('Scenario: docs without a tiers block');
+    for (const entry of pages) {
+        const docs = await newPage(browser, { stub: regionScript(withoutStarter) });
+        try {
+            await docs.page.goto(`${DOCS_URL}${entry.path}`, { waitUntil: 'domcontentloaded' });
+            await checkDocParentheticals(docs.page, `${entry.path} without tiers`, withoutStarter, 'usd', entry);
+            const text = await docs.page.evaluate(() => document.body.innerText);
+            const all = (text.match(new RegExp(PARENTHETICAL_RE.source, 'g')) || []).length;
+            check(`${entry.path} renders only its ${entry.count} Business parentheticals`, all === entry.count, `found ${all}`);
+        } finally {
+            await docs.context.close();
+        }
+    }
 }
 
 // Monthly prices. The live payload carries them since monthly plans launched,
@@ -894,7 +995,9 @@ async function main() {
     console.log(`docs:      ${DOCS_URL}`);
 
     const docPages = scanDocPages();
-    console.log(`docs pages using <Price />: ${docPages.map(entry => `${entry.path} (${entry.count})`).join(', ')}`);
+    console.log(
+        `docs pages using <Price />: ${docPages.map(entry => `${entry.path} (${entry.count}${entry.starterCount ? `, Starter ${entry.starterCount}` : ''})`).join(', ')}`
+    );
 
     const payload = await fetchLivePayload();
     if (!payload) {

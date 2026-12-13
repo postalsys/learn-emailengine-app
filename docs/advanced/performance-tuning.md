@@ -47,7 +47,7 @@ Source and npm installs run on the Node.js installed on the host. Since v2.89.0,
 
 ### Licenses that limit the workers
 
-A Developer plan or Starter tier license can carry a `singleWorkers` limit (since v2.94.0). Under it, EmailEngine runs one worker thread of each kind (account, API, webhook, submit and export) and every queue at concurrency 1, whatever `EENGINE_WORKERS`, `EENGINE_NOTIFY_QC` and the other settings on this page say. The Workers page shows a **One worker of each kind** banner and marks each pool **Limited by the license**. When a license with a different limit is registered on a running instance, the account, webhook, submit and export workers restart with the new sizes at once; the API workers are sized only at startup, and the Workers page asks for a restart.
+A Developer plan license carries a `singleWorkers` limit (since v2.94.0); Starter and Business licenses do not. Under it, EmailEngine runs one worker thread of each kind (account, API, webhook, submit and export) and every queue at concurrency 1, whatever `EENGINE_WORKERS`, `EENGINE_NOTIFY_QC` and the other settings on this page say. The Workers page shows a **One worker of each kind** banner and marks each pool **Limited by the license**. When a license with a different limit is registered on a running instance, the account, webhook, submit and export workers restart with the new sizes at once; the API workers are sized only at startup, and the Workers page asks for a restart.
 
 ## Account Workers
 

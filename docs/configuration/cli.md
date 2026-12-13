@@ -597,6 +597,8 @@ A key that fails verification is reported as `Failed to import license informati
 - License updates
 - Migration to new instance
 
+A Developer plan or Starter key works on one server at a time. Before importing one on a different server, release it with **Release from this server** on the [License keys](https://postalsys.com/licenses) page; otherwise the new server is answered `LicenseBoundElsewhere` and pauses. A server restored with its own Redis database keeps its server ID and needs no release. See [One server per key](/docs/licensing#one-server-per-key).
+
 See [Prepared License](/docs/configuration/prepared-settings/license) for automated setup.
 
 ---

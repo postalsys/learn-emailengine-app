@@ -20,14 +20,15 @@ Support is provided by the developer of EmailEngine. The [license agreement](htt
 
 ## Channels
 
-- **Email** at the address above, for questions about a licensed instance
+- **Email** at the address above, for questions about an instance licensed under Starter or Business, and for account, billing and license questions on any plan
+- **The EmailEngine AI assistant**, the **Ask AI** button on this site and on [emailengine.app/support](https://emailengine.app/support), for questions about EmailEngine itself. On the Developer plan this is the support channel for EmailEngine questions
 - **[GitHub Issues](https://github.com/postalsys/emailengine/issues)** for reproducible bugs only. The issue tracker is not actively monitored, so questions and requests go to the email address above
 - **[Documentation](/docs)** at learn.emailengine.app, the reference for every feature
 - **[Release notes](https://github.com/postalsys/emailengine/blob/master/CHANGELOG.md)** for what changed in each version
 
 ## What a Subscription Covers
 
-A subscription covers every version of EmailEngine and every update released during the subscription period, on any number of instances. The features are the same on the trial and on a paid subscription. Limited licenses (the Developer plan and Starter) carry an account cap and other limits; see [Licensing](/docs/licensing) for the terms.
+A subscription covers every version of EmailEngine and every update released during the subscription period. The features are the same on the trial and on every plan; what differs is the limits the license key carries: Business has none, Starter caps each server at 25 email accounts on up to 6 servers, and the Developer plan caps one server at 5 accounts and adds further limits. Support is by email on Starter and Business, and through the AI assistant on the Developer plan. See [Licensing](/docs/licensing#plans) for the plans.
 
 ## Self-Help Resources
 

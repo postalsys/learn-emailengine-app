@@ -229,7 +229,7 @@ EENGINE_WORKERS_SUBMIT=4
 
 **Good for:** Several thousand accounts per instance
 
-A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) that carries the single-worker limit runs one worker of each kind whatever these variables say.
+A [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) license, which carries the single-worker limit, runs one worker of each kind whatever these variables say.
 
 **Manual Sharding (Advanced):** For very large deployments, you can run completely separate EmailEngine instances with separate Redis databases and manually distribute accounts across them. This requires your application to route requests appropriately.
 

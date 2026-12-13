@@ -712,7 +712,7 @@ Advanced configuration options for debugging and performance tuning.
 | `EENGINE_MCP_ENABLED` | boolean | `true` | Register the [MCP endpoint](/docs/mcp) routes. Registration alone serves nothing: the `mcpEnabled` setting is the runtime switch | `false` |
 | `EENGINE_CSP_MODE` | string | `enforce` | How the Content-Security-Policy is delivered: `enforce`, `report-only` (violations are only reported to the browser console) or `off`. The other security headers are unaffected. Since v2.79.9 | `report-only` |
 | `EENGINE_DISABLE_THREAD_COLLAPSE` | boolean | `false` | Stop web-safe HTML from folding quoted thread history into a collapsible block. Overrides the `disableThreadCollapse` setting | `true` |
-| `EENGINE_BEACON_DISABLED` | boolean | `false` | Disable the anonymized feature beacon that rides on the license validation request | `true` |
+| `EENGINE_BEACON_DISABLED` | boolean | `false` | Disable the anonymized feature beacon that rides on the license validation request, and the daily check-in of an active trial. Developer plan and Starter keys ignore it; see [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home) | `true` |
 | `EENGINE_UPDATE_CHECK_DISABLED` | boolean | `false` | Disable the update check against the GitHub releases API | `true` |
 
 **Examples:**
@@ -757,7 +757,7 @@ The Document Store (Elasticsearch) feature was removed in EmailEngine v2.82.0. T
 
 `EENGINE_MCP_ENABLED` is a deployment gate rather than an on switch: it defaults to `true`, and setting it to `false` removes the `/mcp` routes and the MCP configuration page from the instance so the surface does not exist at all. The endpoint itself stays off until an admin enables the `mcpEnabled` setting, which starts out disabled. The equivalent config-file setting is `[mcp] enabled = false` (CLI flag `--mcp.enabled=false`), and a change requires a restart. See [MCP for AI Agents](/docs/mcp).
 
-Since EmailEngine v2.76.0, `EENGINE_UPDATE_CHECK_DISABLED=true` disables the check against `api.github.com` that powers the "update available" notice in the admin dashboard. The check runs once at startup, sends nothing beyond a standard User-Agent header, and fails silently without network access, but it is the only background network call that is not tied to a subscription license. Subscription licenses additionally validate daily against `postalsys.com`, carrying an [anonymized feature beacon](/docs/deployment/compliance#no-developer-access) that `EENGINE_BEACON_DISABLED=true` disables; perpetual licenses are verified offline and never contact the license server at all. With the update check disabled, a perpetual-license instance makes no background network calls whatsoever.
+Since EmailEngine v2.76.0, `EENGINE_UPDATE_CHECK_DISABLED=true` disables the check against `api.github.com` that powers the "update available" notice in the admin dashboard. The check runs once at startup, sends nothing beyond a standard User-Agent header, and fails silently without network access, but it is the only background network call that is not tied to a subscription license. Subscription licenses additionally validate daily against `postalsys.com`, carrying an [anonymized feature beacon](/docs/deployment/compliance#no-developer-access) that `EENGINE_BEACON_DISABLED=true` disables (Developer plan and Starter keys ignore it); perpetual licenses are verified offline and never contact the license server at all. With the update check disabled, a perpetual-license instance makes no background network calls whatsoever.
 
 Two further variables exist but are set by installers rather than by you: `EENGINE_INSTALL_SCRIPT=true` is written into the systemd unit by the [installation script](/docs/installation/linux), and `EENGINE_DOCEAN=true` by the DigitalOcean Marketplace image. They only record the installation channel, which the **Upgrade** page in the admin interface uses to show the matching upgrade instructions and the feature beacon reports. `RENDER_SERVICE_SLUG`, which [Render](/docs/deployment/render) sets on its own, is read for the same purpose.
 
@@ -889,6 +889,10 @@ Reports carry stack traces, account IDs, and error details. They never include c
 Activating a trial license turns error reporting on, so that problems with evaluation instances reach the EmailEngine developers through their shared Sentry instance. This only happens while you have never set `sentryEnabled` yourself. Activating a full license or removing the license turns it back off, and any explicit write to `sentryEnabled` - through the Configuration > Logging form, `POST /v1/settings`, or `EENGINE_SETTINGS` - makes your choice permanent. The Configuration > Logging page tells you when reporting is in this trial-managed state.
 :::
 
+:::info[Developer plan licenses always report errors]
+A [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key sends error reports to the EmailEngine developers' Sentry, with email addresses and message content removed, whatever `sentryEnabled`, `sentryDsn` or `SENTRY_DSN` say (since v2.94.0). The Configuration > Logging page shows the setting as managed by the license. Starter and Business keys leave error reporting to these settings.
+:::
+
 [Monitoring and logging →](/docs/advanced/monitoring)
 
 ## Test Suite Overrides
@@ -1012,7 +1016,7 @@ EENGINE_PREPARED_LICENSE="$(cat /path/to/license.txt)"
 
 `--licensePath=/path/to/license.txt` does the same thing from the command line, and stops EmailEngine with exit status 13 if the file fails verification.
 
-Without a license key an instance runs unlicensed until a trial is activated from the dashboard. [Licensing](/docs/licensing) covers the trial, activation and what a suspended license stops.
+Without a license key an instance runs unlicensed until a key is registered or a trial is activated from the dashboard, which also offers a free Developer plan key. [Licensing](/docs/licensing) covers the plans, the trial, activation and what a suspended license stops.
 
 [Prepared configuration guide →](/docs/configuration/prepared-settings)
 

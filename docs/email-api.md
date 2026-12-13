@@ -1,7 +1,7 @@
 ---
 title: Email API - REST API for Email Integration
 sidebar_label: REST API for Email Integration
-description: Add email functionality to your app with EmailEngine's REST API. Send emails, receive webhooks, manage mailboxes. Self-hosted with flat pricing.
+description: Add email functionality to your app with EmailEngine's REST API. Send emails, receive webhooks, manage mailboxes. Self-hosted, priced by plan rather than per mailbox.
 sidebar_position: 98
 slug: /email-api
 keywords:
@@ -117,13 +117,13 @@ curl "https://emailengine.example.com/v1/account/user123/attachment/AAAAAQAACnAy
 
 | Feature | EmailEngine | Per-Mailbox APIs (Nylas, etc.) |
 |---------|-------------|-------------------------------|
-| **Pricing** | Flat annual fee<Price /> | Per mailbox/month |
+| **Pricing** | By plan: Business has no mailbox limit<Price />, Starter covers 25 accounts per server, the Developer plan is free for development | Per mailbox/month |
 | **Data Location** | Your servers | Third-party cloud |
 | **Webhooks** | Real-time | Real-time |
-| **Account Limits** | Not billed per mailbox; a limited license (Developer plan, Starter tier) can carry an account cap | Based on plan |
+| **Account Limits** | None on Business; 25 per server on Starter, 5 on the Developer plan | Based on plan |
 | **Setup** | Self-hosted | Managed service |
 
-The difference that matters at scale is the shape of the bill rather than its size: a per-mailbox service charges for each mailbox you connect, and EmailEngine charges one annual fee<Price /> whatever the count. Where the crossover falls depends on the current price of both, so check each vendor's own page.
+The difference that matters at scale is the shape of the bill rather than its size: a per-mailbox service charges for each mailbox you connect, and an EmailEngine Business subscription charges one annual fee<Price /> whatever the count. See [Licensing](/docs/licensing#plans) for the plans. Where the crossover falls depends on the current price of both, so check each vendor's own page.
 
 [Compare EmailEngine vs Nylas →](/docs/comparison/emailengine-vs-nylas)
 

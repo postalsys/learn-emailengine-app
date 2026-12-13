@@ -130,7 +130,7 @@ Three things are not part of the blueprint and are done in the admin interface o
 
 1. **Set an admin password.** Until one is set, the admin interface opens without a login, and it refuses to issue access tokens. Open **Account** > **Security** from the username menu in the top-right corner, or set `EENGINE_PREPARED_PASSWORD` as described in [Prepared Admin Password](/docs/configuration/environment-variables#prepared-admin-password)
 2. **Set the Service URL** under **Configuration** > **General** to the public URL of the service. OAuth2 callbacks, hosted authentication forms and passkeys are all built from it
-3. **Add the license** on the **License** page (the last item of the sidebar, `/admin/config/license`), or pass it as `EENGINE_PREPARED_LICENSE`. Without one the workers do not run until a 14-day trial is started or a key is registered; see [Licensing](/docs/licensing)
+3. **Add the license** on the **License** page (the last item of the sidebar, `/admin/config/license`), or pass it as `EENGINE_PREPARED_LICENSE`. Without one the workers do not run until a 14-day trial is started or a key is registered: a free Developer plan key for development and testing, or a Starter or Business key for production; see [Licensing](/docs/licensing)
 
 ### Custom Domain
 

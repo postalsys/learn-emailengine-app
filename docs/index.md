@@ -2,7 +2,7 @@
 title: EmailEngine - Self-Hosted Email API for Developers
 sidebar_label: Self-Hosted Email API for Developers
 sidebar_position: 0
-description: Build email features into your app with EmailEngine's unified REST API. Self-hosted email gateway supporting IMAP, SMTP, Gmail API, and Microsoft Graph. Flat pricing, no per-mailbox fees.
+description: Build email, calendar, contact and task features into your app with EmailEngine's unified REST API. Self-hosted gateway for IMAP, SMTP, Gmail API, Microsoft Graph and CalDAV/CardDAV. Priced by plan, with a free Developer plan, not per mailbox.
 slug: /
 keywords:
   - email API
@@ -14,13 +14,15 @@ keywords:
   - REST API email
   - Gmail API alternative
   - Nylas alternative
+  - calendar API
+  - contacts API
 ---
 
 import Price from '@site/src/components/Price';
 
 # Self-Hosted Email API for Developers
 
-**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine uses flat pricing<Price monthly />, so the fee does not grow with the number of connected mailboxes.
+**EmailEngine** is a self-hosted email API that lets you add email functionality to any application. Access Gmail, Outlook, and any IMAP mailbox through a single REST API. Unlike per-mailbox services like Nylas, EmailEngine is priced by plan: the Business plan<Price monthly /> has no limit on connected mailboxes, so the fee does not grow with their number, and the free Developer plan covers development and testing.
 
 ## What Can You Do With EmailEngine?
 
@@ -126,12 +128,13 @@ claude mcp add --transport http emailengine https://emailengine.example.com/mcp 
 
 ## Quick Start
 
-Four steps from an empty install to a message in your webhook endpoint:
+Five steps from an empty install to a message in your webhook endpoint:
 
 1. **[Install EmailEngine](/docs/installation)** - Set up with Docker, npm, or on platforms like Render.com
-2. **[Add Your First Account](/docs/getting-started/quick-start)** - Register an email account via API
-3. **[Send an Email](/docs/sending/basic-sending)** - Submit your first message
-4. **[Receive Webhooks](/docs/webhooks/overview)** - Get notified of new emails
+2. **[Start a Trial](/docs/licensing#free-trial)** - Or register a license key; without one the API refuses requests
+3. **[Add Your First Account](/docs/getting-started/quick-start)** - Register an email account via API
+4. **[Send an Email](/docs/sending/basic-sending)** - Submit your first message
+5. **[Receive Webhooks](/docs/webhooks/overview)** - Get notified of new emails
 
 ## Common Use Cases
 
@@ -212,10 +215,12 @@ Redis, and Node.js 22.19 or newer when running from source (Node.js 20 up to v2.
 
 ## License
 
-EmailEngine requires a license key for production use. Get a license:
+EmailEngine needs a license key to sync accounts and serve the API. [Licensing](/docs/licensing) compares the plans:
 
 - **[14-Day Free Trial](/docs/licensing#free-trial)** - Full features, no credit card required, started from your own EmailEngine dashboard
-- **[Production License](https://postalsys.com/plans)** - For commercial use<Price monthly />
+- **[Developer plan](/docs/licensing#developer-plan)** - Free, for development and testing, not for production use: 5 email accounts on one server
+- **[Starter](/docs/licensing#starter)** - For production on up to 6 servers with 25 email accounts each<Price tier="starter" monthly />
+- **[Business](/docs/licensing#business)** - For production with no limit on email accounts, servers or license keys<Price monthly />
 
 ---
 
@@ -250,7 +255,7 @@ EmailEngine is a self-hosted email gateway that provides a unified REST API for 
 
 ### How is EmailEngine different from Nylas?
 
-EmailEngine is self-hosted with flat pricing, while Nylas is a managed service charging per connected mailbox. EmailEngine gives you full data control, and the flat fee comes out ahead once the mailbox count passes a crossover that depends on both vendors' current prices. [See detailed comparison →](/docs/comparison/emailengine-vs-nylas)
+EmailEngine is self-hosted and priced by plan, while Nylas is a managed service charging per connected mailbox. EmailEngine gives you full data control, and its Business plan, with no limit on mailboxes, comes out ahead once the mailbox count passes a crossover that depends on both vendors' current prices. [See detailed comparison →](/docs/comparison/emailengine-vs-nylas)
 
 ### What email providers does EmailEngine support?
 
@@ -258,7 +263,7 @@ EmailEngine works with any email provider: Gmail, Google Workspace, Microsoft 36
 
 ### Is EmailEngine free?
 
-EmailEngine offers a 14-day free trial with full functionality. Production use requires a subscription, billed yearly or monthly, from [postalsys.com/plans](https://postalsys.com/plans)<Price monthly />.
+The Developer plan is free for development and testing, with 5 email accounts on one server, and a 14-day free trial runs with no limits. Production use requires a Starter or Business subscription, billed yearly or monthly, from [postalsys.com/plans](https://postalsys.com/plans). See [Licensing](/docs/licensing) for what each plan includes.
 
 ### Can I use EmailEngine to send emails?
 

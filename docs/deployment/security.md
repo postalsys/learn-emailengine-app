@@ -128,8 +128,8 @@ These domains are required for core EmailEngine functionality:
 
 | Domain | Port | Purpose |
 |--------|------|---------|
-| `postalsys.com` | 443 | License validation and trial provisioning. Required for all licensed installations. |
-| `sentry.emailengine.dev` | 443 | Error reporting, only while `sentryEnabled` is on with no DSN of your own. A trial license turns it on by default; see [Error reporting](/docs/configuration/environment-variables#logging--monitoring) for how to keep reports in-house or off. |
+| `postalsys.com` | 443 | License validation and trial provisioning. Required for all licensed installations. A Developer plan or Starter key pauses the instance after 14 days without a successful check. |
+| `sentry.emailengine.dev` | 443 | Error reporting, only while `sentryEnabled` is on with no DSN of your own, or while a Developer plan key is registered, which always reports here. A trial license turns it on by default; see [Error reporting](/docs/configuration/environment-variables#logging--monitoring) for how to keep reports in-house or off. |
 
 #### OAuth2 Provider Domains
 

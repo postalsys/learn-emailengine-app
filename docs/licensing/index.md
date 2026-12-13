@@ -1,6 +1,6 @@
 ---
 title: Pricing & Licensing
-description: EmailEngine subscription plans, pricing, free trial, and license key management
+description: EmailEngine plans (the 14-day trial, the free Developer plan, Starter and Business), the limits each license key carries, and how keys are obtained, activated and managed
 sidebar_position: 1
 ---
 
@@ -8,31 +8,47 @@ import Price from '@site/src/components/Price';
 
 # EmailEngine Licensing
 
-Complete information about EmailEngine subscription-based licensing, free trial, activation, and management.
+EmailEngine needs a license key to sync accounts, send mail and serve the API. Keys are issued at [postalsys.com](https://postalsys.com/) for three plans, the free Developer plan, Starter and Business, and every instance can also run a 14-day trial without an account. This page lists what each plan includes, the limits a key carries, and how keys are obtained, activated and managed.
 
 :::info[Quick Summary]
 
-- **Free Trial:** 14 days, full functionality, no limitations
-- **Production:** Yearly or monthly subscription with unlimited license keys
-- **Pricing:** Flat subscription<Price monthly />, excluding VAT - [view current plans](https://postalsys.com/plans)
-- **License Keys:** Generate unlimited keys per subscription
-- **Limited licenses:** Developer plan and Starter keys carry an account cap and other limits; see [Limited licenses](#limited-licenses-developer-plan-and-starter)
+- **Free trial:** 14 days with no limits, started from the EmailEngine dashboard without an account
+- **Developer plan:** free, for a team's development and testing, not for production use. 5 email accounts on one server
+- **Starter:** monthly or yearly subscription<Price tier="starter" monthly />. 25 email accounts per server, up to 6 servers
+- **Business:** monthly or yearly subscription<Price monthly />. No limit on email accounts, servers or license keys
+- Prices exclude VAT; see [postalsys.com/plans](https://postalsys.com/plans) for the current prices in EUR and USD
+- Developer plan and Starter keys require EmailEngine 2.96.0 or newer
 
 :::
 
-## Free Trial
+## Plans {#plans}
 
-Every EmailEngine instance includes a **14-day free trial** with **full functionality**.
+|                                   | Developer plan                                   | Starter                                                  | Business                                               |
+| --------------------------------- | ------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------ |
+| **Price**                         | Free                                             | Monthly or yearly subscription<Price tier="starter" monthly /> | Monthly or yearly subscription<Price monthly />  |
+| **Use**                           | Development and testing, not production          | Production                                               | Production                                             |
+| **Email accounts per server**     | 5                                                | 25                                                       | No limit                                               |
+| **License keys**                  | 1, tied to one server                            | Up to 6, each tied to one server                         | No limit                                               |
+| **Team members on postalsys.com** | 1                                                | 3                                                        | 14                                                     |
+| **Support**                       | The EmailEngine AI assistant                     | Email                                                    | Email                                                  |
+| **[License limits](#limited-licenses-developer-plan-and-starter)** | Account cap, one worker of each kind, error reports, usage report, Developer plan notice | Account cap, usage report | None |
+| **EmailEngine version**           | 2.96.0 or newer                                  | 2.96.0 or newer                                          | Any; keys of a monthly plan need 2.88.0 or newer       |
 
-**Trial Features:**
+Every plan runs the same EmailEngine with the same features and API. What differs is the limits the license key carries, which EmailEngine enforces, and what the account at postalsys.com allows: the number of keys and team members, and the support channel. The AI assistant is the **Ask AI** button on this documentation site and on [emailengine.app/support](https://emailengine.app/support).
 
-- **Unlimited accounts** - No account limits
+## Free Trial {#free-trial}
+
+Every EmailEngine instance can run a **14-day free trial** with **full functionality**.
+
+**Trial features:**
+
+- **No account limit**
 - **Full API access** - All endpoints available
 - **All email protocols** - IMAP, SMTP, Gmail API, Microsoft Graph
 - **OAuth2 authentication** - Gmail, Outlook, Microsoft 365
 - **Webhooks** - Real-time notifications
-- **All features** - Identical to paid subscription
-- **No credit card required** - Start immediately
+- **All features** - Identical to a Business subscription
+- **No credit card or account required**
 
 **How to activate:**
 
@@ -41,66 +57,89 @@ Every EmailEngine instance includes a **14-day free trial** with **full function
 emailengine
 ```
 
-1. Access web interface: `http://localhost:3000`
-2. Click **"Start a 14-day trial"** button in the dashboard
-3. Trial begins immediately (no sign-up required)
-4. Lasts for 14 days from activation
+1. Open the web interface: `http://localhost:3000`
+2. Click **Start a 14-day trial** on the **License key missing** card of the dashboard
+3. The trial begins immediately and lasts 14 days
 
-**Trial period:**
-
-- Starts when you click "Start a 14-day trial" button
-- Lasts 14 days from activation
-- No functionality restrictions
-- Full production capabilities
-- No sign-up or account creation needed
-
-**After trial expires:**
+**After the trial expires:**
 
 - At the next license check (they run every 20 minutes, and at startup) EmailEngine stops the IMAP, sending, SMTP server, webhook and IMAP proxy workers
 - The API and the admin interface keep running, so a key can still be activated, and `GET /v1/license` reports `"suspended": true`
 - Accounts and their data stay in Redis
 - Activating a license key restarts the workers without a restart of the process
-- Since v2.94.0 the missing-license card on the dashboard and the License page can offer the free [Developer plan](#limited-licenses-developer-plan-and-starter) (**Get a free developer license**), when the license server offers it to the instance
+
+While a trial runs and after it has ended, the dashboard and the **License** page offer the free [Developer plan](#developer-plan) with a **Get a free developer license** button (since v2.94.0).
 
 **One trial per instance:**
 
 A trial key is tied to the Redis database it was activated in. Activating a second, different trial key on the same instance is refused with `Trial already activated`. The key is time-limited and verified offline: nothing the license server answers ends, suspends or shortens a trial. Since v2.94.0 an active trial checks in with `postalsys.com` once a day, carrying the usage report described under [What a Licensed Instance Sends Home](#what-a-licensed-instance-sends-home); `EENGINE_BEACON_DISABLED=true` stops the check-in.
 
-A trial also switches on error reporting to the Sentry instance run by the EmailEngine developers (the `sentryEnabled` setting) until you set that setting yourself or activate a full license. See [Logging and monitoring](/docs/configuration/environment-variables) under the environment variables for how to point it at your own Sentry or keep it off.
+A trial also switches on error reporting to the Sentry instance run by the EmailEngine developers (the `sentryEnabled` setting) until you set that setting yourself or activate a full license. See [Logging and monitoring](/docs/configuration/environment-variables#logging--monitoring) under the environment variables for how to point it at your own Sentry or keep it off.
 
-**Best for:**
+The trial is meant for evaluating EmailEngine at full capacity. For development and testing after the 14 days, use the [Developer plan](#developer-plan).
 
-- Evaluating EmailEngine
-- Testing integration
-- Proof of concept
-- Development and prototyping
+## Developer plan {#developer-plan}
 
-:::tip[No Credit Card Needed]
-Start using EmailEngine immediately. No sign-up, no credit card, no limitations during trial period.
-:::
+The Developer plan is free and is for a team's development and testing, not for production use. It has no fixed term and runs until it is cancelled.
 
----
+- **5 email accounts** on the server the key is tied to
+- **1 license key**, tied to [one server](#one-server-per-key)
+- **1 team member** on the postalsys.com account
+- **Support** through the EmailEngine AI assistant
+- **License limits:** all five limits described under [Limited licenses](#limited-licenses-developer-plan-and-starter): the account cap, one worker of each kind, error reports to the EmailEngine developers, the usage report, and the Developer plan notice
+- **EmailEngine 2.96.0 or newer**
 
-## Production Subscription
+### Starting the Developer plan {#starting-the-developer-plan}
 
-**Features:**
+Starting the plan needs an account at postalsys.com with a verified email address, and accepting the [Developer plan terms](https://postalsys.com/tos#developer-plan). An account whose sign-in address is a free mailbox (Gmail, Outlook.com and similar) can use the Developer plan only; paid plans need a company email address.
 
-- **Unlimited accounts** - No restrictions
-- **Unlimited EmailEngine instances** - Run as many as needed
-- **Unlimited license keys** - Generate keys for all instances
-- **Unlimited API calls** - No rate limits beyond technical constraints
-- **All features included** - Same as trial, no feature tiers (the [limited licenses](#limited-licenses-developer-plan-and-starter) below are the exception)
-- **Priority support** - Email support with faster response
-- **Commercial use** - Deploy in production environments
-- **Updates included** - All updates during subscription period
-- **Source code access** - Self-hosted deployment
+- **From EmailEngine:** the **Get a free developer license** button on the dashboard or the **License** page opens `https://postalsys.com/developer?instance=<server ID>`. After signing in (or creating an account), **Start and create my key** starts the plan and creates a key tied to that server. Paste the key into the License page
+- **From postalsys.com:** click **Start the Developer plan** on the [Subscription](https://postalsys.com/billing) page, then create the key on the [License keys](https://postalsys.com/licenses) page
 
-**Pricing:**
+An account holds one Developer plan key at a time.
 
-- [View current pricing and plans](https://postalsys.com/plans)
-- Yearly or monthly subscription<Price monthly />
-- Flat rate (not per-mailbox or per-instance)
-- Payment via credit card or SEPA direct debit
+### Ending the Developer plan {#ending-the-developer-plan}
+
+- **Cancelling:** **Cancel Developer plan** on the Subscription page ends it. The key stops validating, and EmailEngine pauses at its next license check, with the key, accounts and data kept
+- **Subscribing to Starter or Business** ends the Developer plan. The Developer plan key keeps validating while the subscription runs, but it still carries its own limits; after subscribing, postalsys.com creates a key of the new plan, to be registered in place of the Developer plan key
+
+## Starter {#starter}
+
+Starter is a paid plan for production use on a small number of mailboxes, billed monthly or yearly<Price tier="starter" monthly />, excluding VAT.
+
+- **25 email accounts** per server
+- **Up to 6 license keys**, each tied to [one server](#one-server-per-key)
+- **3 team members** on the postalsys.com account
+- **Email support**
+- **License limits:** the account cap and the usage report only. Starter keys run any number of workers, report errors only where you configure it, and show no notice
+- **EmailEngine 2.96.0 or newer**
+
+A Starter subscription can switch to Business in the same billing period on the Subscription page. Starter keys keep validating under Business and keep their limits; register Business keys to lift them.
+
+## Business {#business}
+
+Business is the plan without limits, billed monthly or yearly<Price monthly />, excluding VAT.
+
+- **No limit on email accounts**
+- **No limit on EmailEngine instances or license keys**
+- **No limit on API calls** beyond technical constraints
+- **14 team members** on the postalsys.com account
+- **Email support**
+- **Updates included** - All releases during the subscription period
+- **Commercial use** - Including EmailEngine deployed as part of your own product or service
+
+**How it works:**
+
+1. Subscribe to the plan (not to individual licenses)
+2. Generate a license key for each EmailEngine instance
+3. All keys remain valid as long as the subscription is active
+4. Nothing is charged per key, instance, account, or API call
+
+## Prices, VAT and Payment {#prices-vat-and-payment}
+
+- Current prices: [postalsys.com/plans](https://postalsys.com/plans)
+- Pricing is in EUR or USD. The default follows your location (EUR in the EU), and you can choose either in your billing details until your first payment fixes it
+- Payment by credit card or SEPA direct debit
 
 **VAT (Value Added Tax):**
 
@@ -109,31 +148,30 @@ Start using EmailEngine immediately. No sign-up, no credit card, no limitations 
 - EU business customers with a valid VAT number are exempt (reverse charge applies)
 - Customers outside the EU are not charged VAT
 
-**How it works:**
+## Limited licenses (Developer plan and Starter) {#limited-licenses-developer-plan-and-starter}
 
-1. Purchase a **subscription** (not individual licenses)
-2. Generate **unlimited license keys** for your EmailEngine instances
-3. All keys remain valid as long as subscription is active
-4. No additional costs per key, instance, account, or API call
+Developer plan and Starter keys are limited licenses: each key carries its tier and its limits, and the **License** page (`/admin/config/license`) lists them. EmailEngine reads limited licenses since v2.94.0; postalsys.com issues Developer plan and Starter keys for EmailEngine 2.96.0 or newer. A Business key or a trial is not affected by anything in this section.
 
-## Limited licenses (Developer plan and Starter)
+| Limit | Developer plan | Starter | Effect |
+|-------|----------------|---------|--------|
+| Account cap | 5 | 25 | Adding an account at the cap is refused with `EAccountLimit`. Above the cap, for example after switching from a Business key, the oldest accounts (by creation time) keep syncing and the rest are held: they do not connect, every operation on them answers `EAccountLimit` (HTTP 403), and a message queued for one is retried and goes out once the cap allows the account again. Nothing is deleted. The License page shows how many accounts are not connected |
+| One worker of each kind | Yes | No | Every worker pool runs one worker and each queue runs with concurrency 1, whatever `EENGINE_WORKERS` and the other worker settings say. A change of this limit at runtime restarts the affected workers; the API worker follows at the next start |
+| Error reports | Yes | No | Error reports go to the EmailEngine developers' Sentry, with email addresses and message content removed, whatever `sentryEnabled`, `sentryDsn` or `SENTRY_DSN` say. The **Configuration** > **Logging** page shows the setting as managed by the license |
+| Usage report | Yes | Yes | The usage report is sent with every license check, even with `EENGINE_BEACON_DISABLED=true` |
+| Developer plan notice | Yes | No | Admin pages show the banner "Developer plan: for development and evaluation only, not for production use", the hosted authentication form shows a footer saying the same, and the log carries the line at startup |
 
-Since v2.94.0 EmailEngine also accepts limited license keys, issued for the free Developer plan and for the Starter tier. Such a key carries its tier and its limits, and the **License** page (`/admin/config/license`) lists them. A key that is not a limited one is not affected by anything in this section.
+### One server per key {#one-server-per-key}
 
-| Limit | Effect |
-|-------|--------|
-| Account cap | Adding an account at the cap is refused with `EAccountLimit`. Above the cap, for example after switching from a full license, the oldest accounts (by creation time) keep syncing and the rest are held: they do not connect, every operation on them answers `EAccountLimit` (HTTP 403), and a message queued for one is retried and goes out once the cap allows the account again. Nothing is deleted. The License page shows how many accounts are not connected |
-| One worker of each kind | Every worker pool runs one worker and each queue runs with concurrency 1, whatever `EENGINE_WORKERS` and the other worker settings say. A change of this limit at runtime restarts the affected workers; the API worker follows at the next start |
-| Error reports | Error reports go to the EmailEngine developers' Sentry, with email addresses and message content removed, whatever `sentryEnabled`, `sentryDsn` or `SENTRY_DSN` say. The **Configuration** > **Logging** page shows the setting as managed by the license |
-| Usage report | The usage report is sent with every license check, even with `EENGINE_BEACON_DISABLED=true` |
-| Developer plan notice | Admin pages show the banner "Developer plan: for development and evaluation only, not for production use", the hosted authentication form shows a footer saying the same, and the log carries the line at startup |
+A Developer plan or Starter key works on one EmailEngine server at a time. postalsys.com ties the key to the first server that validates it, identified by the **Server ID** shown on the License page, or to the server whose ID was given when the key was created (the **Get a free developer license** button passes it, and the **Create license key** form takes it as **Server ID (optional)**). The server ID is stored in Redis, so an instance restarted or moved together with its Redis database keeps it.
 
-Which of these a key carries is decided when the key is issued; the License page shows the ones that apply.
+When another server validates the same key, the license server answers `LicenseBoundElsewhere` and that server pauses. To move a key to another server, click **Release from this server** next to the key on the [License keys](https://postalsys.com/licenses) page. Release clears the tie, and the next server to validate the key takes it, so register the key on the new server and remove it from the old one (the License page or `DELETE /v1/license`); an old server that keeps the key pauses at its next license check once the new one holds it. The same applies to a key exported with `emailengine license export` and imported elsewhere: release it first.
 
-**Online check.** A limited key is checked online like a subscription key, and works on one EmailEngine server at a time. The License page shows the **Server ID** that `postalsys.com` knows the instance by. EmailEngine pauses (syncing, sending and webhooks stop, the key, accounts and data are kept) when:
+### Online check
+
+A limited key is checked online like a subscription key. EmailEngine pauses (syncing, sending and webhooks stop, the key, accounts and data are kept) when:
 
 - the license server reports that the Developer plan behind the key has ended
-- the license server reports that the key is tied to another server; release it on the [License keys](https://postalsys.com/licenses) page first
+- the license server reports that the key is tied to another server (see [One server per key](#one-server-per-key))
 - the instance has not completed a successful online check for 14 days, counted from registration or the last success. It resumes as soon as a check succeeds, so make sure the instance can reach `postalsys.com`, directly or through the [HTTP proxy](/docs/deployment/security#outbound-connection-whitelist)
 
 The License page names the reason and offers **Check again**; on a limited key that is not paused, **Check license now** runs a check on demand. The check state is kept per key, so switching to another key and back does not reset the 14 days.
@@ -142,25 +180,23 @@ The License page names the reason and offers **Check again**; on a limited key t
 
 ### Subscription vs License Keys
 
-**Important distinction:**
+- **Plan:** the Developer plan, or a Starter or Business subscription billed yearly or monthly, held by your organisation's account at [postalsys.com](https://postalsys.com/)
+- **License keys:** individual keys created under the plan, one for each EmailEngine instance
 
-- **Subscription:** Your yearly or monthly plan that you pay for at https://postalsys.com/
-- **License Keys:** Individual keys generated from your subscription for each EmailEngine instance
+One plan covers several keys: up to 6 on Starter and any number on Business. The Developer plan has one.
 
-**You buy one subscription, generate many keys.**
-
-### Subscription Model
+### Business Subscription Model
 
 ```mermaid
 graph TB
-    Sub[Subscription<br/>Billed yearly or monthly<br/>Flat rate]
+    Sub[Business subscription<br/>Billed yearly or monthly]
 
     Sub --> Key1[License Key #1<br/>Production Server]
     Sub --> Key2[License Key #2<br/>Staging Server]
     Sub --> Key3[License Key #3<br/>Backup Instance]
     Sub --> Key4[License Key #4<br/>Customer A deployment]
     Sub --> Key5[License Key #5<br/>Customer B deployment]
-    Sub -.-> More[... unlimited keys]
+    Sub -.-> More[... no limit on keys]
 
     style Sub fill:#e1f5ff
     style Key1 fill:#e8f5e9
@@ -171,24 +207,17 @@ graph TB
     style More fill:#f5f5f5,stroke-dasharray: 5 5
 ```
 
-**No additional costs for:**
-
-- Number of license keys
-- Number of EmailEngine instances
-- Number of email accounts
-- Number of API calls
-
-**You only pay for the subscription.**
+A Business subscription is not charged per license key, EmailEngine instance, email account or API call. A Starter subscription has the same flat price for up to 6 keys of 25 accounts each.
 
 ### What a Licensed Instance Sends Home
 
-A subscription license is validated against `postalsys.com` at startup after an upgrade and periodically after that: the validation response sets the next check, at most 30 days out, and checks are never closer together than 24 hours. That request carries the license key, the EmailEngine version, a stable instance ID, and an anonymized feature beacon: which features are on, coarse magnitude tiers rather than exact counts, the mail providers in use, and runtime facts such as the Node.js version. It never carries email content, addresses, URLs, or credentials.
+A subscription license, including a Developer plan or Starter key, is validated against `postalsys.com` at startup after an upgrade and periodically after that: the validation response sets the next check, at most 30 days out, and checks are never closer together than 24 hours. That request carries the license key, the EmailEngine version, a stable instance ID (the server ID), and an anonymized feature beacon: which features are on, coarse magnitude tiers rather than exact counts, the mail providers in use, and runtime facts such as the Node.js version. It never carries email content, addresses, URLs, or credentials.
 
-Set `EENGINE_BEACON_DISABLED=true` to drop the beacon from the request while keeping validation; a [limited license](#limited-licenses-developer-plan-and-starter) may require the beacon, and then ignores the variable. A perpetual license and a time-limited key other than a trial are verified offline and make no request at all. An active trial checks in once a day with the usage report, unless `EENGINE_BEACON_DISABLED` is set, and the answer never changes the trial.
+Set `EENGINE_BEACON_DISABLED=true` to drop the beacon from the request while keeping validation; Developer plan and Starter keys require the beacon, and then ignore the variable. A perpetual license and a time-limited key other than a trial are verified offline and make no request at all. An active trial checks in once a day with the usage report, unless `EENGINE_BEACON_DISABLED` is set, and the answer never changes the trial.
 
-An instance with no license or with a trial also asks `postalsys.com` which plans it is offered (`POST /licenses/offers`, carrying the EmailEngine version and the instance ID) when an admin opens the License page or the missing-license card, at most once a day. `EENGINE_BEACON_DISABLED=true` switches that off too.
+An instance with no license, a trial or an expired trial makes no request to learn which plans it is offered: since v2.96.0 the **Get a free developer license** button always links to `https://postalsys.com/developer?instance=<server ID>`, and postalsys.com decides when the key is requested. In v2.94.0 and v2.95.x, such an instance asked `postalsys.com` (`POST /licenses/offers`, carrying the EmailEngine version and the server ID) when an admin opened the License page or the missing-license card, at most once a day, showed the button only when the answer offered the Developer plan, and made no such request with `EENGINE_BEACON_DISABLED=true`.
 
-Since EmailEngine 2.88.0, licenses of monthly plans are also checked at every start (at most once an hour). If the validation service reports that the subscription is not in good standing, it names a deadline, and the instance keeps working until then while rechecking hourly. See [Payment window](#payment-window) for how long that is and what happens after it. A network failure during validation is logged and retried; it never pauses anything.
+Since EmailEngine 2.88.0, licenses of monthly plans are also checked at every start (at most once an hour). If the validation service reports that the subscription is not in good standing, it names a deadline, and the instance keeps working until then while rechecking hourly. See [Payment window](#payment-window) for how long that is and what happens after it. A network failure during validation is logged and retried; it never pauses a Business key, while a Developer plan or Starter key pauses after 14 days without a successful check (see [Online check](#online-check)).
 
 See [Compliance and data handling](/docs/deployment/compliance) for the full outbound picture, including the optional features that reach other services.
 
@@ -197,55 +226,47 @@ See [Compliance and data handling](/docs/deployment/compliance) for the full out
 ### Step 1: Try for Free
 
 1. [Download and install EmailEngine](/docs/installation)
-2. Start EmailEngine without license key
-3. Access web interface at `http://localhost:3000`
-4. Click **"Start a 14-day trial"** button in the dashboard
-5. 14-day trial begins immediately
-6. Full functionality, no limitations
+2. Start EmailEngine without a license key
+3. Open the web interface at `http://localhost:3000`
+4. Click **Start a 14-day trial** on the **License key missing** card of the dashboard, or **Get a free developer license** to start the [Developer plan](#developer-plan) instead
 
 ![Unlicensed EmailEngine dashboard with the trial button](/img/screenshots/license-trial-button.png)
 _A fresh, unlicensed installation shows the "Start a 14-day trial" button at the top of the dashboard_
 
-### Step 2: Create Account (When Ready to Purchase)
+### Step 2: Create an Account
 
 1. Visit [https://postalsys.com/join](https://postalsys.com/join)
-2. Enter your name, organisation, a business email address and a password of at least 12 characters
+2. Enter your name, organisation, email address and a password of at least 12 characters. A free mailbox address (Gmail, Outlook.com and similar) can be used for the Developer plan only; Starter and Business need a company email address
 3. Click **Sign up** and confirm your email address from the verification email
 
-### Step 3: Add Billing Information
+### Step 3: Choose a Plan
 
-1. Log in to your account at [https://postalsys.com/](https://postalsys.com/)
-2. Navigate to **Billing** section: [https://postalsys.com/billing/info](https://postalsys.com/billing/info)
-3. Add billing details: name, billing email, address, country, preferred currency (EUR or USD), and optionally an organisation name and an EU VAT number
-4. Add a payment method (credit card or SEPA direct debit) under **Payment methods**
+**Developer plan:** on the [Subscription](https://postalsys.com/billing) page, tick the box accepting the Developer plan terms and click **Start the Developer plan**. The plan starts at once; no billing details are needed. Coming from the **Get a free developer license** button, **Start and create my key** also creates the key, and the next step can be skipped.
 
-### Step 4: Subscribe to Plan
+**Starter or Business:**
 
-1. Go to [https://postalsys.com/billing](https://postalsys.com/billing) (or [https://postalsys.com/plans](https://postalsys.com/plans) before signing in)
-2. Click **Select plan** on the plan that fits your needs
-3. Check your billing details and click **Save and continue**
-4. Review the order summary and click **Confirm plan**
+1. Add billing details on the [Billing](https://postalsys.com/billing/info) page: name, billing email, address, country, preferred currency (EUR or USD), and optionally an organisation name and an EU VAT number
+2. Add a payment method (credit card or SEPA direct debit) under **Payment methods**
+3. Go to [https://postalsys.com/billing](https://postalsys.com/billing) (or [https://postalsys.com/plans](https://postalsys.com/plans) before signing in) and click **Select plan** on Starter or Business, monthly or yearly
+4. Check your billing details and click **Save and continue**
+5. Review the order summary and click **Confirm plan**
 
-**Upon successful payment:**
+The subscription is active as soon as the payment succeeds, and license keys can be created.
 
-- Subscription is activated immediately
-- "License Keys" section becomes available in your account
-- You can now generate license keys
-
-### Step 5: Generate License Keys
+### Step 4: Generate License Keys {#generate-license-keys}
 
 1. Log in to [https://postalsys.com/](https://postalsys.com/)
-2. Navigate to **License Keys** section: [https://postalsys.com/licenses](https://postalsys.com/licenses)
+2. Open the [License keys](https://postalsys.com/licenses) page
 3. Click **Create license key**
-4. Choose the application and enter a hostname or an environment label (e.g., "emailengine.example.com", "production")
+4. Choose the application and enter a hostname or an environment label (e.g., "emailengine.example.com", "production"). On the Developer plan and Starter, **Server ID (optional)** ties the key to a server at once; see [One server per key](#one-server-per-key)
 5. Click **Create license key**
 6. Click **Download** next to the new key to save it as a `license-KEYID.txt` file
 
 The page only shows the short license ID; the downloaded file holds the full key.
 
-**You can generate as many license keys as you need at no additional cost.** There is no regenerate option: to replace a key, create a new one, install it, then delete the old one.
+Business has no limit on keys, Starter allows 6 and the Developer plan 1. There is no regenerate option: to replace a key, create a new one, install it, then delete the old one (on the Developer plan, delete the old one first).
 
-### Step 6: Activate License in EmailEngine
+### Step 5: Activate the License in EmailEngine {#activate-a-license}
 
 **Option 1: Web Dashboard (Recommended)**
 
@@ -256,8 +277,6 @@ The page only shows the short license ID; the downloaded file holds the full key
 
 ![License configuration page](/img/screenshots/license-config-page.png)
 _The License page accepts an uploaded license file or a pasted license key_
-
-This is the easiest method for manual activation.
 
 ---
 
@@ -324,9 +343,11 @@ You can invite teammates to help manage license keys and billing:
 3. Click **Invite member**
 4. Enter their email address and click **Send invitation**
 
-The invitation is valid for 28 days. Your plan sets the number of seats, and pending invitations count towards them. There are no roles: every member has full access to the subscription, license keys and invoices.
+The invitation is valid for 28 days. Your plan sets the number of seats: 1 on the Developer plan, 3 on Starter and 14 on Business, and pending invitations count towards them. There are no roles: every member has full access to the subscription, license keys and invoices.
 
 ### Renewal
+
+Renewal, the payment window and cancellation below apply to Starter and Business subscriptions. The Developer plan has no payments; see [Ending the Developer plan](#ending-the-developer-plan) for what ends it.
 
 **Automatic Renewal (Default):**
 
@@ -369,7 +390,7 @@ If the invoice stays unpaid, the subscription is canceled automatically about 28
 
 ### Monthly plans and license keys
 
-License keys issued for a monthly plan are signed with their own key, which only EmailEngine 2.88.0 and newer trust. Earlier releases cannot load them, so upgrade before switching. After a move from a yearly to a monthly plan, keys issued for the yearly plan stop validating at once: generate new keys on the [License keys](https://postalsys.com/licenses) page and register them in each instance.
+Business license keys issued for a monthly plan are signed with their own key, which only EmailEngine 2.88.0 and newer trust. Earlier releases cannot load them, so upgrade before switching. After a move from a yearly to a monthly Business plan, keys issued for the yearly plan stop validating at once: generate new keys on the [License keys](https://postalsys.com/licenses) page and register them in each instance.
 
 ### Voluntary Subscription Cancellation
 
@@ -410,23 +431,23 @@ Jan 1, 2028:  Subscription ends
 
 **Q: How long is the free trial?**
 
-A: 14 days from when you click the "Start a 14-day trial" button. Full functionality, no limitations, no credit card required.
+A: 14 days from when you click the **Start a 14-day trial** button. Full functionality, no limitations, no credit card required.
 
 **Q: What happens when trial expires?**
 
-A: The IMAP, sending, SMTP server, webhook and IMAP proxy workers are stopped at the next license check; the API and the admin interface stay up and all data is preserved. Activate a license key, or a free [Developer plan](#limited-licenses-developer-plan-and-starter) key for development use, to restart the workers.
+A: The IMAP, sending, SMTP server, webhook and IMAP proxy workers are stopped at the next license check; the API and the admin interface stay up and all data is preserved. Activate a license key, or a free [Developer plan](#developer-plan) key for development and testing, to restart the workers.
 
 **Q: Can I extend the trial?**
 
-A: Trial is fixed at 14 days. Contact support@postalsys.com if you need more evaluation time.
+A: The trial is fixed at 14 days. For development and testing after it, use the free [Developer plan](#developer-plan). Contact support@postalsys.com if you need more time to evaluate at full capacity.
 
 **Q: Do I need separate subscriptions for dev/staging/production?**
 
-A: No. One subscription covers all environments. Generate separate license keys for each environment from the same subscription. Or use free trial for testing/development.
+A: No. One Business subscription covers every environment: create a separate license key for each. A Starter subscription covers up to 6 servers. For development and testing alone, the free [Developer plan](#developer-plan) covers one server with up to 5 email accounts.
 
 **Q: Can I share my subscription with others?**
 
-A: If you're part of the same organization, yes. Invite them as team members. Each team member can manage license keys. Do not share subscriptions across different companies.
+A: If you're part of the same organization, yes. Invite them as [team members](#inviting-team-members), within the seats of your plan. Each team member can manage license keys. Do not share subscriptions across different companies.
 
 **Q: What happens if I cancel my subscription?**
 
@@ -434,7 +455,7 @@ A: Your subscription remains active until the end of the paid period, and all li
 
 **Q: Do you offer refunds?**
 
-A: No refunds are offered. Please use the 14-day free trial to fully evaluate EmailEngine before subscribing. The trial includes all features with no limitations, allowing you to thoroughly test the service for your use case.
+A: No refunds are offered. Use the 14-day free trial, which has no limits, to evaluate EmailEngine for your use case before subscribing, and the free Developer plan for development and testing.
 
 ---
 
@@ -442,13 +463,13 @@ A: No refunds are offered. Please use the 14-day free trial to fully evaluate Em
 
 **Q: Can I resell EmailEngine as part of my SaaS?**
 
-A: Yes, with active subscription. Your customers don't need individual subscriptions. You deploy EmailEngine with your license keys on your infrastructure.
+A: Yes, with an active Starter or Business subscription; the Developer plan is not for production use. Your customers don't need individual subscriptions. You deploy EmailEngine with your license keys on your infrastructure.
 
-Example: You build a CRM with email. You subscribe to EmailEngine. Your 1,000 customers use your CRM. You only need one subscription.
+Example: You build a CRM with email. You subscribe to the Business plan. Your 1,000 customers use your CRM. You only need one subscription.
 
 **Q: Do I need to buy separate subscriptions for each customer?**
 
-A: No. One subscription covers all your deployments, regardless of how many customers you serve.
+A: No. One Business subscription covers all your deployments, regardless of how many customers or mailboxes you serve. Starter covers up to 6 servers with 25 email accounts each.
 
 **Q: Can I pay via invoice/PO?**
 
@@ -467,11 +488,11 @@ Note: If automatic renewal fails on a regular plan, the open invoice must still 
 
 **Q: What currency is pricing in?**
 
-A: Pricing is in EUR or USD. The default follows your location (EUR in the EU), and you can choose either in your billing details until your first payment fixes it. See https://postalsys.com/plans for the price in each currency.
+A: EUR or USD; see [Prices, VAT and Payment](#prices-vat-and-payment).
 
 ## See Also
 
-- [Support](/docs/support) - Support channels and what a subscription covers
+- [Support](/docs/support) - Support channels, and which one each plan includes
 - [Compliance and data handling](/docs/deployment/compliance) - Everything an instance sends out
 - [Prepared license](/docs/configuration/prepared-settings/license) - Activating a key without touching the interface
 - [CLI reference](/docs/configuration/cli#license-management) - Importing and exporting keys from the command line

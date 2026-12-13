@@ -6,7 +6,7 @@ description: From an empty install to a sent message and a webhook, one step at 
 
 # Quick Start Guide
 
-This guide installs EmailEngine, connects an email account to it, sends a message, and shows the webhooks that arrive. Every command runs against a local instance.
+This guide installs EmailEngine, starts a trial license, connects an email account to it, sends a message, and shows the webhooks that arrive. Every command runs against a local instance.
 
 ## Step 1: Install EmailEngine
 
@@ -65,8 +65,13 @@ See [Credential Security](/docs/support/security-faq) for details on how EmailEn
 
 1. Open **http://localhost:3000** in a browser. A fresh instance has no admin password, so the dashboard opens without a login and shows an "Authentication not enabled" card
 2. Click **Enable authentication** on that card and set a password. From then on the admin interface asks for it
+3. Click **Start a 14-day trial** on the **License key missing** card. The trial needs no account and has no limits
 
-Until a password is set, the admin interface refuses to issue access tokens, which is what the next step needs.
+Until a password is set, the admin interface refuses to issue access tokens, which is what the next step needs. Without a license, the API answers every request except the license endpoints with HTTP 403 and the code `LicenseRequired` (since v2.92.0), and accounts do not sync.
+
+:::info[After the trial]
+For development and testing beyond the 14 days, the free Developer plan runs up to 5 email accounts on one server: the dashboard and the **License** page offer it as **Get a free developer license**. For production, Starter and Business are paid plans. [Licensing](/docs/licensing) compares them, and describes registering a key from the License page, `EENGINE_PREPARED_LICENSE` or the API.
+:::
 
 ![EmailEngine Web Interface](/img/screenshots/01-dashboard-main.png)
 _EmailEngine dashboard showing system statistics and account overview_

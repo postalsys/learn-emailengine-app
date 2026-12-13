@@ -46,7 +46,7 @@ T1JfUFVCTElDX0RFTU8=
 emailengine
 ```
 
-**This is the recommended format**: use the contents of the `license-KEYID.txt` file downloaded from https://postalsys.com/licenses (see [Generate License Keys](/docs/licensing#step-5-generate-license-keys)).
+**This is the recommended format**: use the contents of the `license-KEYID.txt` file downloaded from https://postalsys.com/licenses (see [Generate License Keys](/docs/licensing#generate-license-keys)).
 
 ### Format 2: Exported License Key
 
@@ -65,7 +65,7 @@ emailengine
 
 EmailEngine tells the two formats apart by looking for `BEGIN LICENSE`: anything without that marker is treated as the encoded form.
 
-**Use case:** Transfer license from one EmailEngine instance to another without accessing the license portal.
+**Use case:** Transfer a license from one EmailEngine instance to another without accessing the license portal. A Developer plan or Starter key works on one server at a time: release it from the old server on the [License keys](https://postalsys.com/licenses) page first, or the license server answers `LicenseBoundElsewhere` and the new instance pauses. See [One server per key](/docs/licensing#one-server-per-key).
 
 ## Configuration Methods
 

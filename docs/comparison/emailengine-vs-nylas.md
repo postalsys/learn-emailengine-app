@@ -1,6 +1,6 @@
 ---
 title: EmailEngine vs Nylas - Best Nylas Alternative 2026
-description: Detailed comparison of EmailEngine and Nylas email APIs. Self-hosted vs managed, flat pricing vs per-mailbox, feature comparison, and which to choose for your use case.
+description: Detailed comparison of EmailEngine and Nylas email APIs. Self-hosted vs managed, plan pricing vs per-mailbox, feature comparison, and which to choose for your use case.
 sidebar_position: 1
 keywords:
   - Nylas alternative
@@ -20,13 +20,13 @@ This comparison covers features, pricing models, and deployment options for two 
 A shorter, decision-focused version, covering architecture, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Nylas](https://emailengine.app/nylas-alternative).
 
 :::info[About the Nylas figures on this page]
-Statements about Nylas describe its public [product page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 26 August 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.95.0.
+Statements about Nylas describe its public [product page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 26 August 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.96.0.
 :::
 
 :::info[Summary]
 
 - **Nylas:** Fully managed SaaS with a wider feature set and a per-account price
-- **EmailEngine:** Self-hosted, flat annual license, mailbox data stays on your infrastructure
+- **EmailEngine:** Self-hosted, priced by plan with no per-mailbox charge on Business, mailbox data stays on your infrastructure
 
 Choose based on your priorities: operational overhead vs control and cost.
 :::
@@ -37,7 +37,7 @@ Choose based on your priorities: operational overhead vs control and cost.
 | ------------------------ | --------------------------- | ---------------------------------- |
 | **Hosting**              | Self-hosted                 | Fully managed SaaS                 |
 | **Data Storage**         | Metadata only, in your Redis | Mailbox data synced into Nylas infrastructure |
-| **Pricing Model**        | Flat yearly license<Price /> | Monthly base fee per plan, plus a charge per connected account above the included ones |
+| **Pricing Model**        | Plans: free Developer plan, Starter, Business with no mailbox limit<Price /> | Monthly base fee per plan, plus a charge per connected account above the included ones |
 | **Getting started**      | Install and configure an instance | Sign up                     |
 | **Data Residency**       | Your infrastructure         | Nylas cloud                        |
 | **Read Performance**     | On demand from the mail server | Served from the synced copy     |
@@ -186,22 +186,21 @@ EmailEngine serves calendars (events, free/busy, RSVP), contacts and tasks throu
 
 ### EmailEngine Pricing
 
-**Structure:**
+**Structure** (prices exclude VAT; see [postalsys.com/plans](https://postalsys.com/plans) and [Licensing](/docs/licensing#plans)):
 
-- **Annual license:** Flat annual fee<Price />, excluding VAT - see [postalsys.com/plans](https://postalsys.com/plans)
-- **Unlimited mailboxes**
-- **Unlimited API calls**
-- **Unlimited instances**
+- **Developer plan:** free, for development and testing, not for production use. 5 email accounts on one server
+- **Starter:** annual fee<Price tier="starter" />, or billed monthly. 25 email accounts per server, up to 6 servers
+- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or instances
 
 **Your costs:**
 
 | Cost Component      | Amount                                                       |
 | ------------------- | ------------------------------------------------------------ |
-| EmailEngine License | Flat annual fee<Price />, see [pricing](https://postalsys.com/plans) |
+| EmailEngine License | Business annual fee<Price />, see [pricing](https://postalsys.com/plans) |
 | Infrastructure      | Variable (VPS/cloud)                                         |
 | DevOps Time         | Variable                                                     |
 
-**Cost scales with infrastructure, not mailbox count.**
+**On Business, cost scales with infrastructure, not mailbox count.**
 
 ---
 
@@ -209,7 +208,7 @@ EmailEngine serves calendars (events, free/busy, RSVP), contacts and tasks throu
 
 Nylas publishes its rates at [nylas.com/pricing](https://www.nylas.com/pricing/). The figures change, so this page describes the shape of the model as read on 26 August 2026 rather than quoting them:
 
-1. **Sandbox**: free, a small number of connected accounts, for development and testing
+1. **Sandbox**: free, a small number of connected accounts, for development and testing. The EmailEngine counterpart is the free Developer plan, with 5 email accounts on one self-hosted server
 2. **Calendar**: a monthly base fee that includes a few connected accounts, then a per-account monthly charge above that
 3. **Full Platform**: the same structure with a higher base fee and per-account charge, covering email, calendar, and the rest of the platform, plus a separate allowance and per-unit charge for agent accounts
 4. **Enterprise**: contact sales; volume discounts, dedicated support, uptime guarantees, and a BAA for HIPAA
@@ -222,17 +221,17 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 
 **Choose Nylas if:**
 
-- You have few mailboxes, so the per-account charge stays below a flat license plus hosting
+- You have few mailboxes, so the per-account charge stays below an EmailEngine plan plus hosting
 - You value zero DevOps time at a high premium
 - You want the AI message cleaning and cross-provider threading Nylas does on its side
 - You prefer fully managed SaaS
 
 **Choose EmailEngine if:**
 
-- You have enough mailboxes that a per-account price outgrows a flat one. Work the break-even out from the current Nylas rates and your hosting costs
+- You have enough mailboxes that a per-account price outgrows a plan price. Work the break-even out from the current Nylas rates and your hosting costs
 - You have DevOps capacity or existing infrastructure
 - Data sovereignty and privacy are priorities
-- You want predictable, flat-rate pricing
+- You want a price that does not grow with the mailbox count
 
 ## Operational Considerations
 
@@ -291,7 +290,7 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 **- Cost is a major factor**
 
 - High mailbox count
-- Predictable flat pricing needed
+- A price that does not grow with the mailbox count
 - Limited budget
 
 **- You need real-time webhooks**
@@ -305,7 +304,7 @@ A separate Notetaker plan for meeting recording is priced by usage and has no em
 - Want to audit and inspect code
 - Source code available for review
 - Licensed under a commercial license, not open source
-- Requires a paid license to use
+- Production use requires a Starter or Business subscription; the Developer plan is free for development and testing
 
 ---
 

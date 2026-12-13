@@ -124,9 +124,9 @@ See [Installation](/docs/installation) for the per-platform figures and what dri
 
 ## License
 
-EmailEngine includes a **14-day free trial** with full functionality and no limitations. No credit card is required: the trial is activated from the **License** page in the admin interface, as described under [Free Trial](/docs/licensing#free-trial).
+EmailEngine needs a license key to sync accounts and serve the API. Every instance can run a **14-day free trial** with full functionality and no limitations. No credit card is required: the trial is activated from the dashboard or the **License** page in the admin interface, as described under [Free Trial](/docs/licensing#free-trial).
 
-For production use, [get a license key](https://postalsys.com/plans) from postalsys.com<Price monthly />.
+After the trial, [get a license key](https://postalsys.com/plans) from postalsys.com: the free [Developer plan](/docs/licensing#developer-plan) for development and testing, [Starter](/docs/licensing#starter)<Price tier="starter" monthly /> for production on up to 6 servers with 25 email accounts each, or [Business](/docs/licensing#business)<Price monthly /> with no limits. [Licensing](/docs/licensing) compares them.
 
 ## See Also
 

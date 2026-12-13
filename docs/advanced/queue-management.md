@@ -470,7 +470,7 @@ EENGINE_SUBMIT_QC=1
 EENGINE_EXPORT_QC=1
 ```
 
-A queue runs at most its worker count times its per-worker concurrency at once; the queue browser overview shows that figure for each queue. These values are read at startup. A Developer plan or Starter tier license with the `singleWorkers` limit runs one worker of each kind with every queue at concurrency 1, whatever these say; see [Licenses that limit the workers](/docs/advanced/performance-tuning#licenses-that-limit-the-workers).
+A queue runs at most its worker count times its per-worker concurrency at once; the queue browser overview shows that figure for each queue. These values are read at startup. A Developer plan license, which carries the `singleWorkers` limit, runs one worker of each kind with every queue at concurrency 1, whatever these say; see [Licenses that limit the workers](/docs/advanced/performance-tuning#licenses-that-limit-the-workers).
 
 **Trade-offs**:
 - More workers: Higher throughput, more resource usage

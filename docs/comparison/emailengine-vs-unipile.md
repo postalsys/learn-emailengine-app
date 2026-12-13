@@ -1,6 +1,6 @@
 ---
 title: EmailEngine vs Unipile - Self-Hosted Email API Alternative
-description: Compare EmailEngine and Unipile APIs. Self-hosted email-focused vs managed multi-channel, flat pricing vs per-account, and which to choose for your project.
+description: Compare EmailEngine and Unipile APIs. Self-hosted email-focused vs managed multi-channel, plan pricing vs per-account, and which to choose for your project.
 sidebar_position: 2
 keywords:
   - Unipile alternative
@@ -20,13 +20,13 @@ This page compares an email-focused, self-hosted API (EmailEngine) with a multi-
 A shorter, decision-focused version, covering channel scope, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Unipile](https://emailengine.app/unipile-alternative).
 
 :::info[About the Unipile figures on this page]
-Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 26 August 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" in a table means the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.95.0.
+Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 26 August 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" in a table means the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.96.0.
 :::
 
 :::info[Summary]
 
 - **Unipile:** Fully managed SaaS with multi-channel messaging (email, LinkedIn, WhatsApp, Instagram, Telegram) and calendars
-- **EmailEngine:** Self-hosted, email plus the calendars, contacts and tasks of the same accounts, flat annual license, mailbox data stays on your infrastructure
+- **EmailEngine:** Self-hosted, email plus the calendars, contacts and tasks of the same accounts, priced by plan with no per-mailbox charge on Business, mailbox data stays on your infrastructure
 
 Choose based on your priorities: multi-channel integration vs control and cost.
 :::
@@ -37,7 +37,7 @@ Choose based on your priorities: multi-channel integration vs control and cost.
 | ------------------------ | --------------------------- | --------------------------------------- |
 | **Hosting**              | Self-hosted                 | Fully managed SaaS, cloud only          |
 | **Data Storage**         | Metadata only, in your Redis | Synced into Unipile infrastructure     |
-| **Pricing Model**        | Flat yearly license<Price /> | Per connected account per month, volume tiers |
+| **Pricing Model**        | Plans: free Developer plan, Starter, Business with no mailbox limit<Price /> | Per connected account per month, volume tiers |
 | **Getting started**      | Install and configure an instance | Sign up                           |
 | **Data Residency**       | Your infrastructure         | Unipile cloud                           |
 | **Multi-Channel**        | Email only                  | Email, LinkedIn, WhatsApp, Instagram, Telegram |
@@ -191,22 +191,21 @@ graph LR
 
 ### EmailEngine Pricing
 
-**Structure:**
+**Structure** (prices exclude VAT; see [postalsys.com/plans](https://postalsys.com/plans) and [Licensing](/docs/licensing#plans)):
 
-- **Annual license:** Flat annual fee<Price />, excluding VAT - see [postalsys.com/plans](https://postalsys.com/plans)
-- **Unlimited mailboxes**
-- **Unlimited API calls**
-- **Unlimited instances**
+- **Developer plan:** free, for development and testing, not for production use. 5 email accounts on one server
+- **Starter:** annual fee<Price tier="starter" />, or billed monthly. 25 email accounts per server, up to 6 servers
+- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or instances
 
 **Your costs:**
 
 | Cost Component      | Amount                                                       |
 | ------------------- | ------------------------------------------------------------ |
-| EmailEngine License | Flat annual fee<Price />, see [pricing](https://postalsys.com/plans) |
+| EmailEngine License | Business annual fee<Price />, see [pricing](https://postalsys.com/plans) |
 | Infrastructure      | Variable (VPS/cloud)                                         |
 | DevOps Time         | Variable                                                     |
 
-**Cost scales with infrastructure, not mailbox count.**
+**On Business, cost scales with infrastructure, not mailbox count.**
 
 ---
 
@@ -235,7 +234,7 @@ Unipile publishes its rates at [unipile.com/pricing-api](https://www.unipile.com
 
 - You only need email integration
 - You want to self-host for maximum control
-- You have enough mailboxes that a per-account price outgrows a flat one. Work the break-even out from the current Unipile rates and your hosting costs
+- You have enough mailboxes that a per-account price outgrows a plan price. Work the break-even out from the current Unipile rates and your hosting costs
 - Data must stay on your own infrastructure
 
 ## Operational Considerations
@@ -298,7 +297,7 @@ Neither product removes the limits of the underlying providers. Gmail and Micros
 **- Cost is a major factor**
 
 - High mailbox count
-- Predictable flat pricing needed
+- A price that does not grow with the mailbox count
 - No per-account fees
 
 **- You want source-available code**

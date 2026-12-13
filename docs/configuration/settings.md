@@ -183,8 +183,8 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `templateHtmlHead` | string | unset | HTML injected into the `<head>` of hosted pages |
 | `scriptEnv` | string (JSON object) | `{}` | Values exposed to pre-processing scripts |
 | `logs` | object `{all, maxLogLines}` | `{"all": false, "maxLogLines": 10000}` | Per-account protocol logging |
-| `sentryEnabled` | boolean | off; on while a trial license is active and the operator has not set it | Report unhandled errors to Sentry. Ignored when `SENTRY_DSN` is set in the environment |
-| `sentryDsn` | string | unset (the EmailEngine developers' instance) | Sentry DSN to report to |
+| `sentryEnabled` | boolean | off; on while a trial license is active and the operator has not set it | Report unhandled errors to Sentry. Ignored when `SENTRY_DSN` is set in the environment, and while a [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key is registered, which always reports to the EmailEngine developers' Sentry |
+| `sentryDsn` | string | unset (the EmailEngine developers' instance) | Sentry DSN to report to. Ignored under a Developer plan key |
 | `mcpEnabled` | boolean | off | Serve the [MCP endpoint](/docs/mcp) at `/mcp` |
 | `mcpOAuthEnabled` | boolean | off | Run the built-in OAuth 2.1 authorization server for MCP clients |
 

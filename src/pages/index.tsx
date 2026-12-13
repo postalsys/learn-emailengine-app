@@ -99,6 +99,24 @@ const useCaseCategories: UseCaseCategory[] = [
     ],
   },
   {
+    title: 'Calendars, Contacts and Tasks',
+    items: [
+      {label: 'Overview', link: '/docs/calendars-contacts', description: 'Microsoft 365, Google and CalDAV/CardDAV'},
+      {label: 'Calendars and Events', link: '/docs/calendars-contacts/calendars-and-events', description: 'Events, invitations, free/busy'},
+      {label: 'Contacts', link: '/docs/calendars-contacts/contacts', description: 'Address books and vCard'},
+      {label: 'Tasks', link: '/docs/calendars-contacts/tasks', description: 'To Do, Google Tasks, CalDAV'},
+    ],
+  },
+  {
+    title: 'Connect AI Agents',
+    items: [
+      {label: 'MCP Overview', link: '/docs/mcp', description: 'Mailbox tools for AI assistants'},
+      {label: 'Connect an Agent', link: '/docs/mcp/connect-clients', description: 'Claude Code, Cursor and other clients'},
+      {label: 'Access Control', link: '/docs/mcp/access-control', description: 'Tokens and permissions'},
+      {label: 'Tools Reference', link: '/docs/mcp/tools', description: 'What an agent can call'},
+    ],
+  },
+  {
     title: 'Deploy to Production',
     items: [
       {label: 'Docker', link: '/docs/installation/docker', description: 'Container deployment'},
@@ -114,6 +132,15 @@ const useCaseCategories: UseCaseCategory[] = [
       {label: 'CRM Integration', link: '/docs/integrations/crm', description: 'Connect your CRM'},
       {label: 'AI Processing', link: '/docs/receiving/ai-processing', description: 'Summaries and checks on new mail'},
       {label: 'Low-Code', link: '/docs/integrations/low-code', description: 'n8n, Make, Zapier'},
+    ],
+  },
+  {
+    title: 'Plans and Licensing',
+    items: [
+      {label: 'Compare Plans', link: '/docs/licensing#plans', description: 'Developer plan, Starter, Business'},
+      {label: 'Free Trial', link: '/docs/licensing#free-trial', description: '14 days, no limits'},
+      {label: 'Developer Plan', link: '/docs/licensing#developer-plan', description: 'Free, for development and testing'},
+      {label: 'Activate a License', link: '/docs/licensing#activate-a-license', description: 'Dashboard, environment or API'},
     ],
   },
 ];
