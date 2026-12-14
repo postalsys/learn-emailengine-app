@@ -9,7 +9,7 @@ keywords:
   - webhook conditions
   - payload template
   - payload mapping
-  - filter functions
+  - slack webhook
   - webhook endpoints
 ---
 
@@ -21,7 +21,7 @@ import TabItem from '@theme/TabItem';
 Webhook routing sends selected webhook events to target endpoints of their own. Instead of sending all webhooks to a single global URL, you create routes, and each route selects its events with an [event filter](#event-filter): event types, accounts, folders and [conditions](#conditions) on the payload, plus the [payload fields or the JSON body](#choosing-what-to-send) to deliver. The filter is plain data that EmailEngine evaluates itself, with no code. Routes are created in the admin interface or, since v2.92.0, [through the API](#creating-routes-through-the-api).
 
 :::warning[Filter and map scripts are deprecated]
-Routes can also run JavaScript [filter](#filter-function) and [map](#mapping-function) functions. Since v2.92.0 these scripts are deprecated: they keep working for now, and they stop running after July 1, 2027 (2027-07-01). A route that still uses scripts then sends nothing. See [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter) to rebuild such a route.
+Routes created before v2.92.0 could only select and reshape events with JavaScript filter and map functions. These scripts are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01); a route that still uses them then sends nothing. New routes cannot be given scripts in the admin interface. See [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter) to rebuild such a route.
 :::
 
 ## Overview
@@ -94,12 +94,12 @@ Send the body an external service such as Slack, Discord or Zapier expects:
 
 When EmailEngine generates a webhook event:
 
-1. **Filter evaluation**: every enabled route with a target URL and a filter (an event filter, or a compiled filter function on a route that still uses scripts) checks the payload against it
+1. **Filter evaluation**: every enabled route with a target URL checks the payload against its event filter
 2. **Matching routes**: each route whose filter matches gets its own delivery
-3. **Payload shaping**: a route whose event filter lists `fields` delivers only those fields, and one with a `template` delivers the body the template renders. A route with a map function delivers what the map returns
+3. **Payload shaping**: a route whose event filter lists `fields` delivers only those fields, and one with a `template` delivers the body the template renders. Otherwise the whole payload is delivered
 4. **Default delivery**: independently of all of that, the event is also delivered to the account's own webhook URL if it has one, otherwise to the global webhook URL
 
-A route needs all three of an enabled flag, a target URL and a filter. A route with neither an event filter nor a filter function never fires, even when it is enabled and has a URL, and the account page's routing card flags such a route rather than listing it as delivering.
+A route needs all three of an enabled flag, a target URL and a filter. A route without a filter never fires, even when it is enabled and has a URL, and the account page's routing card flags such a route rather than listing it as delivering.
 
 A route bound to an account (`account` on the route, since v2.92.0) delivers only that account's events, whatever its filter says. The binding is checked when the event is queued and again before it is delivered.
 
@@ -116,9 +116,9 @@ flowchart TB
         D --> F1[Route 1 Filter]
         D --> F2[Route 2 Filter]
         D --> F3[Route N Filter]
-        F1 -->|true| M1[Map & Send]
-        F2 -->|true| M2[Map & Send]
-        F3 -->|true| M3[Map & Send]
+        F1 -->|match| M1[Shape & Send]
+        F2 -->|match| M2[Shape & Send]
+        F3 -->|match| M3[Shape & Send]
     end
 
     subgraph fallback [" "]
@@ -132,7 +132,7 @@ flowchart TB
 
 ### Event Filter
 
-Since v2.92.0 a route can select its events with plain data instead of code. EmailEngine evaluates it itself, without running a script, which is why it is the only form a [restricted credential](#restricted-credentials) may write and the default in the admin form. Conditions and templates were added in the same release.
+Since v2.92.0 a route selects its events with plain data. EmailEngine evaluates it itself, without running any code, which is why a [restricted credential](#restricted-credentials) can write it too. Conditions and templates were added in the same release.
 
 ```json
 {
@@ -208,7 +208,7 @@ For example, new Inbox mail from a customer domain whose subject mentions an ord
 
 The last condition needs `Auto-Submitted` in the `notifyHeaders` setting; without it the header is never in the payload, and `notExists` always holds.
 
-Conditions are combined with AND. To deliver an event when either of two different fields matches, create one route for each, as shown in [Example 4](#example-4-high-priority-message-alert). Values in one condition are already alternatives: `contains` with `["urgent", "critical"]` holds for either word.
+Conditions are combined with AND. To deliver an event when either of two different fields matches, create one route for each, as shown in [Example 3](#example-3-high-priority-message-alert). Values in one condition are already alternatives: `contains` with `["urgent", "critical"]` holds for either word.
 
 #### Choosing what to send {#choosing-what-to-send}
 
@@ -254,51 +254,15 @@ How placeholders work:
 
 - **Paths**: `{{data.subject}}` takes the same field paths as `fields` and conditions: a top-level name, or a `data.` path up to three levels deep.
 - **Fallbacks**: `{{data.from.name|data.from.address}}` uses the first path that has a value. A quoted default may come last: `{{data.subject|"(no subject)"}}`. Inside a JSON string the quotes of the default are escaped, `"{{data.subject|\"(no subject)\"}}"`, in the admin form as well as over the API.
+- **Truncation** (since v2.96.1): `truncate:N` at the very end, after the paths and the default, cuts the value to at most N characters (1 to 100000), ending it with an ellipsis that counts toward N: `{{data.subject|"(no subject)"|truncate:200}}`. A truncated value is always text, even when the placeholder is the whole string. Length is counted in UTF-16 code units, the way Slack and Discord count it, and a character is never split in half. Use it for chat services, which refuse a message whose title or text is over their limit.
 - **Empty values** (an empty string or an empty list) move on to the next alternative, the way `a || b` does in JavaScript.
 - **A string that is only one placeholder** keeps the value's type: an object, a list, a number or a boolean. A value that is missing renders as `null`.
 - **A placeholder inside text** renders as text: an address object reads as `Name <address>` (the address alone when there is no name), a list is joined with commas, another object is written as JSON, and a missing value renders as nothing.
 - **Other values**, such as numbers, booleans, `null`, and strings without placeholders, are delivered as written.
 
-The admin form offers starting points for Slack, Discord, Microsoft Teams and a flat JSON object. A template has to fit in 16 KB as JSON, may be nested up to 8 levels deep, and may hold up to 200 placeholders.
+The admin form offers starting points for Slack, Discord, Microsoft Teams and a flat JSON object; [Low-Code and No-Code Integrations](/docs/integrations/low-code) has a complete route for each service. A template has to fit in 16 KB as JSON, may be nested up to 8 levels deep, and may hold up to 200 placeholders.
 
-A template cannot compute: it cannot shorten text, format a date, count list entries or call another service. Do that in the receiver.
-
-### Filter Function (Deprecated) {#filter-function}
-
-:::warning[Deprecated]
-Filter functions are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Use [conditions](#conditions) instead; [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter) shows the equivalent of each common filter. EmailEngine logs `Deprecated webhook route scripts in use` at warn level when it loads or saves a route that runs scripts, at most once an hour per route and worker.
-:::
-
-The filter function determines whether a webhook should be sent to this route's target URL. It receives the complete webhook `payload` as a global variable.
-
-**Requirements:**
-
-- Return a truthy value to forward the webhook
-- Return `false`, `null`, `undefined`, or any other falsy value to skip it
-- The payload is available as the `payload` variable
-- A function that throws is treated as "do not send". The error and the payload are written to the route's **Error log** tab
-- Mutating `payload` has no effect on what is delivered. The function receives a copy
-
-A route that carries an event filter never runs scripts: the API refuses a request that sends both `filter` and `content`, and saving a route in the admin form's **Event filter** tab replaces its scripts.
-
-### Mapping Function (Deprecated) {#mapping-function}
-
-:::warning[Deprecated]
-Map functions are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Use [`fields` or a template](#choosing-what-to-send) instead; see [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
-:::
-
-The mapping function transforms the webhook payload before delivery.
-
-**Requirements:**
-
-- Return the object to send. It becomes the entire request body, replacing the standard payload
-- The payload is available as the `payload` variable
-- Leave the map function empty to send the standard payload unchanged
-- A function that throws, or that returns `null`, `undefined` or `false`, cancels the delivery for this route: nothing is sent for that event, and a thrown error is written with the payload to the route's **Error log** tab. Before v2.82.0 the standard payload was sent in place of a failed mapping, which delivered everything a stripping map was there to remove
-- A mapped body carries no event ID unless the function puts one there, so the `X-EE-Wh-Event-Id` header is absent for such a delivery and deduplication has to use something the mapped body carries
-- A map function with a syntax error takes the whole route down, filter included, until it is fixed
-
-The runtime, its globals and its limits are described in [Pre-processing functions](/docs/webhooks/pre-processing).
+Apart from truncating, a template cannot compute: it cannot format a date, count list entries, extract part of a value or call another service. Do that in the receiver.
 
 ## Disabling the Default Webhook
 
@@ -513,69 +477,73 @@ curl -X PUT "https://emailengine.example.com/v1/account/my-account-id" \
 
 ### Creating a New Route
 
-1. Navigate to **Webhook Routes** in the sidebar (under Integrations). Since v2.92.0 the list shows each route's target host and the account it is bound to
+1. Navigate to **Webhook Routes** in the sidebar (under **Integrations**). The list shows each route's target host and, since v2.92.0, the account it is bound to
 
-![Webhook Routes List](/img/screenshots/webhooks/webhook-routes-list-empty.png)
+![Webhook Routes list with four routes; the first is marked Uses scripts, and a notice above the list counts the routes that still run scripts](/img/screenshots/webhooks/webhook-routes-list.png)
 
-2. Click **Create webhook route** to open the route creation form
+2. Click **Create webhook route**
 
-3. Fill in the route details:
+3. In the **Route** card:
 
-   - **Name**: A descriptive name for the route (e.g., "Notify Slack on Inbox Messages")
-   - **Description**: Optional description of what this route does
-   - **Target URL**: The webhook endpoint URL that will receive matching events. A route without a target URL sends nothing
-   - **Enable this webhook route**: Check to activate the route
+   - **Name**: a descriptive name for the route, such as "Customer mail to Slack"
+   - **Description**: optional, what the route handles and where it sends it
+   - **Target URL**: the endpoint that receives matching events. A route without a target URL sends nothing
+   - **Enable this webhook route**: new routes are disabled until this is checked
+   - **Custom request headers**: optional, see [Managing Custom Headers](#managing-custom-headers)
 
-4. In the **Which events to send** card, choose how the route picks events. Since v2.92.0 the form offers two tabs:
+4. In the **Events** card, tick the event types to send, or **All events**, which also takes event types added in later versions. The events are grouped by category (Messages, Folders, Sending, Account and connection, Tracking and lists, Exports, and others) and shown by a short name, such as **New email** for `messageNew`; hovering a name shows the event's API name and what it means. The checkbox of a category selects all of its events, each category shows how many of its events are chosen, and **Find an event** narrows the list. The **Webhooks** settings page uses the same picker
 
-   - **Event filter** (the default): the [event filter](#event-filter), described in the steps below
-   - **Scripts (deprecated)**: the [filter](#filter-function) and [map](#mapping-function) functions. The tab carries a notice that scripts stop running after July 1, 2027. Scripts run inside EmailEngine with full server privileges, and access tokens other than unrestricted API tokens cannot create or change a route that uses them
+5. In the **Filters** card, optionally narrow the events down:
 
-5. Pick the events. Tick the event types to send, or **All events**, which also takes event types added in later versions. Since v2.95.0 the events are grouped by category (Messages, Folders, Sending, Account and connection, Tracking and lists, Exports) and shown by a short name, such as **New email** for `messageNew`; hovering a name shows the event's API name and what it means. The **Webhooks** settings page uses the same picker. Optionally list **Accounts** (not shown for a route bound to an account) and **Folders**, one per line. Leave a list empty to not filter on it
+   - **Accounts**: search by name, address or ID, or type an ID and press Enter. Not shown for a route bound to an account
+   - **Folders**: pick a folder by role, such as **Inbox**, which matches the folder whatever the server calls it, or type a folder path. Events that are not about a folder are skipped when this is set
+   - **Conditions**: click **Add condition** for each test on the payload. Each condition has a **Field**, such as `data.subject` or `data.from.address` (the input suggests common fields), a **Test** (is, is not, contains, does not contain, starts with, ends with, is set, is not set), **Values**, one per line, of which any may match, and **Letter case**, **Ignore** (the default) or **Must match**. **Values** and **Letter case** are hidden for **is set** and **is not set**. The trash icon removes a condition
 
-6. Under **Conditions**, click **Add condition** for each test on the payload (since v2.92.0):
+   Every filter that is set has to match, and every condition has to hold. See [Conditions](#conditions) for how lists, empty values and headers are compared
 
-   - **Field**: the payload field, such as `data.subject` or `data.from.address`. The input suggests common fields
-   - **Test**: is, is not, contains, does not contain, starts with, ends with, is set, is not set
-   - **Values**: one per line; the condition holds when any of them matches. Hidden for **is set** and **is not set**
-   - **Letter case**: **Ignore** (the default) or **Must match**
+![The Filters card with one account, the Inbox, and two conditions](/img/screenshots/webhooks/webhook-route-conditions.png)
 
-   Every condition has to hold. **Remove condition** deletes a row. See [Conditions](#conditions) for how lists, empty values and headers are compared
+6. In the **What to send** card, pick a tab:
 
-7. Under **What to send**, pick a tab for the body (tabs since v2.95.0):
-
-   - **Whole event payload**: the default
+   - **Whole event payload**: the default, the event as the default webhook would receive it
    - **Selected fields**: list the **Payload fields**, one per line, such as `account` or `data.subject`
-   - **Custom JSON body**: write the [JSON template](#json-template) in **JSON body**. The **Slack**, **Discord**, **Microsoft Teams** and **flat JSON** links below the field fill it with a starting point
+   - **Custom JSON body**: write the [JSON template](#json-template) in **JSON body**. **Start from an example** fills it with a starting point for **Slack**, **Discord**, **Microsoft Teams** or **Flat JSON**, and the help beside the editor summarizes the placeholder rules
 
-8. Expand **Test the filter with a sample event** to try the filter before saving. Pick an **Example event**, edit its **Event payload** if needed (for example, change the sender or the subject to exercise a condition), and click **Run test**. EmailEngine runs the filter on the server exactly as a delivery would, without sending anything, and answers either `Sent. The receiver gets this body:` followed by the body, or `Not sent:` followed by the reason, such as `condition 1 does not hold: data.subject contains "urgent"`
+![The What to send card with a Slack template](/img/screenshots/webhooks/webhook-route-template.png)
 
-9. Click **Create webhook route** to save the route
+7. Expand **Test the filter with a sample event** to try the route before saving. Pick an **Example event**, edit its **Event payload** if needed (for example, change the sender or the subject to exercise a condition), and click **Run test**. EmailEngine runs the filter on the server exactly as a delivery would, without sending anything, and answers either `Sent. The receiver gets this body:` followed by the body, or `Not sent:` followed by the reason
 
-![New Webhook Route Form](/img/screenshots/webhooks/webhook-route-new-form.png)
+![The filter test showing the body the Slack route would send for an example messageNew event](/img/screenshots/webhooks/webhook-route-filter-test.png)
+
+   A skipped event names the first check that failed:
+
+![The filter test reporting that the event is not sent because condition 2 does not hold](/img/screenshots/webhooks/webhook-route-filter-test-skipped.png)
+
+8. Click **Create webhook route** to save the route
+
+The whole form of a finished route, as **Edit route** opens it:
+
+![The complete webhook route form](/img/screenshots/webhooks/webhook-route-form.png)
 
 ### Viewing Route Details
 
-After creating a route, you can view its details including:
+Clicking a route in the list opens its page, which shows:
 
-- Trigger count (how many times the route has been activated)
+- The target host, and the trigger count (how many events the route has sent) with links to the route's **Failed deliveries** and **Waiting** jobs in the webhook queue
 - Current status (Enabled/Disabled)
 - The account the route is bound to, if any
 - **Created by** and **Last changed by**: the admin interface, or the access token that wrote the route through the API (since v2.92.0). A route keeps working after that token is revoked
-- The event filter, with its conditions and what the route sends, or the filter and mapping function code
-- Error log: the 20 most recent filter and map failures of a route that runs scripts, each with the payload it ran against
+- The event filter: its events, accounts, folders and conditions, and what the route sends
+
+![Webhook route page with the event filter of the Slack route](/img/screenshots/webhooks/webhook-route-detail.png)
 
 A route that still runs scripts carries a **Uses scripts** badge in the route list, and the list, the route page and the form show a notice with the removal date and a **How to convert a route** link to [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
-
-![Webhook Route Detail](/img/screenshots/webhooks/webhook-route-detail.png)
 
 ### Editing a Route
 
 1. Click on a route in the list to view its details
-2. Click **Edit route** to modify the route configuration
+2. Click **Edit route** to open the form
 3. Make your changes and click **Save changes**
-
-![Webhook Route Edit](/img/screenshots/webhooks/webhook-route-edit.png)
 
 ### Managing Custom Headers
 
@@ -625,7 +593,7 @@ curl -X POST "https://emailengine.example.com/v1/webhookRoutes" \
   }'
 ```
 
-A request carries either `filter` (the [event filter](#event-filter)) or `content` (`fn` and `map` scripts, [deprecated](#filter-function)), never both. The API document marks the `content` fields deprecated. The [Webhooks API](/docs/api-reference/webhooks-api#4-create-webhook-route) page has the fields and responses of each endpoint.
+A request carries either `filter` (the [event filter](#event-filter)) or `content` (`fn` and `map` scripts, [deprecated](#moving-from-scripts-to-the-event-filter)), never both. The API document marks the `content` fields deprecated. The [Webhooks API](/docs/api-reference/webhooks-api#4-create-webhook-route) page has the fields and responses of each endpoint.
 
 Writing a route needs the `webhook-routes` permission group: `write` to create, change and test, `destructive` to delete. It is a group of its own, separate from `webhook`, which only reads routes, and it has to be named by a token's `permissions` record; no token minted before v2.92.0 gained it. An unrestricted API token reaches it as it reaches everything. Over MCP only the Administer management level carries it.
 
@@ -727,46 +695,9 @@ The agent documentation that every MCP credential can read carries the same reci
 
 Each example shows the request body for [`POST /v1/webhookRoutes`](/docs/api/post-v-1-webhookroutes). In the admin interface the same route is built on the **Event filter** tab of the route form, as described in [Creating a New Route](#creating-a-new-route), and **Test the filter with a sample event** shows what each example delivers before the route is saved.
 
-### Example 1: Route to Slack
+Routes for Slack, Discord, Microsoft Teams, Zapier, Make and n8n are on [Low-Code and No-Code Integrations](/docs/integrations/low-code#recipes).
 
-Send new email notifications to a Slack channel with a formatted message.
-
-```json
-{
-  "name": "New Inbox mail to Slack",
-  "targetUrl": "https://hooks.slack.com/services/<your-webhook-path>",
-  "filter": {
-    "events": ["messageNew"],
-    "paths": ["INBOX", "\\Inbox"],
-    "template": {
-      "text": "New email in {{account}}",
-      "blocks": [
-        {
-          "type": "header",
-          "text": { "type": "plain_text", "text": "New Email Received" }
-        },
-        {
-          "type": "section",
-          "fields": [
-            { "type": "mrkdwn", "text": "*From:*\n{{data.from}}" },
-            { "type": "mrkdwn", "text": "*Subject:*\n{{data.subject|\"(no subject)\"}}" }
-          ]
-        },
-        {
-          "type": "context",
-          "elements": [
-            { "type": "mrkdwn", "text": "Account: {{account}} | Received: {{date}}" }
-          ]
-        }
-      ]
-    }
-  }
-}
-```
-
-In the admin form: tick **New email** under **Messages**, enter `INBOX` and `\Inbox` under **Folders**, choose the **Custom JSON body** tab, click the **Slack** example and adjust it. `{{data.from}}` renders as `Name <address>`, or the address alone when the sender has no name. `{{date}}` is the ISO 8601 time of the event; a template cannot reformat it.
-
-### Example 2: Route by Account for Multi-Tenant
+### Example 1: Route by Account for Multi-Tenant
 
 Route webhooks for different customer accounts to their dedicated endpoints. When the account IDs are known, list them:
 
@@ -798,7 +729,7 @@ When a tenant's account IDs share a prefix instead, test the prefix with a condi
 
 The second route is the same with `customer-b-`. For one account per route, [binding the route to the account](#account-bound-routes) with `account` does the same, and lets a token bound to that account manage the route.
 
-### Example 3: Bounce Notification Handler
+### Example 2: Bounce Notification Handler
 
 Route bounce and complaint notifications to a dedicated analytics service in a flat format.
 
@@ -825,7 +756,7 @@ Route bounce and complaint notifications to a dedicated analytics service in a f
 
 `messageBounce` and `messageComplaint` carry different fields, so the fallbacks read each value from where it lives in either event. A field the event does not have, such as `action` on a complaint, is `null`. For a complaint, `recipient` is the list of original recipients from the feedback report. The top-level `eventId` becomes the `X-EE-Wh-Event-Id` header and is removed from the body, so the receiver can deduplicate retries.
 
-### Example 4: High-Priority Message Alert
+### Example 3: High-Priority Message Alert
 
 Send an alert for new messages that look urgent, come from an executive, or are marked high priority. Conditions are combined with AND, so each of these criteria is a route of its own, all with the same target and template:
 
@@ -860,9 +791,9 @@ The other two routes replace `conditions` with:
 [{ "field": "data.headers.x-priority", "op": "startsWith", "values": ["1"] }]
 ```
 
-The `X-Priority` condition needs `X-Priority` in the `notifyHeaders` setting, otherwise the header is not in the payload. A message that meets more than one criterion is delivered once per matching route, so the receiver should deduplicate on `messageId`. A template cannot shorten text; to send a preview, add `"text": "{{data.text.plain}}"`, which carries the whole plain text when `notifyText` is on, and shorten it in the receiver.
+The `X-Priority` condition needs `X-Priority` in the `notifyHeaders` setting, otherwise the header is not in the payload. A message that meets more than one criterion is delivered once per matching route, so the receiver should deduplicate on `messageId`. To send a preview of the message, add `"preview": "{{data.text.plain|truncate:300}}"`, which needs `notifyText` on, since the text is in the payload only then.
 
-### Example 5: Filter by Sender Domain
+### Example 4: Filter by Sender Domain
 
 Only forward new messages from specific sender domains.
 
@@ -1116,18 +1047,16 @@ The event filter covers selection by event, account, folder and field values, an
 
 - **Regular expressions** beyond a list of substrings, prefixes or suffixes, such as extracting `INV-(\d+)` from a subject
 - **Alternatives across different fields** in one route; use one route per alternative, and deduplicate in the receiver, since an event that matches several routes is delivered by each
-- **Time and computed values**: business hours, date formatting, counts such as the number of attachments, shortened text, or values derived from several fields
+- **Time and computed values**: business hours, date formatting, counts such as the number of attachments, or values derived from several fields. Shortening text is the exception, with [`truncate`](#json-template) since v2.96.1
 - **Calls to other services** (`fetch`) and the `env` values of the `scriptEnv` setting
 
 Move that logic into the service that receives the webhook: let the route select the events and send the fields the service needs. Custom headers of the route can carry what a script read from `env`, such as an API key.
 
 A script comparison against a header value, such as `payload.data?.headers?.['x-priority'] === '1'`, never matched, because each header in `data.headers` is a list of values. The condition form, `data.headers.x-priority` with `equals` or `startsWith`, tests each value of the list.
 
-## Payload Fields and Script Variables {#available-variables-in-functions}
+## Payload Fields {#payload-fields}
 
-### The `payload` Object
-
-Conditions, `fields` and templates address the event payload by path, and scripts receive it as the `payload` variable. It is the same document the default webhook would receive, plus one extra field. Its shape depends on the event, but every event carries:
+Conditions, `fields` and templates address the event payload by path. It is the same document the default webhook would receive. Its shape depends on the event, but every event carries:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1136,11 +1065,10 @@ Conditions, `fields` and templates address the event payload by path, and script
 | `date` | string | ISO 8601 timestamp of the event |
 | `serviceUrl` | string or null | The configured `serviceUrl` |
 | `eventId` | string | The value that becomes the `X-EE-Wh-Event-Id` header. Present here, but removed from the delivered body |
-| `_route` | object | `{ "id": "<route id>" }`, naming the route being evaluated. Visible to scripts only; a field path cannot address it. Removed from the body of an unmapped delivery. A map function that copies the whole payload copies this too |
 | `path` | string | Folder, on the events that have one |
 | `data` | object | Event-specific data |
 
-For `messageNew` events, `payload.data` includes:
+For `messageNew` events, `data` includes:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1159,26 +1087,6 @@ For `messageNew` events, `payload.data` includes:
 
 See [messageNew](/docs/webhooks/messagenew) for the full list, and the page for each event under [Webhooks](/docs/webhooks/overview) for the others. The example events of the admin form's filter test show the shape of each event type.
 
-### Additional Globals for Scripts
-
-Filter and mapping functions, which are [deprecated](#moving-from-scripts-to-the-event-filter), also have access to:
-
-| Variable | Description |
-|----------|-------------|
-| `payload` | The complete webhook payload object |
-| `logger` | Writes to the EmailEngine log. Has `trace`, `debug`, `info`, `warn`, `error`, `fatal` and `silent` |
-| `fetch` | The Fetch API, for calling out to another service |
-| `URL` | URL constructor for URL manipulation |
-| `env` | The JSON object stored in the `scriptEnv` setting, edited as **Script variables (JSON)** in the **Webhook scripts** card on **Configuration > Webhooks** |
-
-:::info[Keep the functions short]
-Filters and maps run inside the notify worker, which processes one delivery at a time by default, so every millisecond spent here is a millisecond no webhook is being posted. Synchronous execution is cut off at 30 seconds; awaiting is not bounded by that limit, so a `fetch` against an unresponsive service can hold the queue for as long as its own timeout allows.
-:::
-
-:::warning[Scripts run with the server's privileges]
-The functions run in a Node.js `vm` context, which is not a security boundary: a script can reach the process, the host modules and the configured secrets. Only operators you would trust with the EmailEngine configuration itself should write them. The event filter runs no code, which is one reason scripts are being removed.
-:::
-
 ## Troubleshooting
 
 ### Route Not Triggering
@@ -1196,9 +1104,7 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 
 **For a route that still runs scripts:**
 
-- A route with an empty filter function never fires, whatever else is configured
-- Use **Set test payload** on the **Scripts (deprecated)** tab to run the filter against a sample event
-- Check the **Error log** tab for compilation or runtime errors. A filter that fails to compile leaves the route inert
+- Its route page has an **Error log** tab once a script has failed, with the 20 most recent errors and the payload of each. Rather than debugging the script, [convert the route](#moving-from-scripts-to-the-event-filter); it stops running after July 1, 2027 in any case
 
 **Confirm webhooks are enabled globally:**
 
@@ -1235,38 +1141,9 @@ The functions run in a Node.js `vm` context, which is not a security boundary: a
 - A route cannot have both `fields` and a template. The admin form offers one or the other, and an API request with both is refused with `Use fields or template, not both`
 - An invalid template, such as a placeholder that names something other than a field path or a quoted default, is refused when the route is saved, with a message naming the placeholder
 
-### Filter Function Errors (Scripts)
-
-**Check the error log:**
-
-- Open the route detail page
-- Click the **Error log** tab
-- Review recent errors with their payloads
-
-**Common issues:**
-
-- Accessing undefined properties: Use optional chaining (`payload.data?.from?.address`)
-- Syntax errors: a function that fails to compile disables the route, and the failure is logged once at compile time rather than per event
-- Type errors: check that both sides of a comparison are the type you expect
-
-Most of these go away with the event filter, which is validated when it is saved. See [Moving from scripts to the event filter](#moving-from-scripts-to-the-event-filter).
-
-### Mapping Function Issues (Scripts)
-
-**Verify the output:**
-
-- Use **Mapping preview** in the route form to see what the function produces for a sample event, and **Send webhook preview** to post it
-- Check that the return value serializes to JSON
-
-**Common issues:**
-
-- Returning nothing: a code path that falls off the end returns `undefined`, so the route sends nothing for that event. Before v2.82.0 the standard payload was sent instead, which read as the map being ignored
-- Throwing: nothing is sent for that event, and the error lands in the **Error log** tab
-- Values JSON cannot represent, such as a `Date` or a `Map`, do not survive serialization
-
 ## See Also
 
 - [Webhooks Overview](/docs/webhooks/overview) - Delivery, retries, headers and signing for every webhook
 - [Webhook events reference](/docs/reference/webhook-events) - Which events exist and what each one reports
-- [Pre-processing functions](/docs/webhooks/pre-processing) - The script runtime behind the deprecated filter and map functions
+- [Low-Code and No-Code Integrations](/docs/integrations/low-code) - Complete routes for Slack, Discord, Teams, Zapier, Make and n8n
 - [Webhooks API](/docs/api-reference/webhooks-api) - Managing the webhook configuration and creating routes over the API

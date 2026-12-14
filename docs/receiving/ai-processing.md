@@ -313,7 +313,7 @@ Everything on the **Configuration > AI processing** page is also settable throug
 | `openAiReasoningEffort` | Reasoning effort for reasoning models: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, of which each model family supports a subset. Unset sends `low` to a reasoning model and nothing to any other |
 | `openAiMaxTokens` | Token budget for the prompt, the instructions and the email together (**Input token limit** on the page). The email text is cut to fit. Defaults to 30000 |
 | `openAiPreProcessingFilter` | Which messages are processed, by account, folder and conditions, see [Choosing Which Emails Are Processed](#choosing-which-emails-are-processed). `null` or unset means every Inbox message is processed. Since v2.92.0 |
-| `openAiPreProcessingFn` | Deprecated since v2.92.0, stops running after 1 July 2027. JavaScript filter script, see [Filter Script (Deprecated)](#ai-pre-processing-filter-openaipreprocessingfn). Not run while `openAiPreProcessingFilter` is set |
+| `openAiPreProcessingFn` | Deprecated since v2.92.0, stops running after 1 July 2027. The JavaScript filter script that `openAiPreProcessingFilter` replaces, see [Replacing a Filter Script](#ai-pre-processing-filter-openaipreprocessingfn). Not run while `openAiPreProcessingFilter` is set |
 | `openAiGenerateEmbeddings` | Deprecated. Embeddings generation was removed in v2.82.0; the key is still accepted and dropped so an older client keeps working |
 
 Lowering `openAiMaxTokens` truncates long messages before they reach the model, which is the most direct lever on cost. `openAiPreProcessingFilter` is the more selective one, since a message it does not select costs nothing at all.
@@ -328,7 +328,7 @@ EmailEngine skips AI processing if:
 - The request takes longer than two minutes
 - The message has no text content
 - The filter does not select the message
-- The deprecated filter script returned a falsy value or threw, or does not compile
+- A deprecated filter script, still stored, returned a falsy value, threw, or does not compile
 
 In these cases `summary` is omitted from the webhook payload, which is otherwise delivered as usual. A failed API call is logged as `Failed to fetch summary from OpenAI` with the error, and the most recent one is shown at the top of the AI processing page until a summary succeeds again.
 
@@ -432,7 +432,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 ## Choosing Which Emails Are Processed {#choosing-which-emails-are-processed}
 
 :::info[Version]
-The code-free filter, the `openAiPreProcessingFilter` setting, was added in EmailEngine v2.92.0. It replaces the `openAiPreProcessingFn` script, which is [deprecated](#ai-pre-processing-filter-openaipreprocessingfn) and stops running after 1 July 2027.
+The code-free filter, the `openAiPreProcessingFilter` setting, was added in EmailEngine v2.92.0. It replaces the `openAiPreProcessingFn` script, which is deprecated and stops running after 1 July 2027, see [Replacing a Filter Script](#ai-pre-processing-filter-openaipreprocessingfn).
 :::
 
 With no filter stored, every new Inbox message that has text is sent to the model. The `openAiPreProcessingFilter` setting narrows that down with plain data that EmailEngine evaluates itself, without running any code. It is the most direct control over AI usage and costs, since a message it does not select costs nothing.
@@ -453,9 +453,12 @@ There are no numeric comparisons and no date arithmetic: a filter cannot select 
 
 The **Which emails to send** card on the **Configuration** > **AI processing** page holds the filter:
 
-- **Accounts** and **Folders** take one entry per line. Empty means every account or every folder.
-- **Conditions** are rows of a field, a test and values. **Add condition** adds a row.
-- **Test the filter with a sample email** runs the filter on the form against an example email, which can be edited as JSON, and says whether it would be sent and if not, why. Nothing is stored and nothing is sent to the AI provider.
+- **Accounts**: search by name, address or ID, or type an ID and press Enter. Empty means every account.
+- **Folders**: shown only while the stored filter lists folders (since v2.96.1). Only Inbox messages are ever processed, so a folder list can only narrow that down; removing the folders sends from every account's Inbox.
+- **Conditions**: rows of a **Field**, a **Test**, **Values** (one per line, any of them matches) and **Letter case**, as on a [webhook route](/docs/webhooks/webhook-routing#creating-a-new-route). **Add condition** adds a row.
+- **Test the filter with a sample email** runs the filter on the server against an example email, which can be edited as JSON, and says whether it would be sent and if not, why. Nothing is stored and nothing is sent to the AI provider. The example is the message itself, so the sender is `from` in the editor, while a condition names it `data.from`.
+
+![The Which emails to send card: one account, two conditions, and a test that does not send an email from a noreply address](/img/screenshots/ai-filter.png)
 
 Leaving everything empty and saving stores no filter, so every new Inbox message with text is sent.
 
@@ -480,41 +483,18 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 Set it to `null` to remove it. Duplicates and empty lists are dropped when the filter is stored, and a filter that narrows nothing, such as `{}`, is stored as `null`, which means no filter.
 
-### How the Filter and the Script Interact
+### Replacing a Filter Script {#ai-pre-processing-filter-openaipreprocessingfn}
 
-The filter and the deprecated script are never meant to be stored side by side, and these rules keep it that way:
+Before v2.92.0 the messages to process were chosen by a JavaScript filter script, the `openAiPreProcessingFn` setting. The script is deprecated since v2.92.0 and stops running after 1 July 2027, on the same schedule as [webhook route scripts](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter). While one is in use, EmailEngine logs `Deprecated AI pre-processing script in use` at warn level, at most once an hour per worker, and the **Which emails to send** card offers a **Script (deprecated)** tab beside **Conditions**.
 
-- **A stored filter wins.** While `openAiPreProcessingFilter` is set, a stored `openAiPreProcessingFn` script is not run.
-- **An empty filter is stored as `null`.** Saving a filter that narrows nothing never silently overrides a stored script.
-- **One or the other per request.** `POST /v1/settings` refuses a request that sets both a filter and a non-empty script with `400`.
-- **A restricted credential cannot override the script.** A [narrowed access token](/docs/api-reference/access-tokens) may set the filter, but not while a script is stored: that request is refused with `403`, because the script is a privileged setting and the filter would take its place. Replace the script from the admin interface or with an unrestricted token.
-- **The admin page saves one or the other.** Saving with **Conditions** selected stores the filter and clears the script. The script editor, under **Script (deprecated)**, is offered only while a script is stored; saving from it stores the script and clears the filter.
+To replace a script, open the card, stay on **Conditions**, build the filter, test it, and save: saving with **Conditions** selected stores the filter and clears the script. Over the API, set `openAiPreProcessingFilter` with an unrestricted token. The rules that keep the two from being stored side by side:
 
-### Filter Script (Deprecated) {#ai-pre-processing-filter-openaipreprocessingfn}
+- A stored filter wins: while `openAiPreProcessingFilter` is set, a stored script is not run.
+- A filter that narrows nothing is stored as `null`, so saving an empty filter never silently overrides a script.
+- `POST /v1/settings` refuses a request that sets both a filter and a non-empty script with `400`.
+- A [narrowed access token](/docs/api-reference/access-tokens) cannot set the filter while a script is stored (`403`), because the script is a privileged setting and the filter would take its place.
 
-:::warning[Deprecated]
-The `openAiPreProcessingFn` script is deprecated since v2.92.0 and stops running after 1 July 2027, on the same schedule as [webhook route scripts](/docs/webhooks/pre-processing). The admin page marks it, the API describes it as deprecated, and EmailEngine logs `Deprecated AI pre-processing script in use` at warn level, at most once an hour per worker, while it is in use. Rebuild it as a [filter](#choosing-which-emails-are-processed); the table below shows the usual equivalents.
-:::
-
-The script is a JavaScript function body that receives the new message as `payload` and returns a truthy value to send the message to the model, or a falsy value to skip it. A script that throws skips the message, and a script that does not compile skips every message until it is fixed. It runs only while no filter is stored.
-
-`payload` is the message itself, not a webhook envelope: the message fields sit at the top level next to `payload.account`, so it is `payload.from` and `payload.subject` here, where a filter condition reads `data.from` and `data.subject`. The script receives a copy, so it cannot change what the webhook carries.
-
-```javascript
-payload.account;           // Account ID
-payload.path;              // Mailbox path (e.g., "INBOX")
-payload.messageSpecialUse; // Always "\\Inbox" here; other folders are never processed
-payload.id;                // Message ID
-payload.from;              // { name, address }
-payload.to;                // [{ name, address }, ...]
-payload.subject;           // Email subject
-payload.date;              // Message date
-payload.headers;           // Lowercased header name to array of values
-payload.text;              // { plain, html, encodedSize: { plain, html } }
-payload.attachments;       // Attachment metadata array
-```
-
-Typical scripts and the filter that replaces them:
+The script read the message at the top level of `payload` (`payload.from`, `payload.subject`), where a condition names the same fields `data.from` and `data.subject`. Typical scripts and the filter that replaces them:
 
 | Script | Filter |
 |--------|--------|
@@ -524,15 +504,7 @@ Typical scripts and the filter that replaces them:
 | `return !payload.headers?.["auto-submitted"];` | `{ "conditions": [{ "field": "data.headers.auto-submitted", "op": "notExists" }] }` |
 | `return ["urgent", "invoice"].some(k => payload.subject?.toLowerCase().includes(k));` | `{ "conditions": [{ "field": "data.subject", "op": "contains", "values": ["urgent", "invoice"] }] }` |
 
-A script that compares numbers or dates, such as the text size in `payload.text.encodedSize.plain` or the age of `payload.date`, has no filter equivalent. `openAiMaxTokens` bounds what a long message costs instead.
-
-**Execution environment.** The script runs in the same environment as other [pre-processing functions](/docs/webhooks/pre-processing#execution-environment): standard JavaScript with top-level `await`, `fetch` through EmailEngine's own HTTP agent, `URL`, `env` (the parsed `scriptEnv` setting) and `logger` (a Pino logger). `require()`, filesystem and system helpers are not provided.
-
-:::warning[Not a security sandbox]
-Filter and pre-processing functions run on Node's `vm` module, which is an isolation convenience, **not** a hardened security boundary - code executed here can reach the host process and runs with full server privileges. Only enable and author functions you fully trust; never expose function authoring to untrusted users. See [Execution Environment](/docs/webhooks/pre-processing#execution-environment).
-:::
-
-**Debugging.** While a script is stored, the **Script (deprecated)** tab of the **Which emails to send** card shows the editor, and its **Test with sample data** button runs the script in the browser against a sample message. Errors are logged with the component `llm-pre-process`, and an **Error log** tab, shown next to the editor once there are errors, keeps the last 20 with the payload that triggered each.
+A script that compared numbers or dates, such as the text size or the age of the message, has no filter equivalent. `openAiMaxTokens` bounds what a long message costs instead.
 
 ## Cost Management
 
@@ -564,6 +536,5 @@ Per account, the log entry `Generated email summary` carries the account, the me
 
 - [MCP for AI agents](/docs/mcp) - The opposite direction: an agent calling EmailEngine
 - [Webhook routes](/docs/webhooks/webhook-routing#conditions) - The conditions the filter shares with webhook routes
-- [Pre-processing functions](/docs/webhooks/pre-processing) - The deprecated script environment and its removal schedule
 - [Webhooks overview](/docs/webhooks/overview) - Where the enriched payload arrives
 - [Compliance and data handling](/docs/deployment/compliance) - What leaves the instance when AI processing is on

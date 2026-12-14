@@ -14,7 +14,7 @@ This page covers what decides how much work one EmailEngine instance can do, and
 
 EmailEngine is a single process with several threads. Knowing which thread does what tells you which setting to reach for:
 
-- **Account worker threads** (`EENGINE_WORKERS`) keep every account connected and synced. IMAP, Gmail API and Microsoft Graph accounts all run here. An IMAP account holds at least one open connection; everything a new message needs before its webhook is queued (fetching text, headers, attachments, running [webhook route](/docs/webhooks/webhook-routing) scripts) happens on the account's thread. Every API call that touches a mailbox also runs on the account's thread
+- **Account worker threads** (`EENGINE_WORKERS`) keep every account connected and synced. IMAP, Gmail API and Microsoft Graph accounts all run here. An IMAP account holds at least one open connection; everything a new message needs before its webhook is queued (fetching text, headers, attachments, evaluating [webhook routes](/docs/webhooks/webhook-routing)) happens on the account's thread. Every API call that touches a mailbox also runs on the account's thread
 - **Queue worker threads** deliver webhooks, send queued messages and run exports. Their payloads wait in Redis, so a queue that does not drain shows up as Redis memory
 - **The API worker** serves the REST API and the admin UI
 - **The main thread** assigns accounts to workers, relays every call between threads, and runs a few things itself: bounce classification and the requests behind [AI processing](/docs/receiving/ai-processing)
@@ -33,7 +33,7 @@ With a handful of test accounts, a modest server on the default configuration is
 | Process memory grows with the account count | [Connections per account](#connections-per-account), [IMAP compression](#native-memory-imap-compression) |
 | Memory high right after startup, falls back after a few minutes | [Young generation](#the-young-generation) |
 | Redis memory grows | [Queue retention](#queue-retention), [webhook endpoint speed](#webhook-configuration), [per-message payload](#reducing-per-message-work), [account logs](#logging) |
-| Webhooks arrive late | [Per-message work](#reducing-per-message-work), [webhook concurrency](#webhook-configuration), [route scripts](#webhook-routes-and-ai-processing) |
+| Webhooks arrive late | [Per-message work](#reducing-per-message-work), [webhook concurrency](#webhook-configuration), [webhook routes](#webhook-routes-and-ai-processing) |
 | API requests fail with 503 after a restart | [Warm-up](#connection-setup-delay) |
 | API requests time out (504) | [Overloaded account threads](#api-request-timeouts) |
 
@@ -98,7 +98,7 @@ Starting points:
 
 Every thread sends the main thread a heartbeat every 10 seconds. A thread that misses heartbeats for 30 seconds is logged as `Worker unhealthy - no heartbeat`; after 60 seconds it is logged as `Worker critically unresponsive, restarting` and terminated, and its accounts go through the reassignment described above.
 
-Heartbeats are sent from the thread's event loop, so a thread that is merely busy with many accounts keeps sending them; it misses them when one piece of work runs synchronously for that long, such as a slow [route script](#webhook-routes-and-ai-processing) or processing a very large message. Because every account of a terminated thread reconnects at once, a thread that keeps hitting such work can end up restarting in a loop. Since v2.85.0 these log lines carry the thread's account count and its last event loop reading, and `Worker recovered` says how long the thread was silent. The `thread_event_loop_delay_max_seconds` gauge shows the delay building up, and `unresponsive_workers` and `thread_starts` show the restarts; see [monitoring](#monitoring-and-metrics).
+Heartbeats are sent from the thread's event loop, so a thread that is merely busy with many accounts keeps sending them; it misses them when one piece of work runs synchronously for that long, such as a slow deprecated [route script](#webhook-routes-and-ai-processing) or processing a very large message. Because every account of a terminated thread reconnects at once, a thread that keeps hitting such work can end up restarting in a loop. Since v2.85.0 these log lines carry the thread's account count and its last event loop reading, and `Worker recovered` says how long the thread was silent. The `thread_event_loop_delay_max_seconds` gauge shows the delay building up, and `unresponsive_workers` and `thread_starts` show the restarts; see [monitoring](#monitoring-and-metrics).
 
 ## Reducing Per-Account Work
 

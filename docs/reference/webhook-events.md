@@ -771,6 +771,6 @@ Webhooks are queued and delivered by the `notify` queue. A delivery counts as su
 
 - [Webhooks overview](/docs/webhooks/overview) - Setup, headers, signatures, retries and debugging
 - [Webhook routing](/docs/webhooks/webhook-routing) - Different events to different endpoints, with their own filters
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering and reshaping payloads before delivery
+- [Low-code integrations](/docs/integrations/low-code) - Posting events to chat and automation services without code
 - [Webhooks API](/docs/api-reference/webhooks-api) - Reading routes programmatically
 - [Quick reference](/docs/reference/quick-reference) - The same events in one table with the API and settings summaries

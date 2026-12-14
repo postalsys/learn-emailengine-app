@@ -60,7 +60,6 @@ const sidebars: SidebarsConfig = {
           items: [
             'webhooks/overview',
             'webhooks/webhook-routing',
-            'webhooks/pre-processing',
             {
               type: 'category',
               label: 'Message Events',

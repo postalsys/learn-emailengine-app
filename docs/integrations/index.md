@@ -14,7 +14,7 @@ EmailEngine exposes every email account it manages through one REST API and one 
 | --- | --- |
 | [PHP Integration](/docs/integrations/php) | The published PHP SDK, [postalsys/emailengine-php](https://packagist.org/packages/postalsys/emailengine-php), and the calls it does not cover |
 | [CRM Integration](/docs/integrations/crm) | Keeping a CRM's activity timeline in step with a mailbox: account onboarding through the hosted form, message sync from webhooks, sending as the CRM user |
-| [Low-Code Integrations](/docs/integrations/low-code) | Zapier, Make and n8n: receiving webhooks, calling the API, and reshaping payloads with webhook routes |
+| [Low-Code Integrations](/docs/integrations/low-code) | Slack, Discord, Microsoft Teams, Zapier, Make and n8n: code-free webhook routes that send each service the events and the body it expects, and calling the API back from a workflow |
 | [OpenAPI Specification](/docs/api-reference/openapi-spec) | The document every instance publishes, for generating a typed client in any other language |
 
 ## Related Features

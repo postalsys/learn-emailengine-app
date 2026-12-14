@@ -805,4 +805,3 @@ Each recipient gets a personalized email based on their `params`. Give every ent
 - [Basic sending](/docs/sending/basic-sending) - The submit fields a template fills in
 - [Templates API](/docs/api/get-v-1-templates) - The endpoint reference
 - [Virtual mailing lists](/docs/sending/deliverability/suppression-lists) - The unsubscribe link a template can place
-- [Pre-processing](/docs/webhooks/pre-processing) - Rewriting a message after it is rendered

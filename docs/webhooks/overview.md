@@ -76,7 +76,7 @@ The allowlist applies to the default webhook URL above and to accounts' own webh
 :::tip[Advanced: Webhook Routes]
 For more advanced scenarios, you can configure multiple webhook routes to send different events to different endpoints. Each route selects its events with a code-free event filter, by event type, account, folder and conditions on the payload, and can deliver the whole payload, selected fields, or a JSON body of your own, such as a Slack message.
 
-Routes are created and edited in the admin interface under **Integrations** > **Webhook Routes**, and since v2.92.0 also through the API. See [Webhook Routes](/docs/webhooks/webhook-routing). The JavaScript filter and map functions routes could carry before are deprecated and stop running after July 1, 2027.
+Routes are created and edited in the admin interface under **Integrations** > **Webhook Routes**, and since v2.92.0 also through the API. See [Webhook Routes](/docs/webhooks/webhook-routing).
 :::
 
 ### 2. Create Webhook Handler
@@ -627,6 +627,6 @@ app.post('/webhooks/emailengine', (req, res) => {
 
 - [Webhook events reference](/docs/reference/webhook-events) - The list of events, each linking to its payload reference
 - [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different endpoints
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering or reshaping a payload before delivery
+- [Low-code integrations](/docs/integrations/low-code) - Posting events to Slack, Discord, Zapier, Make and n8n through routes
 - [Queue management](/docs/advanced/queue-management) - Watching and draining the notify queue
 - [Webhooks API](/docs/api-reference/webhooks-api) - The settings and listing endpoints behind the admin pages

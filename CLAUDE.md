@@ -197,7 +197,7 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    - `scripts/capture-oauth2-screenshots.js` - `static/img/oauth2-setup/01-06` for `docs/accounts/oauth2-setup.md` and the Outlook page. Needs an instance with no OAuth2 apps (shot 01 is the empty list); creates one Outlook app. `EE_URL`, `EE_PASSWORD`
    - `scripts/capture-screenshots.js` - the main admin UI and hosted form shots in `static/img/screenshots/` (dashboard, accounts, account page, webhooks, templates, queues, tokens, SMTP server, IMAP proxy, AI, logging, license). Stages its own demo data (`docs-demo-account` on Ethereal, a Gmail stub app, a template, queued messages). Shoots the license page unlicensed, then starts the trial. `EE_URL`, `EE_PASSWORD`, `EE_TOKEN`. Afterwards set `serviceUrl` to `https://emailengine.example.com`, so later shots show no local address
    - `scripts/capture-extra-screenshots.js` - what the others do not cover: the Gmail app forms (`screenshots/providers/`), the calendars, contacts and tasks pages and settings (`pim-*`, `oauth2-pim-access`), suppression lists, the token audit log, and the inbox placement views (`account-subconnections`, `processing-imap-accounts`). Reuses `docs-demo-account`. The calendar shots need a CalDAV/CardDAV server in `EE_DAV_URL` (`EE_DAV_USER`, `EE_DAV_PASS`); a local Radicale with htpasswd auth is enough
-   - `scripts/capture-webhook-routing.js` - `static/img/screenshots/webhooks/` for the webhook routing pages; creates a demo route and deletes it. `EE_URL`, `EE_PASSWORD`
+   - `scripts/capture-webhook-routing.js` - `static/img/screenshots/webhooks/` and `ai-filter.png` for the webhook routes, low-code and AI processing pages. Deletes every route on the instance, then stages two demo accounts, three code-free routes (Slack, Discord, Zapier) and one legacy script route over the API, switches webhooks on and stores an AI filter, so point it at a throwaway instance. `EE_URL`, `EE_PASSWORD`, `EE_TOKEN` (unrestricted, since only such a token can write the script route)
    - `scripts/capture-mcp-screenshots.js` - the MCP admin screenshots for `docs/mcp/*`
      - Needs `EE_URL` and `EE_PASSWORD` (every shot requires an authenticated admin session: minting a token and approving a client both refuse without one). `EE_ACCOUNT` fills the "limit to one account" fields, default `docs-demo-account`
      - Turns `mcpEnabled` and `mcpOAuthEnabled` ON, mints mcp-scoped tokens and registers a dynamic OAuth client, so point it at a throwaway instance
@@ -416,7 +416,7 @@ docs/
 ├── sending/                 # 17 files - Basic sending, mail merge, threading, templates, SMTP server, gateways, deliverability/
 ├── receiving/               # 13 files - Messages, searching, attachments, web safe HTML, IDs, AI processing, IMAP proxy
 ├── calendars-contacts/      # 6 files  - Calendars and events, contacts, tasks, their webhooks, CalDAV/CardDAV accounts
-├── webhooks/                # 27 files - Overview, routing, pre-processing, per-event payload docs
+├── webhooks/                # 26 files - Overview, routing, per-event payload docs
 ├── mcp/                     # 7 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, protocol
 ├── configuration/           # 11 files - Environment variables, settings reference, CLI, Redis, prepared settings
 ├── api-reference/           # 8 files - Overview, tokens, accounts, messages, sending, webhooks, OpenAPI, error codes

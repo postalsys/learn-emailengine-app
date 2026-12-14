@@ -1,604 +1,270 @@
 ---
 title: Low-Code and No-Code Integrations
 sidebar_position: 10
-description: Connect EmailEngine with low-code platforms like Zapier, Make.com, n8n, and custom webhook routing
+description: Send EmailEngine events to Slack, Discord, Microsoft Teams, Zapier, Make and n8n with code-free webhook routes, and call the EmailEngine API back from a workflow
+keywords:
+  - low-code
+  - no-code
+  - zapier
+  - make
+  - n8n
+  - slack
+  - discord
+  - webhook routes
 ---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
 # Low-Code and No-Code Integrations
 
-How to connect EmailEngine to low-code platforms and automation tools with webhooks and webhook routes.
+An automation platform or a chat service connects to EmailEngine in two directions. Events flow out through [webhook routes](/docs/webhooks/webhook-routing): each route picks the events it wants and posts them to the platform's webhook URL, in the shape the platform expects. Actions flow back in through the [REST API](/docs/api-reference): a workflow step that makes an HTTP request can send mail, move a message or read an attachment.
 
-## Overview
+Neither direction needs code. A route is configured with an event filter, which is plain data that EmailEngine evaluates itself: event types, accounts, folders and conditions on the payload select the events, and the whole payload, a list of fields or a JSON template is delivered.
 
-Anything that can receive a webhook and make an HTTP request can drive EmailEngine, which covers most low-code platforms without writing any code.
-
-### Integration Options
-
-1. **Webhook Routes**: Select events and reshape payloads within EmailEngine, with no code
-2. **Zapier**: Hosted automation platform with a webhook trigger
-3. **Make.com** (Integromat): Visual automation builder
-4. **n8n**: Open-source workflow automation
-5. **Discord/Slack**: Team notifications
-6. **Custom Services**: Any webhook-compatible service
-
-## Webhook Routes Feature
-
-EmailEngine's Webhook Routes feature allows you to set up custom webhook handling in addition to the default webhook handler.
-
-### How It Works
-
-- **Default Handler**: Sends one webhook per event with full EmailEngine payload structure
-- **Custom Routes**: Multiple custom routes can be triggered for each event
-- **Filtering**: Each route selects its events by type, account, folder and conditions on the payload
-- **Transformation**: A JSON template turns EmailEngine payloads into the body the target service expects
-
-**Example**: A single `messageNew` event can trigger:
-1. Default webhook to your application
-2. Slack message for VIP senders
-3. Zapier trigger for specific subjects
-
-while a separate route sends `messageBounce` events to a Discord channel.
-
-## Creating a Webhook Route
-
-:::warning[Route scripts are deprecated]
-The filtering and mapping functions on this page are JavaScript scripts, which are deprecated since v2.92.0 and stop running after July 1, 2027 (2027-07-01). Build new routes with the code-free [event filter](/docs/webhooks/webhook-routing#event-filter): [conditions](/docs/webhooks/webhook-routing#conditions) replace the filtering function and a [JSON template](/docs/webhooks/webhook-routing#json-template) replaces the mapping function. The admin form has ready-made templates for Slack, Discord and Microsoft Teams. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert an existing route. Logic a template cannot express, such as the time-of-day filter or the external lookup below, belongs in the receiving workflow, which Zapier, Make and n8n handle visually.
+:::info Filter and map scripts are deprecated
+Routes created before v2.92.0 may still run JavaScript filter and map functions. These are deprecated, and they stop running after July 1, 2027 (2027-07-01). Conditions replace the filter function, and selected fields or a JSON template replace the map function. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert a route.
 :::
 
-A script route consists of three components:
+## Choosing What a Route Sends
 
-### 1. Filtering Function
+Every route runs independently of the default webhook target, so one event can reach your application, a Slack channel and a Zapier workflow at once. What a route should deliver depends on the receiver:
 
-JavaScript function that determines if the route should be processed:
+| Receiver | What to send | Why |
+| --- | --- | --- |
+| Slack, Discord, Microsoft Teams | **Custom JSON body** | A chat webhook accepts only its own message format and refuses anything else |
+| Zapier, Make, n8n | **Whole event payload** or **Selected fields** | These platforms accept any JSON and let you map its fields in later steps. Selected fields keep the data they see, and store, to what the workflow uses |
+| Your own HTTP service | Any of the three | Use a template when the service has a fixed input format |
 
-```javascript
-// Accept all bounce notifications
-if (payload.event === "messageBounce") {
-    return true;
-}
+The route form's **Custom JSON body** tab has starting points for Slack, Discord, Microsoft Teams and a flat JSON object. Placeholders such as `{{data.subject}}` are filled in from the event; the [JSON template](/docs/webhooks/webhook-routing#json-template) reference lists the rules.
 
-// Accept emails from specific sender
-if (payload.event === "messageNew" &&
-    payload.data.from.address === "vip@example.com") {
-    return true;
-}
+## Building a Route
 
-// Accept emails with specific subject
-if (payload.event === "messageNew" &&
-    payload.data.subject.includes("[URGENT]")) {
-    return true;
-}
+Routes are created under **Integrations** > **Webhook Routes** in the admin interface, or with [`POST /v1/webhookRoutes`](/docs/api/post-v-1-webhookroutes). The form has four parts:
 
-// Reject everything else
-return false;
-```
+1. **Route**: a name, the platform's webhook URL as **Target URL**, and **Enable this webhook route**
+2. **Events**: the event types to send, such as **New email** (`messageNew`) under **Messages**
+3. **Filters**: optional **Accounts**, **Folders** and **Conditions**. Every condition has to hold for an event to be sent
+4. **What to send**: the whole payload, selected fields, or a custom JSON body
 
-**Available in the function**:
-- `payload`, the webhook payload as it would be delivered
-- Top-level `await`; the code runs as the body of an async function
-- `fetch()` for outbound HTTP requests, routed through EmailEngine's own HTTP agent (proxy settings and retries apply), plus `URL`
-- `env`, the parsed `scriptEnv` setting, for API keys and other values you do not want in the code
-- `logger`, which writes to EmailEngine's log
-- The JavaScript standard library. There is no `require()`
+![The Filters card of a route: one account, the Inbox, and two conditions on the sender and the subject](/img/screenshots/webhooks/webhook-route-conditions.png)
 
-The function returns a value; a truthy one forwards the event to this route. Errors are logged, kept in the route's error log in the admin UI, and treated as "do not send".
+[Creating a New Route](/docs/webhooks/webhook-routing#creating-a-new-route) describes each field. The recipes below give each route as the request body for the API; the same values go into the form.
 
-**Development Note**: **Set test payload** and **Send webhook preview** on the route's edit page evaluate the functions in a Web Worker inside your browser, so a `fetch()` in a test run is subject to CORS. On the server the same code runs without that restriction.
+## Recipes
 
-### 2. Mapping Function
+### Slack: New Mail From Customers
 
-JavaScript function that transforms the webhook payload into the required structure:
+Posts each new Inbox message from two customer domains to a Slack channel, unless it is an autoresponder reply.
 
-```javascript
-// Transform to Discord message format
-return {
-    username: 'EmailEngine',
-    content: `Email from [${payload.account}](${payload.serviceUrl}/admin/accounts/${payload.account}) to *${payload.data.recipient}* with Message ID _${payload.data.messageId}_ bounced!`
-};
-```
-
-**The function should return**:
-- The value to deliver. An object or array is sent as the JSON body; a string is sent JSON-encoded as well
-- A route with no mapping function delivers the standard EmailEngine payload
-- A mapping function that returns `null`, `undefined` or `false`, or that throws, cancels the delivery for this route: nothing is sent for that event, and a thrown error is written to the route's error log. Before v2.82.0 the standard payload was delivered in place of a failed or empty mapping
-
-### 3. Target URL
-
-The webhook endpoint URL of your target service.
-
-**Examples**:
-- Discord: `https://discord.com/api/webhooks/123456/abcdef`
-- Slack: `https://hooks.slack.com/services/T00/B00/xxxx`
-- Zapier: `https://hooks.zapier.com/hooks/catch/123456/abcdef/`
-- Custom: `https://yourapp.com/webhook/endpoint`
-
-## Example: Discord Bounce Notifications
-
-### Configure Discord Webhook
-
-1. Open Discord server settings
-2. Navigate to Integrations > Webhooks
-3. Click "New Webhook"
-4. Set name (e.g., "EmailEngine") and channel
-5. Copy webhook URL
-
-### Create EmailEngine Route
-
-With the event filter, the route's `filter` is:
+1. In Slack, create an app with **Incoming Webhooks** enabled, add a webhook to the channel, and copy its URL
+2. Create the route:
 
 ```json
 {
-  "events": ["messageBounce"],
-  "template": {
-    "username": "EmailEngine",
-    "content": "**Bounce Alert**",
-    "embeds": [
-      {
-        "title": "Email Bounced",
-        "color": 16711680,
-        "fields": [
-          { "name": "Account", "value": "{{account}}", "inline": true },
-          { "name": "Recipient", "value": "{{data.recipient}}", "inline": true },
-          { "name": "Message ID", "value": "{{data.messageId|\"N/A\"}}", "inline": false },
-          { "name": "Reason", "value": "{{data.response.message|\"Unknown\"}}", "inline": false }
-        ],
-        "timestamp": "{{date}}"
-      }
-    ]
+  "name": "Customer mail to Slack",
+  "targetUrl": "https://hooks.slack.com/services/T00000000/B00000000/your-webhook-token",
+  "enabled": true,
+  "filter": {
+    "events": ["messageNew"],
+    "accounts": ["sales-inbox"],
+    "paths": ["\\Inbox"],
+    "conditions": [
+      { "field": "data.from.address", "op": "endsWith", "values": ["@customer.example", "@partner.example"] },
+      { "field": "data.subject", "op": "notContains", "values": ["out of office", "automatic reply"] }
+    ],
+    "template": {
+      "text": "New email from {{data.from}}: {{data.subject|\"(no subject)\"}}",
+      "blocks": [
+        { "type": "section", "text": { "type": "mrkdwn", "text": "*From:* {{data.from}}\n*Subject:* {{data.subject|\"(no subject)\"|truncate:200}}" } },
+        { "type": "context", "elements": [{ "type": "mrkdwn", "text": "Account {{account}}" }] }
+      ]
+    }
   }
 }
 ```
 
-In the admin form (**Integrations** > **Webhook Routes**), keep **Event filter** selected, tick **Bounce received** (`messageBounce`), choose **Custom JSON body** under **What to send**, and paste the `template` object. `timestamp` is the time of the bounce event.
+In the admin form, pick the **Slack** example on the **Custom JSON body** tab and adjust it:
 
-The same route as deprecated scripts:
+![The What to send card with the Slack template in the JSON body editor](/img/screenshots/webhooks/webhook-route-template.png)
 
-**Filtering Function**:
-```javascript
-// Only process bounce events
-if (payload.event === "messageBounce") {
-    return true;
-}
-```
+- `\\Inbox` in the JSON is the special-use flag `\Inbox`, which matches the Inbox under whatever name the server uses, and Gmail messages by their label. In the form, pick **Inbox** in **Folders**.
+- `{{data.from}}` renders as `Name <address>`, or the address alone when the sender has no name.
+- `"(no subject)"` is the default for a message without a subject, and `truncate:200` cuts a long subject to 200 characters ending with an ellipsis (`truncate` is available since v2.96.1).
+- Starting a domain value with `@` matches that domain exactly, so `@customer.example` does not match `mail.customer.example`. Letter case is ignored unless the condition asks for it.
 
-**Mapping Function**:
-```javascript
-return {
-    username: 'EmailEngine',
-    content: `**Bounce Alert**`,
-    embeds: [{
-        title: 'Email Bounced',
-        color: 16711680, // Red
-        fields: [
-            {
-                name: 'Account',
-                value: payload.account,
-                inline: true
-            },
-            {
-                name: 'Recipient',
-                value: payload.data.recipient,
-                inline: true
-            },
-            {
-                name: 'Message ID',
-                value: payload.data.messageId || 'N/A',
-                inline: false
-            },
-            {
-                name: 'Reason',
-                value: payload.data.response?.message || 'Unknown',
-                inline: false
-            }
-        ],
-        timestamp: new Date().toISOString()
-    }]
-};
-```
+### Discord: Bounce Alerts
 
-**Target URL**:
-```
-https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN
-```
+Posts every bounce to a Discord channel.
 
-### Result
+1. In Discord, open the channel's **Edit Channel** > **Integrations** > **Webhooks**, create a webhook and copy its URL
+2. Create the route:
 
-When an email bounces, EmailEngine sends a formatted message to Discord with the account, recipient, message ID, and bounce reason displayed in an embedded card format.
-
-## Example: Slack VIP Notifications
-
-Notify team when emails arrive from important contacts:
-
-**Filtering Function**:
-```javascript
-// List of VIP email addresses
-const vips = [
-    'ceo@clientcompany.com',
-    'important@partner.com',
-    'urgent@customer.com'
-];
-
-if (payload.event === "messageNew") {
-    const fromAddress = payload.data.from.address.toLowerCase();
-    return vips.includes(fromAddress);
-}
-
-return false;
-```
-
-**Mapping Function**:
-```javascript
-return {
-    text: `New email from VIP: ${payload.data.from.name || payload.data.from.address}`,
-    blocks: [
+```json
+{
+  "name": "Bounces to Discord",
+  "targetUrl": "https://discord.com/api/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXX",
+  "enabled": true,
+  "filter": {
+    "events": ["messageBounce"],
+    "template": {
+      "embeds": [
         {
-            type: 'section',
-            text: {
-                type: 'mrkdwn',
-                text: `*New VIP Email* \n*From:* ${payload.data.from.name || payload.data.from.address}\n*Subject:* ${payload.data.subject}\n*Account:* ${payload.account}`
-            }
-        },
-        {
-            type: 'actions',
-            elements: [
-                {
-                    type: 'button',
-                    text: {
-                        type: 'plain_text',
-                        text: 'View in EmailEngine'
-                    },
-                    url: `${payload.serviceUrl}/admin/accounts/${payload.account}`
-                }
-            ]
+          "title": "Bounce: {{data.recipient|\"unknown recipient\"|truncate:256}}",
+          "description": "{{data.response.message|\"No reason given\"|truncate:2000}}",
+          "footer": { "text": "Account {{account|truncate:200}}" }
         }
-    ]
-};
-```
-
-**Target URL**: Your Slack incoming webhook URL
-
-`payload.serviceUrl` is the instance's configured service URL, included at the top level of every webhook payload. The admin UI has no per-message address, so the button opens the account page, where the message browser is one click away.
-
-## Example: Custom API Integration
-
-Send specific email data to your custom API:
-
-**Filtering Function**:
-```javascript
-// Only process new invoices
-if (payload.event === "messageNew" &&
-    payload.data.subject.match(/invoice|receipt/i)) {
-    return true;
+      ],
+      "allowed_mentions": { "parse": [] }
+    }
+  }
 }
-return false;
 ```
 
-**Mapping Function**:
-```javascript
-// Extract invoice number from subject
-const invoiceMatch = payload.data.subject.match(/INV-(\d+)/);
-const invoiceNumber = invoiceMatch ? invoiceMatch[1] : null;
+![The What to send card with a Discord embed template](/img/screenshots/webhooks/webhook-route-discord.png)
 
-return {
-    type: 'invoice_received',
-    invoice_number: invoiceNumber,
-    from: payload.data.from.address,
-    received_at: payload.date,
-    account_id: payload.account,
-    email_id: payload.data.id,
-    has_attachments: payload.data.attachments && payload.data.attachments.length > 0
-};
-```
+Discord refuses a message whose embed fields exceed its length limits, and a recipient address or a bounce reason can be of any length, so each value is truncated. `allowed_mentions` with an empty `parse` list keeps an `@everyone` in the text from notifying the channel. The [messageBounce](/docs/webhooks/messagebounce) page lists the other fields a bounce carries, such as `data.response.status` and `data.messageId`.
 
-**Target URL**: `https://yourapp.com/api/invoices/received`
+### Microsoft Teams
 
-## Advanced Filtering Examples
+The **Microsoft Teams** example of the route form sends a message with a `text` property:
 
-### Filter by Account
-
-```javascript
-// Only process events for specific account IDs
-const accountsToMonitor = ['sales-shared', 'support-shared'];
-
-if (accountsToMonitor.includes(payload.account)) {
-    return true;
+```json
+{
+  "text": "**{{data.subject|\"(no subject)\"}}** from {{data.from}}"
 }
-return false;
 ```
 
-### Filter by Time
+The format a Teams webhook accepts depends on how it was created in Teams, so check the receiving end and adjust the template to it.
 
-```javascript
-// Only process during business hours (9am-5pm UTC)
-const date = new Date(payload.date);
-const hour = date.getUTCHours();
+### Zapier: Invoices With a PDF
 
-if (hour >= 9 && hour < 17) {
-    return true;
+Starts a Zap for each new Inbox message that mentions an invoice or a receipt and carries a PDF attachment.
+
+1. In Zapier, create a Zap with the **Webhooks by Zapier** trigger and the **Catch Hook** event, and copy the webhook URL
+2. Create the route:
+
+```json
+{
+  "name": "Invoices to Zapier",
+  "targetUrl": "https://hooks.zapier.com/hooks/catch/000000/abcdef/",
+  "enabled": true,
+  "filter": {
+    "events": ["messageNew"],
+    "paths": ["\\Inbox"],
+    "conditions": [
+      { "field": "data.subject", "op": "contains", "values": ["invoice", "receipt"] },
+      { "field": "data.attachments.contentType", "op": "equals", "values": ["application/pdf"] }
+    ],
+    "fields": ["eventId", "account", "date", "data.id", "data.subject", "data.from", "data.attachments"]
+  }
 }
-return false;
 ```
 
-### Filter by Folder
+![The What to send card with Selected fields listing the payload fields to deliver](/img/screenshots/webhooks/webhook-route-fields.png)
 
-```javascript
-// Only process emails in specific folders
-if (payload.event === "messageNew" &&
-    payload.data.messageSpecialUse === "\\Inbox") {
-    return true;
-}
-return false;
-```
+- `data.attachments.contentType` passes through the attachment list, so the condition holds when any attachment is a PDF.
+- `fields` keeps the delivered body to the listed fields, in their place in the payload: the subject arrives as `data.subject`. `event` is always included.
+- `eventId` becomes the `X-EE-Wh-Event-Id` header and is removed from the body. Every retry of an event carries the same ID, so a workflow can deduplicate on it.
+- A later Zap step downloads the PDF from EmailEngine with the attachment `id` from `data.attachments`, see [Calling the API from a Workflow](#calling-the-api-from-a-workflow).
 
-### Filter by Attachment Type
+Zapier learns the fields of the trigger from a delivery it has received, so let one matching message arrive before mapping the fields in later steps.
 
-```javascript
-// Only process emails with PDF attachments
-if (payload.event === "messageNew" && payload.data.attachments) {
-    const hasPDF = payload.data.attachments.some(att =>
-        att.filename.toLowerCase().endsWith('.pdf')
-    );
-    return hasPDF;
-}
-return false;
-```
+### Make: Log New Mail to a Spreadsheet
 
-### Complex Multi-Condition Filtering
+1. In Make, start a scenario with the **Webhooks** > **Custom webhook** module, add a webhook and copy its address
+2. Create a route with `"events": ["messageNew"]`, the folders and conditions you need, and either the whole payload or the fields the scenario uses
+3. Let one matching message arrive, so Make determines the data structure from it, then map `data.subject`, `data.from.address` and the other fields into the spreadsheet module
 
-```javascript
-// Process urgent emails from specific domain during business hours
-const urgentKeywords = ['urgent', 'asap', 'emergency'];
-const trustedDomain = '@company.com';
+### n8n: Branch on the Event
 
-if (payload.event === "messageNew") {
-    const from = payload.data.from.address || '';
-    const subject = (payload.data.subject || '').toLowerCase();
-    const hour = new Date(payload.date).getUTCHours();
+1. Add a **Webhook** node, set **HTTP Method** to `POST`, and copy its URL. n8n gives a test URL, which receives only while the editor listens for a test event, and a production URL, which receives once the workflow is active; put the production URL in the route
+2. Create a route with the events the workflow handles, for example `["messageNew", "messageBounce", "messageComplaint"]`, sending the whole payload
+3. Branch in n8n on the `event` field of the body, for example with a **Switch** node
 
-    const isUrgent = urgentKeywords.some(keyword =>
-        subject.includes(keyword)
-    );
-    const isTrustedSender = from.endsWith(trustedDomain);
-    const isBusinessHours = hour >= 9 && hour < 17;
+One route with several event types and a branch in the workflow keeps the setup in one place. Several routes, each with its own conditions and template, keep each workflow small. Both work.
 
-    return isUrgent && isTrustedSender && isBusinessHours;
-}
+## Securing the Webhook URL
 
-return false;
-```
+A platform's webhook URL is a secret: anyone who knows it can post to the workflow. Two checks let the workflow tell EmailEngine's deliveries from anything else:
 
-## Advanced Mapping Examples
+- **A custom header.** Add a header such as `X-Workflow-Secret: <long random value>` under **Custom request headers** in the route form (`customHeaders` in the API), and let the first step of the workflow stop when the header is missing or different. Every delivery of the route carries its own headers, and only those.
+- **The signature.** Every delivery carries `X-EE-Wh-Signature`, an HMAC of the body with the `serviceSecret` setting. Verifying it needs a step that can compute an HMAC, such as a code step; see [Verify webhook authenticity](/docs/webhooks/overview#verify-webhook-authenticity).
 
-### Enriching with External Data
+## Calling the API from a Workflow
 
-```javascript
-// Fetch additional data from external API
-const response = await fetch(
-    `https://api.example.com/users?email=${payload.data.from.address}`
-);
-const userData = await response.json();
+Any HTTP request step can call EmailEngine: Zapier's **Webhooks by Zapier** action, Make's **HTTP** module, n8n's **HTTP Request** node. Each request carries an access token in the `Authorization` header. Mint one token per workflow, limited to what the workflow does, see [Access tokens](/docs/api-reference/access-tokens).
 
-return {
-    email_event: 'new_message',
-    sender: payload.data.from.address,
-    subject: payload.data.subject,
-    user_segment: userData.segment,
-    user_score: userData.score,
-    email_id: payload.data.id
-};
-```
+For example, a workflow that answers new customer mail replies to the message whose ID the route delivered in `data.id`:
 
-### Conditional Formatting
-
-`payload.data.text` is present only when **Include email text and HTML** is enabled under Configuration > Webhooks; otherwise `preview` below is an empty string.
-
-```javascript
-// Different formats based on email type
-const isReply = payload.data.inReplyTo ? true : false;
-const priority = payload.data.subject.includes('[URGENT]') ? 'high' : 'normal';
-
-return {
-    type: isReply ? 'reply' : 'new_email',
-    priority: priority,
-    from: payload.data.from.address,
-    subject: payload.data.subject,
-    preview: payload.data.text?.plain ? payload.data.text.plain.substring(0, 200) : '',
-    account: payload.account,
-    timestamp: payload.date
-};
-```
-
-### Extracting Structured Data
-
-```javascript
-// Extract phone numbers and URLs from email
-// payload.data.text is an object - the plain text content is in text.plain
-const text = payload.data.text?.plain || '';
-
-const phoneRegex = /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/g;
-const urlRegex = /https?:\/\/[^\s]+/g;
-
-const phones = text.match(phoneRegex) || [];
-const urls = text.match(urlRegex) || [];
-
-return {
-    from: payload.data.from.address,
-    subject: payload.data.subject,
-    extracted_phones: phones,
-    extracted_urls: urls,
-    full_text: text
-};
-```
-
-## Integration with Zapier
-
-### Setup Zapier Webhook Trigger
-
-1. Create new Zap in Zapier
-2. Select "Webhooks by Zapier" as trigger
-3. Choose "Catch Hook"
-4. Copy the webhook URL provided
-5. Use this URL as target in EmailEngine webhook route
-
-### Create EmailEngine Route for Zapier
-
-**Filtering Function**:
-```javascript
-// Send all new emails to Zapier
-return payload.event === "messageNew";
-```
-
-**Mapping Function**:
-```javascript
-// Zapier-friendly format
-return {
-    trigger_type: 'new_email',
-    account: payload.account,
-    from_name: payload.data.from.name || '',
-    from_email: payload.data.from.address,
-    subject: payload.data.subject || '',
-    text_content: (payload.data.text && payload.data.text.plain) || '',
-    html_content: (payload.data.text && payload.data.text.html) || '',
-    received_date: payload.date,
-    has_attachments: !!(payload.data.attachments && payload.data.attachments.length > 0),
-    attachment_count: payload.data.attachments ? payload.data.attachments.length : 0,
-    email_id: payload.data.id,
-    thread_id: payload.data.threadId
-};
-```
-
-### Zapier Action Examples
-
-After receiving the trigger, you can:
-
-1. **Create Google Sheet Row**: Log emails to spreadsheet
-2. **Send Slack Message**: Notify team
-3. **Create Trello Card**: Convert emails to tasks
-4. **Add to Mailchimp**: Sync email addresses to mailing list
-5. **Create Calendar Event**: Extract meetings from emails
-6. **Update CRM**: Add contact activity
-
-## Integration with Make.com (Integromat)
-
-### Setup Make Webhook
-
-1. Create new scenario in Make
-2. Add "Webhooks" module as first step
-3. Select "Custom webhook"
-4. Create new webhook and copy URL
-5. Use this URL in EmailEngine
-
-### Example Make Scenario
-
-**EmailEngine to Make to Google Sheets and Slack**
-
-1. **Webhook**: Receive email event from EmailEngine
-2. **Filter**: Only process emails with attachments
-3. **Google Sheets**: Add row with email details
-4. **Slack**: Send notification to channel
-
-EmailEngine webhook sends the data, Make handles the rest visually.
-
-## Integration with n8n
-
-n8n is an open-source workflow automation tool.
-
-### Setup n8n Webhook
-
-1. Add "Webhook" node to workflow
-2. Set HTTP Method to "POST"
-3. Copy webhook URL
-4. Use in EmailEngine route
-
-### Example n8n Workflow
-
-```text
-Webhook > IF (check conditions) > multiple outputs:
-  - Send Telegram notification
-  - Save to PostgreSQL
-  - Call API endpoint
-```
-
-n8n builds workflows visually and can branch on arbitrary expressions.
-
-## Testing Webhook Routes
-
-### Using the Test Feature
-
-For a route that uses the event filter, expand **Test the filter with a sample event** in the route form, pick an example event, edit it if needed and click **Run test**. EmailEngine runs the filter on the server and shows the body the receiver would get, or why the event is skipped. Nothing is sent.
-
-For a route that still runs scripts, the route editor evaluates both functions against a sample payload without waiting for a real event:
-
-1. Navigate to **Integrations** > **Webhook Routes** in the sidebar
-2. Create or edit a webhook route
-3. Click **Set test payload** and pick one of the example payloads, or paste one of your own
-4. Read the filter result and the mapped output shown under the editors
-5. Click **Send webhook preview** to deliver the mapped output to the target URL from your browser
-
-The functions run in your browser here; on the server they run in EmailEngine's own JavaScript context.
-
-### Testing with Real Events
-
-1. Set up route
-2. Trigger actual event (send test email)
-3. Check target service received webhook
-4. Review EmailEngine logs for errors
-
-### Debug Logging
-
-Check EmailEngine logs for webhook routing:
+<Tabs groupId="code-examples">
+<TabItem value="curl" label="cURL">
 
 ```bash
-# Docker
-docker logs emailengine
-
-# SystemD
-journalctl -u emailengine
+curl -X POST "https://emailengine.example.com/v1/account/sales-inbox/submit" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "reference": { "message": "AAAADAAAByA", "action": "reply" },
+    "text": "Thank you, we received your message and will reply within one business day."
+  }'
 ```
 
-EmailEngine logs to stdout using the pino logger. There is no log file - logs are available through your process manager or container runtime.
+</TabItem>
+<TabItem value="settings" label="HTTP step settings">
 
-## Common Use Cases
+```text
+Method:  POST
+URL:     https://emailengine.example.com/v1/account/{account from the trigger}/submit
+Headers: Authorization: Bearer YOUR_ACCESS_TOKEN
+         Content-Type: application/json
+Body:    {"reference": {"message": "{data.id from the trigger}", "action": "reply"},
+          "text": "Thank you, we received your message and will reply within one business day."}
+```
 
-### 1. Team Notifications
+</TabItem>
+</Tabs>
 
-- Bounce alerts to Discord
-- VIP email alerts to Slack
-- Support email notifications to Teams
+With `reference`, EmailEngine fills in the recipient, the subject and the threading headers from the original message. The response carries a `queueId`, and the outcome arrives later as a `messageSent`, `messageDeliveryError` or `messageFailed` event. See [Sending Replies and Forwards](/docs/sending/replies-forwards#replying-to-emails) for the other `reference` options.
 
-### 2. Task Management
+Other calls a workflow commonly makes:
 
-- Create Trello cards from emails
-- Add tasks to Asana
-- Create Jira tickets from support emails
+| Task | Endpoint |
+| --- | --- |
+| Read the full message, with its text | [`GET /v1/account/{account}/message/{message}`](/docs/api/get-v-1-account-account-message-message) |
+| Download an attachment | [`GET /v1/account/{account}/attachment/{attachment}`](/docs/api/get-v-1-account-account-attachment-attachment) |
+| Move a message to another folder | [`PUT /v1/account/{account}/message/{message}/move`](/docs/api/put-v-1-account-account-message-message-move) |
+| Mark a message as seen | [`PUT /v1/account/{account}/message/{message}`](/docs/api/put-v-1-account-account-message-message) |
 
-### 3. Data Logging
+## Logic That Belongs in the Workflow
 
-- Log emails to Google Sheets
-- Store in Airtable
-- Archive to PostgreSQL
+A route selects events by event type, account, folder and conditions, and builds its body from payload fields. It does not compute. Do these in the workflow, where each platform has a step for them:
 
-### 4. CRM Integration
+| Task | Where it goes |
+| --- | --- |
+| Pulling a value out of text, such as an invoice number from the subject | A text parsing or formatting step of the platform |
+| Selecting by time of day, or reformatting the `date` field | A filter or date step |
+| Looking something up in another service before deciding | An HTTP or app step, followed by a filter |
+| Counting attachments, comparing sizes, combining fields | A formatter or code step |
+| Choosing between alternatives on different fields | Two routes, or one route and a branch in the workflow |
 
-- Add contacts to HubSpot
-- Update Salesforce records
-- Log activities in Pipedrive
+Conditions are combined with AND, and the values of one condition are alternatives, so `contains` with `["invoice", "receipt"]` holds for either word. An event that matches several routes is delivered by each of them.
 
-### 5. Marketing Automation
+## Testing a Route
 
-- Add to Mailchimp lists
-- Trigger ActiveCampaign workflows
-- Update ConvertKit subscribers
+- **Before saving**, expand **Test the filter with a sample event** at the bottom of the route form. Pick an example event, edit its payload to match the case you want to try, and click **Run test**. EmailEngine runs the filter on the server without sending anything, and shows the body the receiver would get, or why the event is skipped:
 
-### 6. Document Management
+  ![The filter test: the Slack route's body rendered for an example messageNew event](/img/screenshots/webhooks/webhook-route-filter-test.png)
 
-- Save attachments to Google Drive
-- Upload PDFs to Dropbox
-- Archive to Box
+- **Reachability**: [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test) posts a signed `test` event, with the route's custom headers, to the route's target and reports whether the receiver answered with a 2xx status. The test event is not passed through the route's template, so a chat service may refuse it; it shows that the URL and the headers work.
+- **After an event**: the route page shows how many events the route has sent and links to its failed and waiting deliveries in the webhook queue.
+
+[Troubleshooting](/docs/webhooks/webhook-routing#troubleshooting) on the routes page covers a route that does not fire or delivers an unexpected body.
 
 ## See Also
 
-- [Webhooks overview](/docs/webhooks/overview) - The payloads these platforms receive
-- [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different automations with the event filter
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Reference for the deprecated script runtime the script examples on this page use
-- [API Reference](/docs/api-reference) - The calls an automation makes back into EmailEngine
+- [Webhook Routes](/docs/webhooks/webhook-routing) - The event filter, conditions and templates in full, and converting a route that still runs scripts
+- [Webhooks overview](/docs/webhooks/overview) - Delivery, retries, headers and signatures of every webhook
+- [Webhook events reference](/docs/reference/webhook-events) - Which events exist and the fields each one carries
+- [Access tokens](/docs/api-reference/access-tokens) - A narrowed token for each workflow that calls the API
+- [Sending Replies and Forwards](/docs/sending/replies-forwards) - The `reference` options of a reply a workflow sends

@@ -277,8 +277,8 @@ const config: Config = {
             to: '/docs/receiving/imap-proxy-server',
           },
           {
-            from: '/docs/advanced/pre-processing',
-            to: '/docs/webhooks/pre-processing',
+            from: ['/docs/advanced/pre-processing', '/docs/webhooks/pre-processing'],
+            to: '/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter',
           },
           {
             from: '/docs/advanced/bounces',

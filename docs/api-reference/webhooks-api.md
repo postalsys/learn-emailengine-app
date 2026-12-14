@@ -18,7 +18,7 @@ The webhook system provides:
 - **Event filtering**: an allowlist of event types to deliver
 - **Automatic retries**: a failed delivery is retried with exponential backoff
 - **Signed payloads**: an HMAC signature header on every request
-- **Multiple routes**: additional targets, each with its own code-free event filter (or, deprecated, filter and map scripts)
+- **Multiple routes**: additional targets, each with its own code-free event filter
 
 ```mermaid
 graph LR
@@ -207,24 +207,33 @@ curl "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYA
 ```json
 {
   "id": "AAABgS-UcAYAAAABAA",
-  "name": "Send to Slack",
-  "description": "Notify Slack on new messages",
-  "targetUrl": "https://your-app.com/webhook",
+  "name": "Invoices to Zapier",
+  "description": "Inbox mail with a PDF that mentions an invoice",
   "enabled": true,
-  "created": "2021-02-17T13:43:18.860Z",
-  "updated": "2021-02-17T13:45:00.000Z",
-  "tcount": 123,
-  "v": 1,
-  "webhookErrorFlag": null,
+  "targetUrl": "https://hooks.zapier.com/hooks/catch/000000/abcdef/",
   "customHeaders": [],
+  "createdBy": "ea3873f9234fb3b8b700043373138c730c56fd2f7fa27dbcdc61d4c9c2b2df8d",
+  "updatedBy": "ea3873f9234fb3b8b700043373138c730c56fd2f7fa27dbcdc61d4c9c2b2df8d",
+  "created": "2026-12-14T12:31:11.070Z",
   "content": {
-    "fn": "return true;",
-    "map": "payload.ts = Date.now(); return payload;"
+    "fn": null,
+    "map": null
+  },
+  "v": 1,
+  "tcount": 0,
+  "filter": {
+    "events": ["messageNew"],
+    "paths": ["\\Inbox"],
+    "conditions": [
+      { "field": "data.subject", "op": "contains", "values": ["invoice", "receipt"] },
+      { "field": "data.attachments.contentType", "op": "equals", "values": ["application/pdf"] }
+    ],
+    "fields": ["account", "date", "data.id", "data.subject", "data.from", "data.attachments"]
   }
 }
 ```
 
-`content.fn` is the filter function and `content.map` the mapping function, both as source text; either is `null` when not set. Both are [deprecated](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) and stop running after July 1, 2027. A route that uses the code-free event filter carries it in `filter` instead, with `content.fn` and `content.map` both `null`. The route also carries the same `account`, `createdBy` and `updatedBy` fields as the listing. A token bound to one account can read only routes bound to that account; any other route answers 404.
+`filter` is the route's [code-free event filter](/docs/webhooks/webhook-routing#event-filter). A route created before v2.92.0 may instead carry scripts in `content.fn` and `content.map`, as source text; these are [deprecated](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) and stop running after July 1, 2027. On a route with an event filter both are `null`. The route also carries the same `account`, `createdBy` and `updatedBy` fields as the listing. A token bound to one account can read only routes bound to that account; any other route answers 404.
 
 Before v2.92.0 these two read endpoints were the whole API for routes, and routes were created only in the admin interface. Routes are separate from the default webhook target, which you configure with `POST /v1/settings` as shown above.
 
@@ -821,5 +830,5 @@ Handle events by type once the payload is on your queue. Only `event` is guarant
 - [Webhooks overview](/docs/webhooks/overview) - Setup, delivery, retries, and debugging
 - [Webhook routing](/docs/webhooks/webhook-routing) - Per-account and per-event targets
 - [Webhook events reference](/docs/reference/webhook-events) - Every event and its payload
-- [Pre-processing functions](/docs/webhooks/pre-processing) - Filtering a payload before it is sent
+- [Low-code integrations](/docs/integrations/low-code) - Routes for Slack, Discord, Zapier, Make and n8n
 - [Environment variables](/docs/configuration/environment-variables#webhook-delivery) - Delivery timeout and egress policy

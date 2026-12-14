@@ -181,7 +181,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `pageBrandName` | string | unset | Brand name in page titles |
 | `templateHeader` | string | unset | HTML injected at the top of hosted pages |
 | `templateHtmlHead` | string | unset | HTML injected into the `<head>` of hosted pages |
-| `scriptEnv` | string (JSON object) | `{}` | Values exposed to pre-processing scripts |
+| `scriptEnv` | string (JSON object) | `{}` | Values the deprecated webhook route and AI filter scripts read as `env`. The [event filter](/docs/webhooks/webhook-routing#event-filter) that replaces them runs no code and does not use it |
 | `logs` | object `{all, maxLogLines}` | `{"all": false, "maxLogLines": 10000}` | Per-account protocol logging |
 | `sentryEnabled` | boolean | off; on while a trial license is active and the operator has not set it | Report unhandled errors to Sentry. Ignored when `SENTRY_DSN` is set in the environment, and while a [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key is registered, which always reports to the EmailEngine developers' Sentry |
 | `sentryDsn` | string | unset (the EmailEngine developers' instance) | Sentry DSN to report to. Ignored under a Developer plan key |
