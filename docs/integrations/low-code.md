@@ -22,7 +22,7 @@ An automation platform or a chat service connects to EmailEngine in two directio
 
 Neither direction needs code. A route is configured with an event filter, which is plain data that EmailEngine evaluates itself: event types, accounts, folders and conditions on the payload select the events, and the whole payload, a list of fields or a JSON template is delivered.
 
-:::info Filter and map scripts are deprecated
+:::info[Filter and map scripts are deprecated]
 Routes created before v2.92.0 may still run JavaScript filter and map functions. These are deprecated, and they stop running after July 1, 2027 (2027-07-01). Conditions replace the filter function, and selected fields or a JSON template replace the map function. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert a route.
 :::
 

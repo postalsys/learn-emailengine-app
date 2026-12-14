@@ -156,7 +156,7 @@ For the variable reference, see [SSO Configuration](/docs/configuration/environm
 
 ## Device-Bound Sessions (Beta)
 
-:::info Beta
+:::info[Beta]
 Device-bound sessions are available since EmailEngine v2.87.2 and are off by default. The browser side is a draft web standard, so details may change between releases.
 :::
 
