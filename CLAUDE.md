@@ -717,7 +717,7 @@ description: Brief one-sentence description for SEO
 
 Brief introduction paragraph.
 
-:::tip Quick Example
+:::tip[Quick Example]
 Practical example or key takeaway
 :::
 
@@ -770,22 +770,22 @@ Use relative links to other documentation:
 
 ### Admonitions
 
-Use Docusaurus admonitions for important information:
+Use Docusaurus admonitions for important information. A title goes in square brackets, `:::info[Title]`; the older `:::info Title` form renders the title as body text:
 
 ```markdown
-:::tip Best Practice
+:::tip[Best Practice]
 Use OAuth2 for Gmail and Outlook in production
 :::
 
-:::warning Security
+:::warning[Security]
 Never commit OAuth2 credentials to version control
 :::
 
-:::danger Breaking Change
+:::danger[Breaking Change]
 Version 3.0 removes legacy authentication
 :::
 
-:::info Note
+:::info[Note]
 This feature requires a license key
 :::
 ```
