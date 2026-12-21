@@ -72,17 +72,18 @@ Never commit the client ID and secret to version control. EmailEngine stores the
 1. Open **OAuth2 Apps** in the EmailEngine admin interface.
 2. Select **Create OAuth2 app**, then **Mail.ru**.
 3. In the **Application** card, enter an **Application name**, and optionally a **Description**.
-4. In the **Credentials** card, enter the **Client ID** and **Client secret** from step 1. **Redirect URL** is filled in from the `serviceUrl` setting; it has to be one of the redirect URIs of the Mail.ru application.
-5. In the **Sign-in** card, leave **List in the hosted authentication form** selected so users can pick the application on the hosted form, and optionally set a **Title in the form**.
-6. Select **Register app**.
+4. Check the **Access** card. It lists the scopes the application requests: `mail.imap` for mail, `userinfo` and `offline_access` for sign-in. Mail.ru has no finer mail levels, so there is nothing to choose; add scopes under **Custom** or drop one under **Left out** only if your integration needs it.
+5. In the **Credentials** card, enter the **Client ID** and **Client secret** from step 1. **Redirect URL** is filled in from the `serviceUrl` setting; it has to be one of the redirect URIs of the Mail.ru application.
+6. In the **Sign-in** card, leave **List in the hosted authentication form** selected so users can pick the application on the hosted form, and optionally set a **Title in the form**.
+7. Select **Register app**.
 
 ![The Mail.ru app form in EmailEngine](/img/screenshots/providers/mailru-app-form.png)
 
-Mail.ru applications connect over IMAP and SMTP only, so the form has no **Connection** or **Access** card. The collapsible **Custom scopes** section takes **Additional scopes** to request on top of the defaults and **Disabled scopes** to leave out, one per line. Do not disable `mail.imap` or `offline_access`: EmailEngine refuses every account set up without them.
+Mail.ru applications connect over IMAP and SMTP only, so the form has no **Connection** card. `mail.imap` and `offline_access` cannot be left out: EmailEngine refuses every account set up without them, so the form refuses to save an application that leaves either one out.
 
-The page of the registered application repeats the Mail.ru-specific requirements:
+The **Access and scopes** card of the registered application lists the same scopes, followed by what users need before they can connect:
 
-![A registered Mail.ru app in EmailEngine, with the setup steps above its details](/img/screenshots/providers/mailru-app-page.png)
+![A registered Mail.ru app in EmailEngine, with its scopes and the setup steps for users](/img/screenshots/providers/mailru-app-page.png)
 
 ### Option B: API
 
@@ -162,7 +163,7 @@ The grant check refuses the setup in two cases, revokes the grant it received an
 | Message | Cause | Fix |
 |---|---|---|
 | Mail.ru did not grant access to the mailbox. Turn on "Access mailbox with IMAP, POP and SMTP" in the settings of the Mail.ru application, then try again. | The application's mailbox access is off, so the grant lacks `mail.imap` | Select the checkbox in the [application settings](#step-1-register-a-mailru-application), wait a few minutes, then have the user sign in again |
-| Mail.ru did not issue a refresh token, so the account would stop working within an hour. Try again and keep "Access your data without signing in again (offline access)" selected on the Mail.ru consent screen. If the screen does not offer it, the OAuth2 application in EmailEngine leaves out the "offline_access" scope. | The user unselected offline access, or `offline_access` is in the application's disabled scopes | Have the user sign in again with the item selected, or remove `offline_access` from **Disabled scopes** |
+| Mail.ru did not issue a refresh token, so the account would stop working within an hour. Try again and keep "Access your data without signing in again (offline access)" selected on the Mail.ru consent screen. If the screen does not offer it, the OAuth2 application in EmailEngine leaves out the "offline_access" scope. | The user unselected offline access, or the application was saved with `offline_access` left out before EmailEngine refused that | Have the user sign in again with the item selected, or remove `offline_access` from **Left out** in the **Access** card |
 
 Both checks were added in v2.97.1. Before that, such grants created accounts that failed later with authentication errors.
 
@@ -310,7 +311,7 @@ Mail.ru answers most token endpoint errors with HTTP 200 and an OAuth2 error bod
 | `bad redirect_uri` on the consent screen | The **Redirect URL** in EmailEngine is not among the application's redirect URIs | Add it in the application console, or correct it in EmailEngine |
 | **Allow** cannot be selected on the consent screen | The user's mail access switch is off | The user switches it on (step 3) and signs in again |
 | The setup ends with "Mail.ru did not grant access to the mailbox" | The application's **Access mailbox with IMAP, POP and SMTP** is off | Turn it on (step 1), wait a few minutes, sign in again |
-| The setup ends with "Mail.ru did not issue a refresh token" | Offline access was unselected on the consent screen, or `offline_access` is disabled in the application | Sign in again with the item selected, or remove the scope from **Disabled scopes** |
+| The setup ends with "Mail.ru did not issue a refresh token" | Offline access was unselected on the consent screen, or `offline_access` is left out in the application | Sign in again with the item selected, or remove the scope from **Left out** in the **Access** card |
 | An account stopped syncing one hour after it was added | It was added with v2.97.0 or earlier, which received no refresh token | Upgrade and have the user sign in again |
 | Refreshes fail with `invalid_grant` for an account that used to work | The user removed the application, switched mail access off, or the grant was revoked | The user signs in again. Switching mail access back on does not revive the old grant |
 | IMAP or SMTP rejects the token as invalid or expired while refreshes succeed | The grant lacks `mail.imap`, which happens to accounts set up before v2.97.1 while the application's mailbox access was off | Turn the application setting on and have the user sign in again |
