@@ -2,382 +2,188 @@
 title: Setting Up Gmail with OAuth2 (IMAP/SMTP)
 sidebar_label: OAuth2 Setup (IMAP/SMTP)
 sidebar_position: 1
-description: Complete guide to setting up Gmail accounts with OAuth2 authentication for IMAP and SMTP access
+description: Register a Google OAuth2 client, connect Gmail and Google Workspace mailboxes to EmailEngine over IMAP and SMTP, and fix the Google-specific setup errors
 ---
 
 # Setting Up Gmail with OAuth2 (IMAP/SMTP)
 
-This guide shows you how to set up a Gmail OAuth2 application for IMAP and SMTP access with EmailEngine. EmailEngine will use these credentials to access Gmail accounts and allow REST queries against these accounts.
+EmailEngine connects Gmail and Google Workspace mailboxes over IMAP and SMTP, signing in with an OAuth2 access token (XOAUTH2) instead of a password. The user grants access once on Google's consent screen; EmailEngine stores the refresh token and renews the access token on its own. It makes no Gmail REST API calls for this kind of account.
 
-:::tip
-This post covers setting up Gmail OAuth2 for IMAP and SMTP. If you would like to use Gmail API instead, see the [Gmail API setup guide](./gmail-api).
-:::
+What has to be in place:
 
-:::caution[Screenshots may be outdated]
-There are many screenshots in this guide. While the general process has remained stable for years, Google may update their interface, so some screenshots might not exactly match what you see.
-:::
+1. **A Google Cloud project** with the Gmail API enabled, the Google Auth Platform configured, and `https://mail.google.com/` on its Data Access page.
+2. **An OAuth client of the Web application type** whose authorized redirect URIs include EmailEngine's redirect URL, for example `https://emailengine.example.com/oauth`.
+3. **An audience that lets your users in.** `https://mail.google.com/` is a restricted scope: an **Internal** app (Google Workspace only) and an **External** app in testing (up to 100 test users, refresh tokens expire after 7 days) need no verification, while an External app in production has to pass Google's verification with a security assessment. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
 
-## Overview
+If Google will not grant `https://mail.google.com/` to your application, use the [Gmail API](./gmail-api) instead, which works with narrower scopes. To connect one mailbox without any of this, an [app password](https://support.google.com/accounts/answer/185833) with a plain IMAP account also works.
 
-When you enable OAuth2 for Gmail with IMAP/SMTP:
+## What EmailEngine Requests
 
-- EmailEngine uses **IMAP** for reading emails and **SMTP** for sending, authenticating both with `XOAUTH2`
-- The OAuth2 tokens are **only used to authenticate the IMAP/SMTP sessions**; EmailEngine makes no Gmail REST API calls for this kind of account
-- Users authenticate once via OAuth2, and EmailEngine refreshes the access token from the stored refresh token whenever a connection needs one
-- No passwords are stored, and accounts with two-factor authentication work without an app password
+| | Value |
+|---|---|
+| Authorization endpoint | `https://accounts.google.com/o/oauth2/v2/auth` |
+| Scopes | `https://mail.google.com/` (mail), `openid`, `email`, `profile` (sign-in) |
+| Parameters | `access_type=offline` (for a refresh token), `prompt=consent` (the consent screen on every sign-in, so Google issues a refresh token every time), `response_mode=query`, `login_hint` when the address is known, `hd=*` when **Accept only Google Workspace accounts** is on |
+| Token endpoint | `https://oauth2.googleapis.com/token`, client ID and secret in the request body |
+| Revocation | `https://oauth2.googleapis.com/revoke` |
+| IMAP | `imap.gmail.com`, port 993, TLS |
+| SMTP | `smtp.gmail.com`, port 465, TLS |
 
-### IMAP vs Gmail API: OAuth2 Scope Requirements
+What the scopes do:
 
-Both IMAP and Gmail API provide the same functionality (both can access labels, messages, etc.). The key difference is in **OAuth2 scope requirements**:
+- `https://mail.google.com/` - full mailbox access, the only Google scope IMAP and SMTP accept. It is restricted.
+- `openid`, `email`, `profile` - the address and name of the account that signed in, delivered in the OpenID Connect ID token. EmailEngine adds them to every user sign-in; they need no configuration and are non-sensitive. An address Google marks `email_verified: false` is not used.
 
-**IMAP/SMTP Requirements:**
+Turning on **Calendars**, **Contacts** or **Tasks** in the Access card adds their scopes (`calendar.readonly` or `calendar`, `contacts.readonly` or `contacts`, `tasks.readonly` or `tasks` under `https://www.googleapis.com/auth/`); see [Calendars, contacts and tasks](/docs/calendars-contacts). Scopes typed into **Custom** are requested on top, for a token you use with other Google APIs; see [OAuth2 token management](/docs/accounts/oauth2-token-management).
 
-- Requires the widest scope: `https://mail.google.com/`
-- Full access to all Gmail operations
-- Simpler to set up (one scope for everything)
+## Step 1: Set Up the Google Cloud Project
 
-**Gmail API Requirements:**
+Follow [Google Cloud Console Setup](./google-cloud-setup), with these values:
 
-- Can use more granular scopes based on your use case
-- Google prefers applications to request only the scopes they need
-- Example scopes:
-  - `gmail.readonly` - Read-only access to messages
-  - `gmail.modify` - Read, send, and modify emails (can move to trash but not permanently delete)
-  - `gmail.send` - Send emails only
+1. [Create a project](./google-cloud-setup#create-a-project).
+2. [Enable](./google-cloud-setup#enable-the-apis) the **Gmail API**. EmailEngine does not call it for an IMAP account, but without it the Gmail scopes are not offered on the Data Access page.
+3. [Configure the Google Auth Platform](./google-cloud-setup#configure-the-google-auth-platform) and choose the audience.
+4. On the [Data Access page](./google-cloud-setup#add-the-scopes-on-the-data-access-page), add `https://mail.google.com/`, and the calendar, contacts or tasks scopes if you turn those on.
+5. [Create a Web application OAuth client](./google-cloud-setup#create-the-oauth-client) with your redirect URL, and download its JSON file.
 
-:::warning[The mail.google.com Scope is Restricted]
-The `https://mail.google.com/` scope is classified as **restricted** by Google. This affects when you can use it:
+## Step 2: Add the Application to EmailEngine
 
-| App Type | mail.google.com Scope | Notes |
-|----------|----------------------|-------|
-| Internal apps (Workspace) | Allowed | No restrictions for your organization's users |
-| Development/Testing | Allowed | Up to 100 test users, tokens expire after 7 days |
-| Public production apps | Usually rejected | Google requires justification for full access |
+### Option A: Admin Interface
 
-For **public production apps**, Google enforces a principle of least privilege. During verification, they will ask why you need full access. Unless your use case explicitly requires permanent email deletion (not just moving to trash), Google will likely reject the `mail.google.com` scope and ask you to use `gmail.modify` instead.
+1. Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Gmail**.
+2. In the **Application** card, enter an **Application name**, and optionally a **Description**.
+3. In the **Connection** card, select **IMAP and SMTP**. The connection is fixed once the app is created.
+4. Check the **Access** card. **Mail** is **Full access** (`https://mail.google.com/`), since IMAP has no finer levels, and **Sign-in** always requests `openid`, `email` and `profile`. **Calendars**, **Contacts** and **Tasks** are **Off** unless you turn them on. **Custom** adds scopes; **Left out** drops default ones. The footer counts the scopes and offers **Copy all** for the Data Access page.
+5. In the **Credentials** card, select **Load from the client JSON file...** and choose the file from step 1, which fills in **Client ID** and **Client secret**. Check that **Redirect URL** is one of the client's authorized redirect URIs.
+6. In the **Sign-in** card:
+   - **List in the hosted authentication form** (on for a new app) offers the application on the hosted form. Your own OAuth2 flow works either way.
+   - **Title in the form** labels its button there, which tells several Google applications apart.
+   - **Accept only Google Workspace accounts** shows only Workspace accounts in Google's account chooser (`hd=*`) and, since v2.82.1, refuses an account whose ID token carries no hosted domain, which is every personal Gmail account. The refused grant is revoked and the user is offered a retry. Before v2.82.1 the option only filtered the chooser.
+7. Select **Register app**.
 
-**If Google rejects your scope request**, you must use the Gmail API backend instead of IMAP/SMTP, as the limited scopes don't work with IMAP.
-:::
+![The Gmail app form with the IMAP and SMTP connection selected, the Access card listing https://mail.google.com/ and the sign-in scopes, and the Credentials and Sign-in cards](/img/screenshots/providers/gmail-imap-app-form.png)
 
-**Decision:**
+The application's page shows the **Provider ID** your API calls use, and the same scope list under **Access and scopes**:
 
-- **Use IMAP OAuth2** if: You have an internal app, are in development, or can justify the `https://mail.google.com/` scope to Google
-- **Use Gmail API** if: Google requires you to use more limited scopes during the verification process
+![A registered Gmail IMAP and SMTP app in EmailEngine with its provider ID, Access and scopes, Credentials and Sign-in cards](/img/screenshots/providers/gmail-app-page.png)
 
-See the [Gmail API setup guide](./gmail-api) for native API integration.
-
-## Authentication Options for Gmail
-
-Before we dive into OAuth2 setup, it's worth understanding all Gmail authentication options:
-
-### Account Password
-
-:::danger[No Longer Available]
-Gmail has completely disabled account password authentication for all accounts. This authentication method can no longer be used. You must use app passwords or OAuth2 instead.
-:::
-
-### App Passwords
-
-App passwords provide IMAP/SMTP access without OAuth2:
-
-1. App passwords are only available with 2FA enabled
-2. Generate an [application-specific password](https://support.google.com/accounts/answer/185833)
-3. Use this password instead of your main password
-
-**When to use:**
-
-- Quick access for testing and development
-- **Fallback when Google rejects your OAuth2 application** - If Google denies access to Gmail API scopes entirely (e.g., your use case is not supported), app passwords allow users to still connect their accounts to EmailEngine
-- Internal tools where OAuth2 setup is not justified
-
-**Downsides:**
-
-- If main password changes, all app passwords are invalidated
-- Users must manually generate and provide passwords
-- Less convenient user experience than OAuth2
-- Not ideal for SaaS applications with many users
-
-### OAuth2 (This Guide)
-
-OAuth2 is the method for production applications:
-
-**Benefits:**
-
-- No password storage
-- Works with 2FA accounts
-- Automatic token refresh
-- Users authenticate once and are not asked again
-
-**Types of OAuth2 Apps:**
-
-1. **Internal Apps** - For Google Workspace organizations only
-
-   - No security audit required
-   - Only works for accounts in your organization
-   - Best for enterprise deployments
-
-2. **Public Development Apps**
-
-   - Up to 100 manually whitelisted accounts
-   - OAuth2 grants expire after 7 days
-   - Not suitable for production
-
-3. **Public Production Apps**
-   - Works with any Gmail account
-   - Requires thorough security audit (expensive and time-consuming)
-   - Strict scope requirements
-   - Google may reject email-access use cases
-
-**Recommendation:** Use Internal apps for organizations, app passwords for testing, and OAuth2 for production if you can pass Google's audit.
-
-## Step 1: Create a Google Cloud Project
-
-Go to [Google Cloud Console](https://console.cloud.google.com/) and open the project menu in the top navbar.
-
-![The project menu with the New project button](/img/screenshots/google-cloud/01-project-picker.png)
-
-Click the "New project" button to start.
-
-![Naming the new project](/img/screenshots/google-cloud/02-new-project.png)
-
-On the project settings screen, name your project (e.g., "EmailEngine"). All other fields are pre-filled and cannot be changed.
-
-![The notification for the created project](/img/screenshots/google-cloud/03-project-created.png)
-
-Wait for the project to be created, then select it from the project menu.
-
-## Step 2: Enable Required APIs
-
-Your new project is empty and needs API access configured.
-
-Click the hamburger menu (top-left) > **APIs & Services** > **Enabled APIs & services**.
-
-Find and enable **Gmail API** for your project.
-
-![The Gmail API in the API Library](/img/screenshots/google-cloud/04-gmail-api.png)
-
-:::info[Why Enable Gmail API for IMAP?]
-Enabling the Gmail API in the project is what makes the Gmail scopes, including `https://mail.google.com/`, selectable on the **Data Access** page of the Google Auth Platform. EmailEngine uses IMAP and SMTP for the email operations of this kind of account; it reads the signed-in user's address from the OpenID Connect ID token it receives with the OAuth2 tokens, and only calls the Gmail profile endpoint when that ID token carries no address.
-
-If you want to use Gmail REST API instead of IMAP/SMTP, see the [Gmail API setup guide](./gmail-api).
-:::
-
-:::tip[IMAP vs Gmail API]
-
-- **IMAP/SMTP** (this guide): Standard email protocols, easier setup, works like any other email account
-- **Gmail API** (alternate): Narrower scopes, Gmail category handling, no IMAP connection limits; Cloud Pub/Sub setup for push notifications
-
-For most use cases, IMAP/SMTP with OAuth2 is sufficient. Use the Gmail API when Google's verification requires narrower scopes or you need its category handling.
-:::
-
-## Step 3: Configure the Google Auth Platform
-
-The consent screen shown to users when they authorize EmailEngine to access their Gmail account is configured in the **Google Auth Platform** (formerly the "OAuth consent screen" under APIs & Services).
-
-Click hamburger menu > **APIs & Services** > **OAuth consent screen**, which opens the Google Auth Platform. In a project where it is not configured yet, click **Get started**.
-
-![The Google Auth Platform before it is configured](/img/screenshots/google-cloud/06-auth-platform-get-started.png)
-
-### App Information
-
-![App information: app name and user support email](/img/screenshots/google-cloud/07-app-information.png)
-
-Provide:
-
-- **App name**: "EmailEngine" (or your application name)
-- **User support email**: Your email address
-
-The app's home page and other branding details are on the **Branding** page.
-
-### Audience
-
-![Choosing the audience](/img/screenshots/google-cloud/08-audience.png)
-
-**Internal:**
-
-- Only accounts from your Google Workspace organization
-- No verification process required
-- Cannot add @gmail.com accounts or other organizations
-- Best for testing and enterprise apps
-
-**External:**
-
-- Any Google account can authenticate
-- Requires verification for production
-- Best for public applications
-- More complex approval process
-
-For this tutorial, we'll use **Internal**. For production public apps, select **External** and follow Google's verification process. The choice can be changed later on the **Audience** page, which also holds the test users and the publishing status of an external app.
-
-Add a **contact information** email address, accept the user data policy and click **Create**.
-
-### Configure Scopes
-
-Open the **Data Access** page, click **Add or remove scopes** and find `https://mail.google.com/` in the list.
-
-![The https://mail.google.com/ scope among the restricted scopes](/img/screenshots/google-cloud/11-data-access-saved.png)
-
-:::important[Required Scope for IMAP/SMTP]
-The `https://mail.google.com/` scope is **required for IMAP and SMTP access**.
-
-If you were using [Gmail REST API](./gmail-api) instead, the scope would be `https://www.googleapis.com/auth/gmail.modify`.
-:::
-
-Check the scope, click **Update**, then **Save**.
-
-## Step 4: Create OAuth Credentials
-
-Open the **Clients** page of the Google Auth Platform and click **Create client** (or, on **APIs & Services** > **Credentials**, **Create credentials** > **OAuth client ID**).
-
-![Creating a Web application client](/img/screenshots/google-cloud/13-create-client.png)
-
-### Configure OAuth Client
-
-![Authorized JavaScript origins and redirect URIs](/img/screenshots/google-cloud/14-client-uris.png)
-
-**Application type:** Web application
-
-**Authorized JavaScript origins:**
-Add your EmailEngine URL without any path:
-
-- `http://127.0.0.1:3000` (for local testing)
-- `https://emailengine.example.com` (for production)
-
-**Authorized redirect URIs:**
-Add your EmailEngine URL with the `/oauth` path:
-
-- `http://127.0.0.1:3000/oauth` (for local testing)
-- `https://emailengine.example.com/oauth` (for production)
-
-You can add multiple redirect URIs if you want to use the same OAuth2 app with multiple EmailEngine instances (e.g., development, staging, and production environments).
-
-:::warning[Redirect URL Must Match Exactly]
-The redirect URL configured in EmailEngine must **exactly match** one of the URLs listed here. Mismatches will cause OAuth flow failures.
-:::
-
-Click **Create**.
-
-### Download Credentials
-
-![The new client with the Download JSON button](/img/screenshots/google-cloud/15-client-created.png)
-
-In the dialog that shows the new client, click **Download JSON** to save the credentials file. You'll need this file to configure EmailEngine.
-
-## Step 5: Configure EmailEngine
-
-Now that you have your Google Cloud project configured, let's set up EmailEngine to use these credentials.
-
-### Add OAuth2 Application in EmailEngine
-
-1. Open your EmailEngine dashboard
-2. Navigate to **Integrations** > **OAuth2 Apps**
-3. Click the **Create OAuth2 app** dropdown and select **Gmail**
-
-![The Create OAuth2 app menu on the OAuth2 Apps page, listing Gmail](/img/oauth2-setup/02-oauth2-add-app-menu.png)
-
-### Configure OAuth2 Settings
-
-![The Gmail OAuth2 app form with the IMAP and SMTP connection selected](/img/screenshots/providers/gmail-imap-app-form.png)
-
-The form is a column of cards:
-
-**Application:** Give it a descriptive name (e.g., "Gmail OAuth2"). The **Description** is an optional note shown only in EmailEngine.
-
-**Connection:** Select **IMAP and SMTP**. The connection is fixed once the app is created.
-
-**Access:** With IMAP and SMTP, the **Mail** row is always **Full access** (`https://mail.google.com/`), since IMAP has no finer levels. The **Calendars**, **Contacts** and **Tasks** rows are **Off** by default; turning one on adds its Google scopes to the sign-in, see [Calendars, contacts and tasks](/docs/calendars-contacts). The card lists every scope the app requests, with a **Copy all** button for the Data Access page.
-
-**Credentials:** Click **Load from the client JSON file...** and select the JSON file you downloaded from Google Cloud. This fills in:
-
-- Client ID
-- Client secret
-- Google Cloud project ID
-
-**Redirect URL** (in the same card): Verify this matches exactly what you entered in Google Cloud, for example `http://127.0.0.1:3000/oauth`.
-
-**Sign-in:**
-
-- **List in the hosted authentication form:** Checked by default for a new app (API field `enabled`). An app that is not listed is not offered in the hosted authentication form; your own OAuth2 flow works either way
-- **Title in the form:** Optional (API field `title`), shown while the app is listed. Shown above the app's button on the hosted authentication form, so that several apps of the same provider can be told apart
-- **Accept only Google Workspace accounts:** Optional (API field `googleWorkspaceAccounts`, since v2.48.2). When checked, EmailEngine adds `hd=*` to Google's authorization URL, so Google's account chooser lists only Google Workspace accounts. Since v2.82.1, EmailEngine also checks the hosted domain (`hd`) claim of the ID token Google returns, and refuses an account that has none, which is every personal Gmail account. The refused grant is revoked, and the user sees a page saying a work account is required, with a retry that opens the account chooser again. Before v2.82.1 the option only filtered the chooser, so a user who picked a different account, or a link built without it, could connect a personal account.
-
-Click **Register app** to save.
-
-:::tip[Connection Selection]
-
-- **IMAP and SMTP**: EmailEngine uses IMAP for reading and SMTP for sending (this guide)
-- **Gmail API**: EmailEngine uses the Gmail REST API for all operations. Real-time notifications need Cloud Pub/Sub; without it the account is polled about every 10 minutes
-
-Choose IMAP and SMTP unless you need the Gmail API backend.
-:::
-
-## Step 6: Test the Setup
-
-Now you can add a Gmail account to test the OAuth2 flow.
-
-### Option 1: Via Hosted Authentication Form
-
-![The hosted authentication form offering Sign in with Google](/img/screenshots/03-account-type-selection.png)
-
-1. In EmailEngine, open **Accounts** and click **Add account**
-2. Optionally fill in a name and an account ID, then click **Continue**
-3. On the hosted authentication form, click the Google sign-in button
-4. Complete the OAuth2 consent flow
-5. You'll be redirected back to EmailEngine
-
-### Option 2: Via API
-
-Generate an authentication form URL:
+### Option B: API
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/oauth2" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "user123",
-    "email": "user@gmail.com",
-    "type": "AAABhaBPHscAAAAH",
-    "redirectUrl": "https://myapp.com/settings"
+    "name": "Gmail",
+    "provider": "gmail",
+    "enabled": true,
+    "baseScopes": "imap",
+    "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "clientSecret": "YOUR_CLIENT_SECRET",
+    "redirectUrl": "https://emailengine.example.com/oauth"
   }'
 ```
 
-| Field | Description |
-|-------|-------------|
-| `account` | Unique account identifier in EmailEngine |
-| `email` | Pre-fill email field (optional) |
-| `type` | OAuth2 application ID from EmailEngine, or `imap` (optional) - skips the account type selection screen |
-| `redirectUrl` | Where to redirect after authentication |
+`name`, `clientId`, `clientSecret` and `redirectUrl` are required. `enabled` defaults to `false`, and an application that is not enabled is not offered on the hosted authentication form. `baseScopes` defaults to `imap`. `googleWorkspaceAccounts: true` is **Accept only Google Workspace accounts**, and `title` is **Title in the form**. See [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2) for every field.
 
-The `type` parameter is the ID of your OAuth2 application in EmailEngine (shown under **Integrations** > **OAuth2 Apps**), not the Google client ID. When specified, users are sent directly to the Google authorization page without seeing the account type selection screen. The returned URL is single-use and valid for 24 hours.
-
-Response:
+**Response:**
 
 ```json
 {
-  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50..."
+  "id": "AAABkQwXd2kAAAAC",
+  "created": true
 }
 ```
 
-Direct the user to this URL to complete authentication.
+`id` is the OAuth2 application ID the account examples below refer to. It is not the Google client ID.
 
-[Learn more about hosted authentication >](/docs/accounts/hosted-authentication)
+## Step 3: Connect Gmail Accounts
 
-### Option 3: Direct API Account Registration
+### Option A: Hosted Authentication Form
 
-If you already have OAuth2 tokens from elsewhere:
+Generate an authentication link:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/authentication/form" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "user123",
-    "name": "John Doe",
+    "account": "user-gmail-account",
+    "type": "AAABkQwXd2kAAAAC",
+    "email": "user@gmail.com",
+    "redirectUrl": "https://myapp.example.com/settings"
+  }'
+```
+
+`type` preselects the application, so the user goes straight to Google without choosing an account type; leave it out to let the user choose. An application migrated from the legacy single-app settings keeps the ID `gmail`, and that value works too. `email` becomes Google's `login_hint`.
+
+**Response:**
+
+```json
+{
+  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlci1nbWFpbC1hY2NvdW50In0.k3Qb"
+}
+```
+
+Send the user to the returned URL. On Google's consent screen they select **Continue** (or **Allow**) with every permission selected. EmailEngine exchanges the code, reads the address from the ID token, stores the account and redirects the user to your `redirectUrl`. In the admin interface, **Accounts** > **Add account** opens the same form. See [Hosted authentication](/docs/accounts/hosted-authentication).
+
+![The hosted authentication form offering Sign in with Microsoft and Sign in with Google buttons under their app titles](/img/screenshots/providers/hosted-form-oauth-choices.png)
+
+Google's consent screen names the application and lists what it asks for. For an IMAP and SMTP application that is full Gmail access:
+
+![Google's consent screen: EmailEngine wants access to your Google Account, to read, compose, send and permanently delete all your email from Gmail](/img/screenshots/google-cloud/22-consent-screen.png)
+
+A user who already granted access first sees a "You're signing back in" page; **Continue** leads to the same consent screen.
+
+If the user unselects a permission on Google's consent screen, EmailEngine revokes the partial grant and shows a page that lists the missing permissions, with a link to sign in again.
+
+### Option B: Your Own Authorization Flow
+
+To send users to Google from your own interface, ask EmailEngine for the authorization URL:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "gmail-user",
+    "name": "User Name",
     "email": "user@gmail.com",
     "oauth2": {
-      "provider": "AAABlf_0iLgAAAAQ",
-      "accessToken": "ya29.a0AWY7CklEXAMPLEACCESSTOKEN",
-      "refreshToken": "1//0gDj5EXAMPLEREFRESHTOKEN",
+      "provider": "AAABkQwXd2kAAAAC",
+      "authorize": true,
+      "redirectUrl": "https://myapp.example.com/settings"
+    }
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "redirect": "https://accounts.google.com/o/oauth2/v2/auth?client_id=YOUR_CLIENT_ID.apps.googleusercontent.com&response_type=code&redirect_uri=https%3A%2F%2Femailengine.example.com%2Foauth&response_mode=query&scope=https%3A%2F%2Fmail.google.com%2F+openid+email+profile&access_type=offline&login_hint=user%40gmail.com&prompt=consent&state=account%3Aadd%3A..."
+}
+```
+
+Redirect the user to `redirect`. Google returns them to EmailEngine's `/oauth` endpoint, which completes the setup as in option A and then sends them to `oauth2.redirectUrl`.
+
+### Option C: Register Tokens You Already Have
+
+If your application runs the OAuth2 flow itself, with the same Google client, register the account with its tokens:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "gmail-user",
+    "name": "User Name",
+    "email": "user@gmail.com",
+    "oauth2": {
+      "provider": "AAABkQwXd2kAAAAC",
+      "accessToken": "ACCESS_TOKEN_FROM_GOOGLE",
+      "refreshToken": "REFRESH_TOKEN_FROM_GOOGLE",
+      "expires": "2026-12-31T23:59:59.000Z",
       "auth": {
         "user": "user@gmail.com"
       }
@@ -385,64 +191,82 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-:::info[Provider ID]
-The `provider` field should be the **OAuth2 application ID** from EmailEngine, which is a base64url encoded string like `AAABlf_0iLgAAAAQ`. You can find this ID on the application's page under **Integrations** > **OAuth2 Apps** in the EmailEngine interface. This is NOT the Client ID from Google Cloud Console.
-:::
+`provider` is the application ID from step 2, and `auth.user` is required. EmailEngine refreshes the tokens with the application's client ID and secret, so they have to come from the same Google client, and your flow has to request `access_type=offline` to receive a refresh token. EmailEngine does not check tokens registered this way. See [`POST /v1/account`](/docs/api/post-v-1-account).
 
-[See full API documentation >](/docs/api/post-v-1-account)
+## Step 4: Verify the Setup
 
-## Gmail-Specific Considerations
+**Verify setup** on the application's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify)) checks that the client ID, client secret and redirect URL are set. It cannot test the sign-in itself, which needs a user: connect a test account and read its state.
 
-### Label vs Folder Mapping
+```bash
+curl "https://emailengine.example.com/v1/account/gmail-user" \
+  -H "Authorization: Bearer <your-token>"
+```
 
-Gmail uses labels, but IMAP presents them as folders:
+**Expected response** (shortened):
 
-- Multiple labels = message appears in multiple folders
-- Moving messages between folders in IMAP = changing labels in Gmail
-- Some Gmail labels map to special IMAP folders (e.g., `[Gmail]/All Mail`)
+```json
+{
+  "account": "gmail-user",
+  "name": "User Name",
+  "email": "user@gmail.com",
+  "state": "connected",
+  "type": "gmail",
+  "app": "AAABkQwXd2kAAAAC",
+  "baseScopes": "imap"
+}
+```
 
-### All Mail Folder
+`state` becomes `connected` once EmailEngine has logged in over IMAP. A token or login failure shows as `authenticationError`, with the reason in `lastError`.
 
-The `[Gmail]/All Mail` folder is a virtual folder that contains all messages regardless of labels, **except** messages in Trash and Spam folders.
+## Token Management
 
-### Gmail Throttling
+EmailEngine renews the access token from the stored refresh token whenever a connection needs a fresh one. There is nothing to trigger by hand.
 
-Gmail may throttle accounts with unusual activity:
+### Get the Current Access Token
 
-- Sudden large volume of operations
-- Many failed authentication attempts
-- Rapid folder syncing
+```bash
+curl "https://emailengine.example.com/v1/account/gmail-user/oauth-token" \
+  -H "Authorization: Bearer <your-token>"
+```
 
-**Prevention:**
+The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 token access via API"), otherwise it answers 403. See [`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken) and [OAuth2 token management](/docs/accounts/oauth2-token-management).
 
-- Implement gradual rollout for new accounts
-- Use exponential backoff on errors
-- Monitor account states for throttling indicators
+### Revoke Access When Deleting an Account
 
-## Production Considerations
+Deleting a Gmail account with `revoke=true` or `revoke=required` revokes its grant at Google first:
 
-### Publishing the App
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/account/gmail-user?revoke=required" \
+  -H "Authorization: Bearer <your-token>"
+```
 
-An app that any Gmail user can authorize has to pass Google's app verification, and `https://mail.google.com/`, the scope IMAP and SMTP need, is a restricted scope, so the verification includes a security assessment. An internal app (Google Workspace only) and an app in testing mode need no verification, with the limits described under [Gmail account types](/docs/accounts/oauth2-setup#gmail-account-types). The scope tiers and what each requires are on the [Gmail API Scopes Reference](./gmail-api-scopes#googles-scope-classifications); an application that cannot justify the full scope can use the [Gmail API](./gmail-api) with a narrower one instead.
+EmailEngine sends the refresh token (the access token when there is none) to Google's revocation endpoint. `revocation.revoked` is `true` when Google confirmed it. A token Google no longer knows, because the user already removed the application or the grant expired, is reported as `reason: "TokenInvalid"`, and `revoke=required` deletes the account in that case too. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts) for every outcome.
 
-### Managing Multiple OAuth2 Apps
+Users can also remove the application themselves under **Third-party apps & services** in their [Google Account](https://myaccount.google.com/connections); the account then fails its next token renewal with `invalid_grant`.
 
-You can configure multiple Gmail OAuth2 applications in EmailEngine:
+## Troubleshooting
 
-- Different apps for different user segments
-- Separate testing and production apps
-- Organization-specific apps
+A token endpoint failure that is Google's (HTTP 408, 429 or 5xx, or the errors `server_error` and `temporarily_unavailable`) is retried and does not change the account state. Any other refusal is an authentication failure, reported with an [`authenticationError`](/docs/webhooks/authenticationerror) webhook; an account that keeps failing for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) (three days by default) is [switched off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) until it is re-authorized. Problems with the application itself are shown on its page as a **Failing** badge with the message below.
 
-Each app gets its own settings and can use different scopes or configurations. Several apps listed in the hosted authentication form are told apart by their **Title in the form**.
+| Symptom | Cause | Fix |
+|---|---|---|
+| Google shows `Error 400: redirect_uri_mismatch` | The **Redirect URL** in EmailEngine is not among the client's authorized redirect URIs | Add it to the client in the Google Cloud console, or correct it in EmailEngine. They must match exactly |
+| Google refuses the sign-in for some users before the consent screen | An External app in testing, and the user is not a test user; or an Internal app, and the user is outside the organization | Add the user under **Audience** > **Test users**, publish the app, or make it External |
+| `https://mail.google.com/` is missing from the Data Access scope list | The Gmail API is not enabled in the project | [Enable the Gmail API](./google-cloud-setup#enable-the-apis), then reload the page |
+| "The OAuth Client ID is invalid" on the app page (`INVALID_CLIENT_ID`) | Google answered `invalid_client`, "The OAuth client was not found": a wrong or deleted client ID | Compare the client ID with the client in the Google Cloud console |
+| "The OAuth Client Secret is incorrect" on the app page (`INVALID_CLIENT_SECRET`) | Google answered `invalid_client`, "Unauthorized": the secret is wrong or was reset | Load the client JSON file again, or paste the current secret. The token error in the logs carries the first three characters and the length of the stored secret (`clientSecretHint`) to compare |
+| The sign-in ends on a page listing missing permissions | The user unselected a permission on Google's consent screen | The user signs in again with the link on the page and keeps every permission selected |
+| The sign-in ends with "This setup requires a Google Workspace account" | **Accept only Google Workspace accounts** is on and a personal account signed in | The user signs in with a Workspace account, or turn the option off |
+| An account stops syncing about 7 days after it was added, with "Failed to renew the access token for the user" | Google answered `invalid_grant`, "Token has been expired or revoked": the app is External and in testing, where refresh tokens last 7 days | Publish the app (and pass verification), or use an Internal app; then have the user sign in again |
+| Refreshes fail with `invalid_grant` for an account that worked for longer | The user removed the application, changed the password of the Google account, or an administrator revoked the grant | The user signs in again |
 
-### Consent, Tokens and Recovery
-
-What happens when a user unticks a permission on Google's consent screen is under [Granular consent](/docs/accounts/oauth2-setup#granular-consent-google). Token refresh, the conditions under which Google invalidates a refresh token, what a failed refresh does to the account and how a switched-off account comes back are on [OAuth2 Token Management](/docs/accounts/oauth2-token-management#token-refresh).
+For any other failure, read the account's state with [`GET /v1/account/{account}`](/docs/api/get-v-1-account-account) and its connection log with [`GET /v1/logs/{account}`](/docs/api/get-v-1-logs-account). What a refresh failure does to an account over time is under [OAuth2 token management](/docs/accounts/oauth2-token-management#token-refresh).
 
 ## See Also
 
-- [Gmail API](/docs/accounts/gmail/gmail-api) - The other Gmail backend, and when it is the better choice
-- [Gmail API scopes](/docs/accounts/gmail/gmail-api-scopes) - What each scope combination supports
-- [Google service accounts](/docs/accounts/gmail/google-service-accounts) - Workspace access without per-user consent
-- [OAuth2 token management](/docs/accounts/oauth2-token-management) - Token lifetimes and using them elsewhere
-- [Account troubleshooting](/docs/accounts/troubleshooting) - When the connection or the consent fails
+- [Google Cloud Console Setup](./google-cloud-setup) - the console steps this page links to
+- [Gmail API](./gmail-api) - the other Gmail connection, with narrower scopes
+- [Gmail API Scopes Reference](./gmail-api-scopes) - what each scope set allows and how Google classifies it
+- [Google Service Accounts](./google-service-accounts) - Workspace mailboxes without per-user consent
+- [OAuth2 Setup Guide](/docs/accounts/oauth2-setup) - OAuth2 applications in EmailEngine, for every provider
+- [Managing Accounts](/docs/accounts/managing-accounts) - deleting accounts and revoking their grants

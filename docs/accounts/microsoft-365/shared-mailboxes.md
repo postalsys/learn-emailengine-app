@@ -68,9 +68,7 @@ With direct access, the authenticating user's credentials are stored with the sh
 
 ## Application Access Setup (Recommended)
 
-Application access is the simplest way to add shared mailboxes. You need an Microsoft Entra application configured with application permissions (client credentials). See [Outlook Application Access (Client Credentials)](./outlook-client-credentials) for the full setup guide.
-
-Once your application is configured in EmailEngine, add a shared mailbox with a single API call:
+Set up an Outlook (application) app as described in [Outlook Application Access (Client Credentials)](./outlook-client-credentials). A shared mailbox is then added like any other mailbox of the tenant, with its address as `oauth2.auth.user`, either through **Add account** on the app's page or the API:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
@@ -87,54 +85,7 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-Replace `AAABkTn2CRQAAAAB` with your OAuth2 application ID from EmailEngine (the **Provider ID** on the app's page under **Integrations > OAuth2 Apps**, or `id` in `GET /v1/oauth2`).
-
-No delegation configuration, no interactive login, no extra scopes. The application permissions grant direct access to all mailboxes in the organization.
-
-### Adding Multiple Shared Mailboxes
-
-```bash
-# Support mailbox
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "shared-support",
-    "email": "support@company.com",
-    "oauth2": {
-      "provider": "AAABkTn2CRQAAAAB",
-      "auth": { "user": "support@company.com" }
-    }
-  }'
-
-# Sales mailbox
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "shared-sales",
-    "email": "sales@company.com",
-    "oauth2": {
-      "provider": "AAABkTn2CRQAAAAB",
-      "auth": { "user": "sales@company.com" }
-    }
-  }'
-
-# Info mailbox
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "shared-info",
-    "email": "info@company.com",
-    "oauth2": {
-      "provider": "AAABkTn2CRQAAAAB",
-      "auth": { "user": "info@company.com" }
-    }
-  }'
-```
-
-All mailboxes use the same OAuth2 application. EmailEngine obtains and renews tokens automatically.
+`provider` is the **Provider ID** of the app. No delegation, no sign-in and no extra scopes are involved: the application permissions cover every mailbox of the tenant, and the account gets change notifications like a user mailbox.
 
 ## Additional Scopes for MS Graph API
 
@@ -172,6 +123,8 @@ Existing accounts need to re-authenticate to pick up the new permissions. Either
 
 - **Re-add the account** - Delete and re-add the account that holds the tokens (the main account for delegated access, the shared mailbox account for direct access)
 - **Generate new auth link** - Use the [Authentication Form API](/docs/api/post-v-1-authentication-form) with the existing account ID to generate a new authentication URL. The user must open this link and grant the new permissions.
+
+While it has no locale, a shared mailbox with read access also tries to read the mailbox owner's `preferredLanguage` to set the account locale. That read needs the delegated `User.Read.All` permission, which neither the base scopes nor the shared scopes include. Without it EmailEngine logs a warning and the account connects as usual; only its locale is not detected. Add `User.Read.All` in Entra and in the **Custom** row if you want the locale.
 
 **Step 4: Grant mailbox permissions in Exchange**
 
@@ -403,7 +356,7 @@ Available with all three approaches, but only application access receives change
 :::warning[No change notifications with delegated or direct access]
 EmailEngine learns about new and changed messages on the MS Graph API backend through Microsoft Graph change notifications. Microsoft only allows a delegated token to subscribe to the signed-in user's own mailbox, and the `Mail.ReadWrite.Shared` family of scopes does not support subscriptions at all ([Microsoft Graph documentation](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions#contact-event-and-message)). With delegated or direct access, the subscription for a shared mailbox is refused.
 
-Since v2.82.2, when the shared mailbox can still be listed and the [periodic recovery pass](./outlook-365#recovering-missed-notifications) is on (every 10 minutes by default), the account stays `connected` and new messages are found by that pass, up to one interval late. Changes to and deletions of existing messages are not reported. The refused subscription stays visible in `outlookSubscription.state`. When the mailbox cannot be listed, or the pass is turned off, the account reports a connection error with the code `SubscriptionSetupError` and its API operations answer with HTTP 503. In v2.80.0 to v2.82.1 every refused subscription was reported that way; earlier versions kept reporting the account as connected while it received nothing. See [Subscription failures](./outlook-365#subscription-failures).
+Since v2.82.2, when the shared mailbox can still be listed and the [periodic recovery pass](./ms-graph-api#recovering-missed-notifications) is on (every 10 minutes by default), the account stays `connected` and new messages are found by that pass, up to one interval late. Changes to and deletions of existing messages are not reported. The refused subscription stays visible in `outlookSubscription.state`. When the mailbox cannot be listed, or the pass is turned off, the account reports a connection error with the code `SubscriptionSetupError` and its API operations answer with HTTP 503. In v2.80.0 to v2.82.1 every refused subscription was reported that way; earlier versions kept reporting the account as connected while it received nothing. See [Subscription failures](./ms-graph-api#subscription-failures).
 
 For real-time sync of a shared mailbox over MS Graph, use [application access](#application-access-setup-recommended). To keep delegated or direct access with IDLE-based change detection, use the IMAP/SMTP backend instead.
 :::
@@ -440,49 +393,11 @@ curl -X POST https://emailengine.example.com/v1/account/shared-support/submit \
 
 ## Delegated Send Access
 
-Beyond shared mailboxes, delegation can be used for scenarios where one account sends emails through another account's credentials. This is a separate feature from shared mailboxes but uses the same `delegatedAccount` mechanism.
+The `delegatedAccount` mechanism is not limited to shared mailboxes: any account can send through another account's credentials, for example several sender addresses that share one authenticated Microsoft 365 account. The parent has to be an OAuth2 account, since EmailEngine uses its tokens and its OAuth2 application; a password-based IMAP/SMTP account cannot be a parent.
 
-**Use cases:**
-
-- Multiple sender identities that share one authenticated account
-- Service accounts where several addresses send through a common Microsoft 365 account
-- Organizations with centralized email sending infrastructure
-
-:::warning[OAuth2 Parent Required]
-The parent account referenced by `delegatedAccount` must be an OAuth2 account. EmailEngine resolves the parent's OAuth2 tokens and application when sending - a password-based IMAP/SMTP account cannot be used as a delegation parent.
-:::
-
-### How Delegation Works Internally
-
-When you configure a delegated account, EmailEngine:
-
-1. **Resolves the delegation chain** - Follows `delegatedAccount` references up to 20 hops (with loop detection)
-2. **Loads credentials from the parent account** - Uses the OAuth2 tokens from the referenced account
-3. **Sets the identity from the delegated account** - Uses the `email` and `delegatedUser` fields for the From address and mailbox user
-
-### Configuring Delegated Send Access
-
-**Step 1: Create the parent account with OAuth2 credentials**
-
-Add a Microsoft 365 account via the hosted authentication form (the user completes the OAuth2 login):
+EmailEngine follows `delegatedAccount` references up to 20 hops, with loop detection, takes the credentials from the account at the end of the chain, and the identity (`email` and `delegatedUser`) from the delegated account. The setup is the same as in [Delegated Access Setup](#delegated-access-setup): add the parent through the hosted authentication form, then each sender with `delegatedAccount` pointing at it:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "relay-sender",
-    "name": "Relay Sender",
-    "email": "relay@company.com",
-    "redirectUrl": "https://myapp.com/settings",
-    "type": "AAABhaBPHscAAAAH"
-  }'
-```
-
-**Step 2: Create delegated accounts that send through the parent**
-
-```bash
-# Sales team sends through the relay account
 curl -X POST https://emailengine.example.com/v1/account \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
@@ -500,21 +415,7 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-The `provider` value is the same EmailEngine OAuth2 application ID the parent account uses - the API requires it when setting delegation fields.
-
-**Step 3: Send emails from delegated accounts**
-
-```bash
-# Uses relay-sender credentials but sends from sales@company.com
-curl -X POST https://emailengine.example.com/v1/account/sales-sender/submit \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": [{"address": "customer@example.com"}],
-    "subject": "Sales Inquiry",
-    "text": "Thank you for your interest. A sales representative will contact you shortly."
-  }'
-```
+A message submitted through `sales-sender` is sent with the credentials of `relay-sender` from `sales@company.com`, which the parent's user needs **Send As** or **Send on Behalf** permission for.
 
 ### Troubleshooting Delegation Issues
 

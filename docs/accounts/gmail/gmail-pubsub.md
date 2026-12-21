@@ -2,289 +2,228 @@
 title: Gmail Pub/Sub Integration
 sidebar_label: Pub/Sub Integration
 sidebar_position: 4
-description: Configure Google Cloud Pub/Sub for Gmail push notifications in EmailEngine
+description: Set up the Cloud Pub/Sub application that delivers real-time Gmail change notifications to EmailEngine, link Gmail API applications to it, and fix Pub/Sub and watch errors
 ---
 
 # Gmail Pub/Sub Integration
 
-This guide covers the Google Cloud Pub/Sub integration used by EmailEngine to receive real-time notifications from Gmail accounts using the Gmail REST API.
+Gmail API accounts learn about new and changed messages through Google Cloud Pub/Sub: Gmail publishes a notification to a Pub/Sub topic whenever an account's mailbox changes, and EmailEngine pulls the topic's subscription and turns each notification into webhooks. IMAP accounts do not use Pub/Sub; they keep an IMAP IDLE connection instead.
 
-:::info[Prerequisites]
-This guide assumes you have already configured Gmail API access following the [Gmail API Setup Guide](./gmail-api). Pub/Sub is set up through a Gmail service account application with the Cloud Pub/Sub connection, which Gmail API applications of the same Google Cloud project then link to.
-:::
+Pub/Sub is optional. A Gmail API application without it (**No Pub/Sub** in its **Change notifications** card) has each account checked for changes about every 10 minutes, so webhooks still fire, up to that much later. The interval is [`EENGINE_GMAIL_FALLBACK_POLL_INTERVAL`](/docs/configuration/environment-variables).
 
-## Overview
+What has to be in place:
 
-When using Gmail REST API (instead of IMAP), EmailEngine relies on Google Cloud Pub/Sub for push notifications:
+1. **A Gmail API application** ([user sign-in](./gmail-api) or [service account](./google-service-accounts)) whose OAuth client or service account is in a Google Cloud project.
+2. **The Cloud Pub/Sub API** enabled in that same project.
+3. **A service account** in that project with the **Pub/Sub Admin** role (or the [permissions listed below](#required-google-cloud-permissions)), and a JSON key for it, unless EmailEngine runs on Google Cloud and uses the [attached service account](#attached-service-account-google-cloud).
+4. **A Cloud Pub/Sub application** in EmailEngine for that service account, linked from the Gmail API applications of the project.
 
-1. Gmail detects changes in an account (new message, flag change, etc.)
-2. Gmail publishes a notification to a Pub/Sub topic
-3. EmailEngine pulls the Pub/Sub subscription for messages
-4. EmailEngine processes the notification and fires webhooks
+## How Notifications Reach EmailEngine
 
-This is different from IMAP, where EmailEngine maintains persistent connections and uses IMAP IDLE for notifications.
+1. Registering the Cloud Pub/Sub application creates one topic and one subscription in the project, and grants Gmail's push service publish access to the topic.
+2. For each account of a linked Gmail API application, EmailEngine registers a Gmail watch (`users.watch`) that points at the topic, and renews it before it expires.
+3. Gmail publishes a notification to the topic when the account's mailbox changes. The notification only says that the account's history moved.
+4. EmailEngine pulls the subscription in a loop, acknowledges each batch once processed, fetches the changes through the Gmail API, and sends the webhooks.
 
-Pub/Sub is optional. A Gmail API application without a linked Pub/Sub application (**No Pub/Sub** in its **Change notifications** card) polls each account for changes about every 10 minutes instead, so webhooks still fire, with up to that much delay. The interval is set by [`EENGINE_GMAIL_FALLBACK_POLL_INTERVAL`](/docs/configuration/environment-variables).
+A fallback poll still runs for every account, so a notification that never arrives delays a change rather than losing it.
 
-## Configuration Settings
+## What EmailEngine Requests
 
-### Service Account Settings
+| | Value |
+|---|---|
+| Token | `https://oauth2.googleapis.com/token`, a JWT bearer assertion (`urn:ietf:params:oauth:grant-type:jwt-bearer`) issued as the service account itself, no user. With the attached service account, the Google Cloud metadata server instead |
+| Scope | `https://www.googleapis.com/auth/pubsub` |
+| Topic | `projects/{projectId}/topics/ee-pub-{appId}`, created if missing |
+| Topic IAM policy | `roles/pubsub.publisher` for `serviceAccount:gmail-api-push@system.gserviceaccount.com`, the identity Gmail publishes as |
+| Subscription | `projects/{projectId}/subscriptions/ee-sub-{appId}`, a pull subscription, created if missing |
+| Pull and acknowledge | `https://pubsub.googleapis.com/v1/{subscription}:pull` and `:acknowledge` |
+| Gmail watch | `users.watch` for each account, made with that account's own token, which is why the topic has to be in the OAuth client's project |
 
-When creating a Gmail Service Account application in EmailEngine for Pub/Sub, these fields matter:
+## Step 1: Set Up the Google Cloud Project
 
-| Setting | Description |
-|---------|-------------|
+In the project of your Gmail API application's OAuth client (see [Google Cloud Console Setup](./google-cloud-setup)):
+
+1. [Enable](./google-cloud-setup#enable-the-apis) the **Cloud Pub/Sub API**.
+2. [Create a service account](./google-cloud-setup#create-a-service-account) with the **Pub/Sub Admin** role.
+3. [Create a JSON key](./google-cloud-setup#create-a-json-key) for it. Skip this for the [attached service account](#attached-service-account-google-cloud) or [Workload Identity Federation](./google-service-accounts#appendix-workload-identity-federation).
+
+A service account that already has domain-wide delegation can also run Pub/Sub: give it the Pub/Sub Admin role and check **Also set up Pub/Sub with this service account** on its Gmail API application (see [Google Service Accounts](./google-service-accounts#select-the-connection)).
+
+## Step 2: Add the Pub/Sub Application to EmailEngine
+
+### Option A: Admin Interface
+
+1. Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Gmail service accounts**.
+2. In the **Application** card, enter an **Application name**.
+3. In the **Connection** card, select **Cloud Pub/Sub**. The connection is fixed once the app is created. A Pub/Sub application has no **Access** card, because it reaches no mailbox.
+4. In the **Credentials** card, keep the **Service account key** authentication method and select **Load from the key file...** with the JSON key. It fills in **Service account email**, **Service account client ID**, **Google Cloud project ID** and **Private key**. The authentication method is fixed once the app is created.
+5. In the **Pub/Sub topic** card, leave **Topic name** and **Subscription name** empty to use the generated names (`ee-pub-<app id>`, `ee-sub-<app id>`), or enter names of your own. An existing topic or subscription of that name is adopted rather than created.
+6. Select **Register app**.
+
+![The Gmail service accounts form with the Cloud Pub/Sub connection selected, the Credentials card on the Service account key tab, and the Pub/Sub topic card with the topic and subscription names](/img/screenshots/providers/gmail-pubsub-app-form.png)
+
+Registering creates the topic and subscription and grants Gmail publish access. A failure there does not fail the save: it is recorded on the application and shown on the **Gmail subscriptions** tab of **OAuth2 Apps** as **Setup failed**. Saving the application again retries the setup.
+
+### Option B: API
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/oauth2" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Gmail Pub/Sub",
+    "provider": "gmailService",
+    "baseScopes": "pubsub",
+    "googleProjectId": "emailengine-gmail-425411",
+    "serviceClient": "104226123456789012345",
+    "serviceClientEmail": "emailengine-pub-sub-manager@emailengine-gmail-425411.iam.gserviceaccount.com",
+    "serviceKey": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC...\n-----END PRIVATE KEY-----\n"
+  }'
+```
+
+| Field | Value |
+|---|---|
 | `provider` | `gmailService` |
-| `baseScopes` | `pubsub` for a service account that manages Pub/Sub |
-| `googleProjectId` | Google Cloud project ID containing the Pub/Sub resources (`project_id` in the key file) |
-| `serviceClient` | Service account unique ID (`client_id` in the key file) |
-| `serviceClientEmail` | Service account email address (`client_email` in the key file) |
-| `serviceKey` | Service account private key in PEM format (the `private_key` field of the JSON key file) |
-| `authMethod` | `serviceKey` (default), `externalAccount`, or `metadataServer` for the [attached service account](#attached-service-account-google-cloud) |
-| `googleTopicName`, `googleSubscriptionName` | Optional overrides for the generated resource names, see below |
+| `baseScopes` | `pubsub` |
+| `googleProjectId` | `project_id` of the key file: the project the topic and subscription are created in |
+| `serviceClient` | `client_id` of the key file (numeric) |
+| `serviceClientEmail` | `client_email` of the key file |
+| `serviceKey` | `private_key` of the key file, the PEM string, not the whole file |
+| `authMethod` | `serviceKey` (default), `externalAccount` for [Workload Identity Federation](./google-service-accounts#appendix-workload-identity-federation), or `metadataServer` for the [attached service account](#attached-service-account-google-cloud) |
+| `googleTopicName`, `googleSubscriptionName` | Optional names instead of the generated ones |
 
-A service account can also authenticate without a stored key through Workload Identity Federation (`authMethod: "externalAccount"` with `externalAccount`); see [Google Service Accounts](./google-service-accounts#alternative-workload-identity-federation-keyless).
+Service account applications are always enabled, so `enabled` does not apply. **Response:**
 
-### Attached Service Account (Google Cloud)
+```json
+{
+  "id": "AAABkQ3c5eQAAAAB",
+  "created": true
+}
+```
 
-When EmailEngine runs on Google Cloud, a Pub/Sub application can authenticate as the service account attached to the machine it runs on, with nothing stored in EmailEngine. EmailEngine asks the Google Cloud metadata server for an access token, the same way Google's own client libraries do. This works on:
+### Attached Service Account (Google Cloud) {#attached-service-account-google-cloud}
+
+When EmailEngine runs on Google Cloud, a Pub/Sub application can authenticate as the service account attached to the machine, with nothing stored in EmailEngine. EmailEngine asks the Google Cloud metadata server for an access token, the way Google's client libraries do. This works on:
 
 - **Compute Engine**: the service account attached to the VM.
 - **GKE**: the Google service account bound to the pod's Kubernetes service account through Workload Identity.
-- **Cloud Run**: the service's service account. See the note on Cloud Run below.
+- **Cloud Run**: the service's service account. See the note below.
 
-Create the application with `authMethod: "metadataServer"`:
+In the admin interface, select **Cloud Pub/Sub** in the **Connection** card, then the **Attached service account** authentication method in the **Credentials** card. Outside Cloud Pub/Sub that tab carries a **Pub/Sub only** badge, and choosing it switches the connection to Cloud Pub/Sub. **Detect from this host** reads the service account and project from the metadata server and fills in the project ID. Through the API:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/oauth2 \
-  -H "Authorization: Bearer $TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/oauth2" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmailService",
     "name": "Gmail Pub/Sub",
     "baseScopes": "pubsub",
     "authMethod": "metadataServer",
-    "googleProjectId": "my-project-123456"
+    "googleProjectId": "emailengine-gmail-425411"
   }'
 ```
 
-`serviceClient`, `serviceClientEmail` and `serviceKey` are not used. In the admin interface, select **Cloud Pub/Sub** in the **Connection** card, then the **Attached service account** authentication method in the **Credentials** card. Outside Cloud Pub/Sub that tab carries a **Pub/Sub only** badge, and choosing it switches the connection to Cloud Pub/Sub. **Detect from this host** reads the service account and project from the metadata server and fills in the project ID.
-
-Requirements:
+`serviceClient`, `serviceClientEmail` and `serviceKey` are not used. Requirements and limits:
 
 - Grant the attached service account the [Pub/Sub permissions](#required-google-cloud-permissions) in the project.
 - On Compute Engine, the VM's access scopes cap every token the metadata server issues, whatever roles the service account holds. Give the VM the `cloud-platform` access scope (**Allow full access to all Cloud APIs**).
-- EmailEngine has to reach `metadata.google.internal` directly. The request never goes through the configured proxy. [`EENGINE_GCP_METADATA_HOST`](/docs/configuration/environment-variables#google-cloud-metadata-server) points it elsewhere, for example at an emulator.
-
-Limitations:
-
-- **Pub/Sub applications only.** The metadata server's token belongs to the service account itself and cannot act as a Workspace user, so it cannot be used for domain-wide delegation to IMAP or the Gmail API. Mailbox access still needs a service account key or Workload Identity Federation.
+- EmailEngine has to reach `metadata.google.internal` directly; the request never goes through the configured proxy. [`EENGINE_GCP_METADATA_HOST`](/docs/configuration/environment-variables#google-cloud-metadata-server) points it elsewhere, for example at an emulator.
+- **Pub/Sub applications only.** The metadata server's token belongs to the service account itself and cannot act as a Workspace user, so it cannot be used for domain-wide delegation.
 - **Not available to a token with restricted permissions.** Such an application acts as the deployment's own cloud identity, so only the admin interface or an unrestricted API token can create one.
-- **Fixed after creation**, like the other authentication methods.
-
-**Verify setup** on the application page reports the metadata server it asked, the service account the token was issued for, and whether that token can read the application's Pub/Sub topic. Each failure comes with a hint: EmailEngine not running on Google Cloud, no service account attached, a missing access scope, or a missing role.
 
 :::warning[Cloud Run]
-EmailEngine is a long-running process that keeps IMAP connections open and pulls Pub/Sub in the background, and it must run as a single instance: two instances on the same Redis both sync every account. Cloud Run runs a new revision alongside the old one during a deploy and can replace an instance at any time, so a second copy is possible however `max-instances` is set. If you run it there anyway, use instance-based billing (CPU always allocated) with `min-instances` and `max-instances` both set to 1. A Compute Engine VM, or GKE with a single replica and the `Recreate` deployment strategy, avoids these problems.
+EmailEngine is a long-running process that keeps connections open and pulls Pub/Sub in the background, and it must run as a single instance: two instances on the same Redis both sync every account. Cloud Run runs a new revision alongside the old one during a deploy and can replace an instance at any time, so a second copy is possible however `max-instances` is set. If you run it there anyway, use instance-based billing (CPU always allocated) with `min-instances` and `max-instances` both set to 1. A Compute Engine VM, or GKE with a single replica and the `Recreate` deployment strategy, avoids these problems.
 :::
 
-### OAuth2 Application Settings
+## Step 3: Link the Gmail API Applications
 
-When creating a Gmail API application (`gmail`, or `gmailService` for domain-wide delegation), link it to a Pub/Sub application:
+Each Gmail API application chooses its notifications in its **Change notifications** card:
+
+- **Real time with Cloud Pub/Sub**, then the Pub/Sub application. The card lists only the Pub/Sub applications of the project in **Google Cloud project ID**, which **Load from the client JSON file...** fills in for a user sign-in application; a service account application takes the project from its own credentials. On a new application EmailEngine chooses real time on its own when it finds a working Pub/Sub application of the project.
+- **No Pub/Sub**, for polling.
+
+When the project has no Pub/Sub application, **Create a Pub/Sub app** opens the form of step 2 in a new tab, and **Refresh list** picks it up afterwards. A Gmail service account application in Gmail API mode can instead check **Also set up Pub/Sub with this service account**, which creates a Pub/Sub application named after it on save.
+
+Through the API, set `pubSubApp` with [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app), and `false` to unlink it:
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/oauth2/AAABkQwXd2kAAAAC" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "googleProjectId": "emailengine-gmail-425411",
+    "pubSubApp": "AAABkQ3c5eQAAAAB"
+  }'
+```
+
+Gmail publishes an account's changes only to a topic in the project of the OAuth client that registered the watch. Since v2.94.0 EmailEngine refuses with a 400 a link to a Pub/Sub application of another project (`PubSubProjectMismatch`), a link without `googleProjectId` (`PubSubProjectMissing`), and a link to an ID that is not a Pub/Sub application (`PubSubAppNotFound`).
+
+A [reconnect](#force-watch-renewal) re-initializes an account that is already connected and registers its watch.
+
+## Step 4: Verify the Setup
+
+**Verify setup** on the Pub/Sub application's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify)) runs the authentication chain and reports each step as `ok`, `fail` or `skip` with a hint: the configuration, signing the assertion, the service account token, and **Pub/Sub access**, a read of the topic. For the attached service account it also reports the metadata server and the service account the token was issued for.
+
+Then check:
+
+- The **Gmail subscriptions** tab of **OAuth2 Apps**, which lists each Pub/Sub application with its topic, subscription, expiration and status.
+- [`GET /v1/pubsub/status`](/docs/api/get-v-1-pubsub-status), where `lastError` and `pubSubError` are `null` for a healthy application:
+
+  ```json
+  {
+    "total": 1,
+    "page": 0,
+    "pages": 1,
+    "apps": [
+      {
+        "id": "AAABkQ3c5eQAAAAB",
+        "name": "Gmail Pub/Sub",
+        "lastError": null,
+        "pubSubError": null
+      }
+    ]
+  }
+  ```
+
+  `lastError` is the last setup error (creating the topic or subscription, setting the IAM policy) or a failed token renewal of the service account; its `response` field carries the message, for example `Enable the Cloud Pub/Sub API`. `pubSubError` is the latest error of the pull loop, with `message` and `description`.
+- `gmailWatch.state` of an account in [`GET /v1/account/{account}`](/docs/api/get-v-1-account-account), which is `active` once its watch is registered (see [Watch state](#watch-state)).
+
+[`GET /v1/oauth2/{app}`](/docs/api/get-v-1-oauth-2) of the Pub/Sub application also returns `pubSubTopic`, `pubSubSubscription`, and `pubSubIamPolicy: true` once Gmail's push service has been granted publish access.
+
+## Configuration Reference
+
+### Subscription Expiration (TTL) {#subscription-expiration-ttl}
+
+Google deletes a subscription that has had no activity for its expiration period. EmailEngine recreates a deleted subscription on its own.
 
 | Setting | Description |
-|---------|-------------|
-| `pubSubApp` | ID of the Cloud Pub/Sub application that delivers this application's change notifications. `false` unlinks it |
-| `baseScopes` | `api` for Gmail REST API access |
-| `googleProjectId` | Google Cloud project ID of the OAuth client. Required when `pubSubApp` is set |
+|---|---|
+| `gmailSubscriptionTtl` | Subscription TTL in days. Empty for Google's default (31 days), `0` for never, `1` to `365` for a custom period |
 
-Gmail publishes an account's changes only to a topic in the project of the OAuth client that registered the watch. Since v2.94.0, EmailEngine refuses with a 400 an application whose Pub/Sub application is in another project (`PubSubProjectMismatch`), or that sets `pubSubApp` without `googleProjectId` (`PubSubProjectMissing`).
-
-In the admin interface, the **Change notifications** card of a Gmail API application offers **No Pub/Sub** or **Real time with Cloud Pub/Sub**, and lists the Pub/Sub applications of the project entered as **Google Cloud project ID**. For an interactive Gmail application the project ID is filled in by **Load from the client JSON file...**. A Gmail service account application in Gmail API mode can instead check **Also set up Pub/Sub with this service account** when its project has no Pub/Sub application yet, which creates one named after it on save.
-
-### Subscription Expiration (TTL)
-
-You can configure how long a Pub/Sub subscription persists without activity before Google automatically deletes it.
-
-| Setting | Description |
-|---------|-------------|
-| `gmailSubscriptionTtl` | Subscription TTL in days. Empty for Google's default (31 days), `0` for indefinite (never expires), `1`-`365` for a custom TTL |
-
-Configure via the API:
+Set it under **Integrations** > **OAuth2 Apps**, **Gmail subscriptions** tab, **Subscription settings** card, **Subscription TTL**, or through the API:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
-  -d '{
-    "gmailSubscriptionTtl": 0
-  }'
+  -d '{"gmailSubscriptionTtl": 0}'
 ```
 
-Or through the admin UI: **Integrations** > **OAuth2 Apps**, **Gmail subscriptions** tab, **Subscription settings** card, **Subscription TTL** field.
-
-:::warning[When do expiration changes take effect?]
-Changing this setting does **not** immediately update existing subscriptions. The new TTL is applied only when EmailEngine next calls Google's Pub/Sub API for that subscription, which happens when:
-
-- A Cloud Pub/Sub application is **created** (the new subscription gets the current TTL)
-- A Cloud Pub/Sub application is **updated** (the existing subscription is patched to match the current TTL, unless EmailEngine adopted it rather than creating it; an adopted subscription is never modified)
-- A subscription is **re-created after expiring** (Google deleted it due to inactivity, and EmailEngine's recovery process creates a new one with the current TTL)
-
-If you need the change to apply immediately, edit and save each Cloud Pub/Sub application to trigger a subscription update. The **Gmail subscriptions** tab shows each subscription's expiration, and a **TTL update failed** status when patching it did not succeed.
-:::
+A change does not update existing subscriptions at once. The TTL is applied when EmailEngine next writes the subscription: when a Pub/Sub application is created, when one is saved (the existing subscription is patched, unless EmailEngine adopted it rather than creating it; an adopted subscription is never modified), and when an expired subscription is recreated. To apply it now, edit and save each Pub/Sub application. The **Gmail subscriptions** tab shows each subscription's expiration, and **TTL update failed** when patching it did not succeed. The expiration is not part of `GET /v1/pubsub/status`; read it in the Google Cloud console or with `gcloud pubsub subscriptions describe`.
 
 ### Generated Pub/Sub Resources
 
-EmailEngine creates and manages these Pub/Sub resources for each Gmail service account application with the `pubsub` base scope (the **Cloud Pub/Sub** connection):
+| Resource | Name | Description |
+|---|---|---|
+| Topic | `projects/{projectId}/topics/ee-pub-{appId}` | Receives the notifications Gmail publishes |
+| Subscription | `projects/{projectId}/subscriptions/ee-sub-{appId}` | Pulled by EmailEngine |
 
-| Resource | Naming Pattern | Description |
-|----------|----------------|-------------|
-| Topic | `projects/{projectId}/topics/ee-pub-{appId}` | Receives notifications from Gmail |
-| Subscription | `projects/{projectId}/subscriptions/ee-sub-{appId}` | EmailEngine pulls this for messages |
+`googleTopicName` and `googleSubscriptionName` (**Topic name** and **Subscription name**) replace the generated names. Deleting the Pub/Sub application deletes the topic and subscription EmailEngine created; adopted ones are left in place. Deleting an account does not touch them.
 
-The default names can be overridden with the `googleTopicName` and `googleSubscriptionName` fields (**Topic name** and **Subscription name** in the **Pub/Sub topic** card of the admin form) when creating the application, or through the API when updating it. If a topic or subscription with the configured name already exists, EmailEngine adopts it and records that it did not create it; such adopted resources are left in place when the application is deleted.
+### Required Google Cloud Permissions {#required-google-cloud-permissions}
 
-## API Configuration
-
-### Creating a Service Account Application
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Gmail Pub/Sub Manager",
-    "provider": "gmailService",
-    "enabled": true,
-    "baseScopes": "pubsub",
-    "googleProjectId": "your-project-id",
-    "serviceClient": "113457912345678901234",
-    "serviceClientEmail": "emailengine@your-project-id.iam.gserviceaccount.com",
-    "serviceKey": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n"
-  }'
-```
-
-The values come from the service account JSON key file downloaded from Google Cloud: `serviceClient` is the numeric `client_id`, `serviceClientEmail` is the `client_email`, `googleProjectId` is the `project_id`, and `serviceKey` is the PEM-formatted `private_key` string - not the base64-encoded JSON file.
-
-The response carries the application ID:
-
-```json
-{
-  "id": "AAABkQ3c5eQ",
-  "created": true
-}
-```
-
-Registering the application also creates the topic and subscription and grants Gmail's push service publish access to the topic. A failure in that setup does not fail the request; it is recorded on the application as `lastError` and shown on the **Gmail subscriptions** tab with the status **Setup failed**.
-
-### Creating a Gmail OAuth2 Application with Pub/Sub
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Gmail API OAuth2",
-    "provider": "gmail",
-    "enabled": true,
-    "baseScopes": "api",
-    "clientId": "YOUR_CLIENT_ID",
-    "clientSecret": "YOUR_CLIENT_SECRET",
-    "redirectUrl": "https://emailengine.example.com/oauth",
-    "googleProjectId": "your-project-id",
-    "pubSubApp": "AAABkQ3c5eQ"
-  }'
-```
-
-The `pubSubApp` field links this OAuth2 application to the Pub/Sub application, and `googleProjectId` has to be the project that Pub/Sub application is in (the `project_id` of the client JSON file).
-
-### Checking Pub/Sub Status
-
-Retrieve application details to check Pub/Sub status:
-
-```bash
-curl "https://emailengine.example.com/v1/oauth2/AAABkQ3c5eQ" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-The response includes the Pub/Sub resource names alongside the other application fields:
-
-```json
-{
-  "id": "AAABkQ3c5eQ",
-  "name": "Gmail Pub/Sub Manager",
-  "provider": "gmailService",
-  "enabled": true,
-  "baseScopes": "pubsub",
-  "googleProjectId": "my-project",
-  "pubSubTopic": "projects/my-project/topics/ee-pub-AAABkQ3c5eQ",
-  "pubSubSubscription": "projects/my-project/subscriptions/ee-sub-AAABkQ3c5eQ",
-  "pubSubIamPolicy": true
-}
-```
-
-`pubSubIamPolicy` is `true` once Gmail's push service has been granted publish access to the topic. A `lastError` or `pubSubError` object appears in this response only while there is an error to report; the status listing below returns `null` for them instead.
-
-### Listing All Pub/Sub Applications
-
-To list all Pub/Sub service account applications and their errors, use [`GET /v1/pubsub/status`](/docs/api/get-v-1-pubsub-status):
-
-```bash
-curl "https://emailengine.example.com/v1/pubsub/status" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-```json
-{
-  "total": 2,
-  "page": 0,
-  "pages": 1,
-  "apps": [
-    {
-      "id": "AAABkQ3c5eQ",
-      "name": "Gmail Pub/Sub Manager",
-      "lastError": null,
-      "pubSubError": null
-    },
-    {
-      "id": "AAABkR7d2fR",
-      "name": "Another App",
-      "lastError": null,
-      "pubSubError": {
-        "message": "Failed to process subscription loop",
-        "description": "Subscription not found"
-      }
-    }
-  ]
-}
-```
-
-- `lastError` is the last setup error for the application (creating the topic or subscription, setting the IAM policy) or a failed token renewal for the service account; its `response` field carries the message, for example `Enable the Cloud Pub/Sub API`
-- `pubSubError` is the latest error from the subscription pull loop, with `message` and `description`
-
-`null` for both means the subscription is healthy.
-
-:::info[Subscription expiration is not shown in the status list]
-The `/v1/pubsub/status` endpoint does not include subscription expiration dates. Expiration is managed by Google Cloud based on the TTL configured in EmailEngine. To check the actual expiration policy on a subscription, use the Google Cloud Console or the `gcloud` CLI:
-
-```bash
-gcloud pubsub subscriptions describe ee-sub-AAABkQ3c5eQ \
-  --project=your-project-id \
-  --format="value(expirationPolicy.ttl)"
-```
-:::
-
-## Required Google Cloud Permissions
-
-EmailEngine uses the service account to get, create and delete the topic, read and set the topic's IAM policy, get, create, patch and delete the subscription, and pull and acknowledge messages.
-
-### Pub/Sub Admin Role
-
-The **Pub/Sub Admin** role (`roles/pubsub.admin`) covers all of these.
-
-### Alternative: Custom Role
-
-For least-privilege access, create a custom role with only:
+EmailEngine uses the service account to get, create and delete the topic, read and set the topic's IAM policy, get, create, patch and delete the subscription, and pull and acknowledge messages. The **Pub/Sub Admin** role (`roles/pubsub.admin`) covers all of these. For least privilege, a custom role with only:
 
 ```yaml
 title: "EmailEngine Pub/Sub Manager"
@@ -303,143 +242,72 @@ includedPermissions:
   - pubsub.subscriptions.consume
 ```
 
-## Gmail Watch Renewal
+## Gmail Watch Renewal {#gmail-watch-renewal}
 
-A Gmail watch (`users.watch`) tells Gmail to publish an account's changes to the topic, and it expires after about 7 days. EmailEngine renews it:
+A Gmail watch expires after about 7 days. EmailEngine renews it:
 
-- On account initialization and on every reconnect, if the last successful watch is more than a day old
-- On a timer that fires hourly, or an hour before the expiration Gmail reported, whichever is later
+- on account initialization and on every reconnect, if the last successful watch is more than a day old;
+- on a timer that fires hourly, or an hour before the expiration Gmail reported, whichever is later.
 
 A renewal that fails is retried on the next timer run. Before v2.80.0 a failed renewal counted as a renewal, so a broken watch was retried once a day and lapsed after a week of failures.
 
-### Watch State
+### Watch State {#watch-state}
 
 `GET /v1/account/{account}` reports the watch as `gmailWatch` (since v2.80.0):
 
 | Field | Description |
-|-------|-------------|
+|---|---|
 | `state` | `active` while the watch is armed and has not lapsed, `expired` once it has lapsed, `error` when the last renewal failed |
 | `lastCheck` | When the watch was last renewed, or when a renewal was last attempted |
 | `expires` | When the current watch lapses |
 
-The field is absent for an account that has never armed a watch, and for an account whose OAuth2 application has no linked Pub/Sub app, whatever an earlier configuration left behind; an account re-authorized onto an application without push clears its old record (since v2.80.0). The reason a renewal failed is Google's own response text, so it is shown on the account page in the admin interface rather than returned by the API. A watch that is not `active` does not stop the account syncing: the fallback poll keeps running, so new mail is delayed rather than lost.
-
-:::info[Topic region policies]
-Renewal only succeeds if Google's Gmail push service can publish to the topic. A message storage policy that restricts the topic to specific regions with in-transit enforcement blocks renewals - see [Watch renewal fails with a message storage policy error](#watch-renewal-fails-with-a-message-storage-policy-error).
-:::
+The field is absent for an account that has never armed a watch, and for an account whose application has no linked Pub/Sub application; an account re-authorized onto an application without one clears its old record (since v2.80.0). Why a renewal failed is Google's own text, so it is shown on the account page under **Change subscription** rather than returned by the API. A watch that is not `active` does not stop the account syncing: the fallback poll keeps running.
 
 ### Force Watch Renewal
 
-To force a watch renewal for an account, request a [reconnect](/docs/api/put-v-1-account-account-reconnect):
+A [reconnect](/docs/api/put-v-1-account-account-reconnect) re-initializes the account and renews the watch regardless of its age:
 
 ```bash
-curl -X PUT "https://emailengine.example.com/v1/account/user123/reconnect" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X PUT "https://emailengine.example.com/v1/account/gmail-user/reconnect" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{"reconnect": true}'
 ```
 
-A reconnect re-initializes the account and renews the watch regardless of its age. The response is `{"reconnect": true}` when the reconnect was requested. Since v2.79.4 it is `{"reconnect": false}` for an account that EmailEngine [switched off after repeated authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures); re-authorize the account instead.
-
-## Troubleshooting
-
-### Pub/Sub Setup Failed When Registering the App
-
-**Symptoms:**
-- The application appears on the **Gmail subscriptions** tab of **Integrations** > **OAuth2 Apps** with the status **Setup failed**
-- `lastError.response` in `GET /v1/pubsub/status` carries a message such as `Enable the Cloud Pub/Sub API`
-
-**Causes:**
-- Cloud Pub/Sub API not enabled in the Google Cloud project
-- Service account lacks the permissions listed above
-- Project quota exceeded
-
-**Solution:**
-1. Enable the Cloud Pub/Sub API in Google Cloud Console
-2. Verify the service account has the **Pub/Sub Admin** role
-3. Edit and save the application in EmailEngine to retry the setup
-
-### Subscription Messages Not Received
-
-**Symptoms:**
-- Webhooks not firing for Gmail accounts
-- Account shows as connected but no events
-
-**Causes:**
-- Gmail watch expired and not renewed
-- Subscription not receiving messages
-- EmailEngine webhook worker not processing
-
-**Solution:**
-1. Read `gmailWatch.state` from `GET /v1/account/{account}`; `error` or `expired` means the watch is the problem, and the account page shows Google's response
-2. Check EmailEngine logs for Pub/Sub errors:
-   ```bash
-   journalctl -u emailengine | grep -i "pub/sub\|pubsub"
-   ```
-3. Force account reconnection to renew the watch
-4. Verify the webhook worker is running (`threads{type="webhooks"}` metric)
-
-### Watch Renewal Fails with a Message Storage Policy Error
-
-**Symptoms:**
-
-- An account's **Change subscription** status shows **Failed** in the admin UI, with the error **OAuth2 request failed**
-- The **Show details** view contains a `FAILED_PRECONDITION` region error, for example: _"The topic's message storage policy requires enforcement in transit, but the Publish request was received by a Pub/Sub server in a non-allowed region."_
-
-**Cause:**
-
-The topic has a message storage policy with in-transit enforcement (`enforce_in_transit`) that limits it to specific regions - often applied through an organization-level "Enforce in-transit regions for Pub/Sub messages" policy. Notifications are published to the topic by Google's Gmail push service (`gmail-api-push@system.gserviceaccount.com`), not by EmailEngine. That publisher routes through Google's global infrastructure and cannot be pinned to a region, so the publish is rejected. This is a general limitation of Gmail push - no client controls which region Gmail publishes from - and it cannot be avoided by pointing EmailEngine at a regional Pub/Sub endpoint.
-
-**Solution:**
-
-Choose one of the following:
-
-1. **Keep real-time push - relax the topic policy.** Remove in-transit enforcement on the EmailEngine topic, or ask whoever manages your Google Cloud organization policies to exclude this topic or project so the Gmail publisher is allowed. In-transit enforcement also rejects EmailEngine's own subscription pulls on the global endpoint, so lifting it is required for Pub/Sub notifications to work end to end.
-2. **Drop Pub/Sub - use polling instead.** Choose **No Pub/Sub** in the Gmail API application's **Change notifications** card (through the API, set `pubSubApp` to `false`). EmailEngine then skips the watch entirely and falls back to polling each account about every 10 minutes for changes. Real-time push is lost, but the accounts sync normally and the policy is never triggered.
-
-### Debugging Pub/Sub in Logs
-
-EmailEngine logs Pub/Sub activity at various levels:
-
-```bash
-# View Pub/Sub processing logs
-journalctl -u emailengine | grep -i pubsub
-
-# View Google API errors
-journalctl -u emailengine | grep "googleapis"
-
-# View watch renewal logs
-journalctl -u emailengine | grep -i "watch"
-```
+The response is `{"reconnect": true}`. Since v2.79.4 it is `{"reconnect": false}` for an account EmailEngine [switched off after repeated authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures); re-authorize such an account instead.
 
 ## Monitoring
 
-### Prometheus Metrics
-
-Monitor Pub/Sub-related activity through these metrics:
-
 | Metric | Description |
-|--------|-------------|
-| `oauth2_api_request{provider="gmail"}` | Gmail API requests, including watch calls; labeled by `status` and `statusCode` |
-| `events{event="messageNew"}` | New message events (triggered by Pub/Sub notifications or fallback polling) |
+|---|---|
+| `oauth2_api_request{provider="gmail"}` | Gmail API requests, watch calls included, labeled by `status` and `statusCode` |
+| `events{event="messageNew"}` | New message events, from notifications or the fallback poll |
 | `threads{type="webhooks"}` | The webhook worker threads, which run the subscription pull loop |
 
-### Health Indicators
+See [Monitoring](/docs/advanced/monitoring).
 
-A healthy Pub/Sub integration shows:
+## Troubleshooting
 
-- Regular `messageNew` events for active Gmail accounts
-- Successful `oauth2_api_request` metrics
-- `pubSubError: null` for every application in `GET /v1/pubsub/status`
-
-## How Notifications Reach EmailEngine
-
-EmailEngine creates one Pub/Sub topic and subscription per service account application when the application is registered, registers a Gmail watch for each account that points at the topic, and pulls the subscription in a loop, acknowledging each batch of notifications once it is processed. A notification only says that the account's history changed; the messages themselves are fetched through the Gmail API, and a 10-minute fallback poll covers notifications that never arrive. For how this compares with IMAP IDLE, and when to prefer either, see [Why use the Gmail API instead of IMAP](./gmail-api#why-use-gmail-api-instead-of-imap).
+| Symptom | Cause | Fix |
+|---|---|---|
+| **Setup failed** on the Gmail subscriptions tab, `lastError.response` "Enable the Cloud Pub/Sub API" | The Cloud Pub/Sub API is not enabled in the project | [Enable it](./google-cloud-setup#enable-the-apis), then save the Pub/Sub application again |
+| **Setup failed**, or **Pub/Sub access** fails in **Verify setup** with a 403 | The service account lacks the Pub/Sub permissions | Grant it **Pub/Sub Admin** or the [custom role](#required-google-cloud-permissions), then save the application again |
+| **Pub/Sub access** fails with a 403 that mentions scopes, attached service account | The Compute Engine VM's access scopes do not cover Pub/Sub | Give the VM the `cloud-platform` access scope |
+| **Pub/Sub access** fails with a 404 | The topic does not exist: the setup failed, or the project ID is wrong | Read the setup error on the Gmail subscriptions tab, and check the project ID |
+| "The OAuth Client Email provided is invalid" (`INVALID_CLIENT_EMAIL`) | Google answered `invalid_request`, "Invalid principal": the service account email is wrong | Load the key file again |
+| "The Service Client Email is invalid or unrecognized" (`INVALID_SERVICE_CLIENT_EMAIL`) | Google answered `invalid_grant`, "account not found": the service account was deleted or the email is wrong | Check the service account in the console, and load a current key |
+| Saving a Gmail API application fails with `PubSubProjectMismatch` | Its Pub/Sub application is in another Google Cloud project | Use a Pub/Sub application of the OAuth client's own project |
+| Saving a Gmail API application fails with `PubSubProjectMissing` | `pubSubApp` is set and `googleProjectId` is not | Set **Google Cloud project ID** to the `project_id` of the client JSON file |
+| "There is a mismatch between your Cloud Pub/Sub configuration and the Gmail API OAuth2 application project" (`PROJECT_MISMATCH`) on the Gmail API application | Gmail refused the watch with "Invalid topicName does not match": the topic is in another project. Links saved before v2.94.0 could be | Link a Pub/Sub application of the client's own project |
+| `gmailWatch.state` is `error`, and **Change subscription** on the account page shows a `FAILED_PRECONDITION` message storage policy error | The topic has a message storage policy with in-transit enforcement (`enforce_in_transit`), often from an organization policy. Gmail's push service publishes through Google's global infrastructure and cannot be pinned to a region | Remove in-transit enforcement for the topic or project (it also rejects EmailEngine's pulls on the global endpoint), or choose **No Pub/Sub** and poll |
+| `gmailWatch.state` is `expired` | Renewals stopped succeeding | Read the error on the account page, fix the cause, then [reconnect](#force-watch-renewal) the account |
+| Webhooks arrive only every 10 minutes although a Pub/Sub application is linked | The pull loop fails (`pubSubError` in `GET /v1/pubsub/status`), or the subscription was deleted and not yet recreated | Read `pubSubError`; check the logs for Pub/Sub errors; check that the webhook worker runs (`threads{type="webhooks"}`) |
+| `gmailWatch` is missing for an account | The application has no Pub/Sub application, or the account is send-only | Link one as in [step 3](#step-3-link-the-gmail-api-applications); send-only accounts never have a watch |
 
 ## See Also
 
-- [Gmail API Setup](./gmail-api) - Complete setup guide for Gmail API access
-- [Gmail IMAP OAuth2](./gmail-imap) - Alternative setup using IMAP/SMTP
-- [Google Service Accounts](./google-service-accounts) - The service account that manages the Pub/Sub resources
-- [Monitoring](/docs/advanced/monitoring) - Prometheus metrics for monitoring
-- [Webhooks Overview](/docs/webhooks/overview) - Understanding EmailEngine webhooks
+- [Setting Up Gmail API](./gmail-api) - the Gmail API applications that use Pub/Sub
+- [Google Cloud Console Setup](./google-cloud-setup) - the APIs, the service account and its key
+- [Google Service Accounts](./google-service-accounts) - service accounts, Workload Identity Federation and domain-wide delegation
+- [Monitoring](/docs/advanced/monitoring) - Prometheus metrics
+- [Webhooks Overview](/docs/webhooks/overview) - the events notifications turn into

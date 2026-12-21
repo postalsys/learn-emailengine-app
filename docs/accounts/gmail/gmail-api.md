@@ -2,403 +2,227 @@
 title: Setting Up Gmail API
 sidebar_label: API Setup
 sidebar_position: 2
-description: Configure EmailEngine to use the Gmail REST API as the email backend, with optional Cloud Pub/Sub change notifications
+description: Register a Google OAuth2 client for the Gmail API connection, connect Gmail and Google Workspace mailboxes, add real-time change notifications, and fix the Gmail API setup errors
 ---
 
 # Setting Up Gmail API
 
-This guide shows you how to configure EmailEngine to use Gmail REST API as the email backend instead of IMAP/SMTP. With this setup, EmailEngine uses direct Gmail API calls for all operations and receives change notifications through Google Cloud Pub/Sub, or checks each account for changes about every 10 minutes when Pub/Sub is not set up.
+With the **Gmail API** connection, EmailEngine reaches Gmail and Google Workspace mailboxes through Google's REST API instead of IMAP and SMTP. It opens no IMAP or SMTP session; reading, sending and changing messages are Gmail API calls made with the account's OAuth2 access token. Compared with [IMAP and SMTP](./gmail-imap), the Gmail API connection can be narrowed to read-only, read-and-send or send-only access, which matters when Google's verification will not grant the full `https://mail.google.com/` scope.
 
-:::info[IMAP vs Gmail API]
-The [IMAP/SMTP guide](./gmail-imap) shows how to configure EmailEngine to access Gmail over OAuth2 using IMAP and SMTP. That setup uses the OAuth2 tokens **only to authenticate IMAP/SMTP sessions**.
+What has to be in place:
 
-This guide covers using **Gmail REST API directly** as the email backend. EmailEngine does not open IMAP or SMTP sessions and instead performs all operations via Gmail REST API calls.
-:::
+1. **A Google Cloud project** with the Gmail API enabled and the Google Auth Platform configured, with the scopes of the chosen mail level on its Data Access page.
+2. **An OAuth client of the Web application type** whose authorized redirect URIs include EmailEngine's redirect URL, for example `https://emailengine.example.com/oauth`.
+3. **An audience that lets your users in.** Every Gmail scope that reads mail is restricted, so an External app in production has to pass Google's verification with a security assessment; send-only access needs only brand verification. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
+4. **Optionally, a Cloud Pub/Sub application** in the same project, for real-time change notifications. Without one, EmailEngine checks each account for changes about every 10 minutes, so webhooks still fire, up to that much later. See [step 3](#step-3-optional-real-time-change-notifications).
 
-## Why Use Gmail API Instead of IMAP?
+## What EmailEngine Requests
 
-**Use Gmail API when:**
+| | Value |
+|---|---|
+| Authorization endpoint | `https://accounts.google.com/o/oauth2/v2/auth` |
+| Scopes | The scopes of the **Mail** level (below), plus `openid`, `email`, `profile` for sign-in |
+| Parameters | `access_type=offline` (for a refresh token), `prompt=consent` (the consent screen on every sign-in, so Google issues a refresh token every time), `response_mode=query`, `login_hint` when the address is known, `hd=*` when **Accept only Google Workspace accounts** is on |
+| Token endpoint | `https://oauth2.googleapis.com/token`, client ID and secret in the request body |
+| Revocation | `https://oauth2.googleapis.com/revoke` |
+| Mail | The Gmail API, `https://gmail.googleapis.com/gmail/v1/users/me/...` |
+| Change notifications | A Gmail watch (`users.watch`) per account that publishes to the Pub/Sub topic of the linked Pub/Sub application, or polling about every 10 minutes |
 
-- You want better Gmail category handling
-- Google's verification process requires limited OAuth2 scopes
-- You want to avoid IMAP connection limits
+The **Mail** row of the Access card picks the mail scopes (all under `https://www.googleapis.com/auth/`):
 
-**Use IMAP/SMTP when:**
+| Mail level | Scopes requested |
+|---|---|
+| **Full access** (default) | `gmail.modify` |
+| **Read and send** | `gmail.readonly`, `gmail.send`, `gmail.labels` |
+| **Read only** | `gmail.readonly`, `gmail.labels` |
+| **Send only** | `gmail.send` |
 
-- You need the full `https://mail.google.com/` scope and can justify it to Google
-- Your organization restricts Cloud Pub/Sub permissions
-- You need raw SMTP features (e.g., custom envelope-from)
-- You want to avoid additional GCP setup complexity
-- You're migrating existing IMAP-based integrations
+What each level allows, and which operations fail without `gmail.modify`, is in the [Gmail API Scopes Reference](./gmail-api-scopes). `openid`, `email` and `profile` deliver the address and name of the account that signed in in the ID token; EmailEngine adds them to every user sign-in. **Calendars**, **Contacts** and **Tasks** add their own scopes when turned on; see [Calendars, contacts and tasks](/docs/calendars-contacts).
 
-:::info[OAuth2 Scope Requirements]
-**IMAP/SMTP** requires the full `https://mail.google.com/` scope. **Gmail API** can use more granular scopes such as `gmail.modify` (default), `gmail.readonly`, `gmail.send`, and `gmail.labels`.
+## Step 1: Set Up the Google Cloud Project
 
-Google requires public apps to request only the minimum scopes needed. EmailEngine supports all Gmail scope combinations - see the [Gmail API Scopes Reference](./gmail-api-scopes) for detailed configuration options, setup instructions, and Google verification requirements.
-:::
+Follow [Google Cloud Console Setup](./google-cloud-setup), with these values:
 
-## Overview of Setup Steps
+1. [Create a project](./google-cloud-setup#create-a-project).
+2. [Enable](./google-cloud-setup#enable-the-apis) the **Gmail API**, and the Calendar, People or Tasks API for the features you turn on.
+3. [Configure the Google Auth Platform](./google-cloud-setup#configure-the-google-auth-platform) and choose the audience.
+4. On the [Data Access page](./google-cloud-setup#add-the-scopes-on-the-data-access-page), add the scopes of your mail level, `gmail.modify` for **Full access**. **Copy all** in the EmailEngine Access card copies the exact list.
+5. [Create a Web application OAuth client](./google-cloud-setup#create-the-oauth-client) with your redirect URL, and download its JSON file.
 
-Setting up the Gmail API takes more steps than IMAP:
+## Step 2: Add the Application to EmailEngine
 
-1. An OAuth2 client in Google Cloud that users sign in through
-2. The Gmail API enabled in the same project
-3. Optionally, real-time change notifications: the Cloud Pub/Sub API enabled, a service account that can manage Pub/Sub, and a Cloud Pub/Sub application in EmailEngine. Without them EmailEngine checks each account for changes about every 10 minutes
+### Option A: Admin Interface
 
-## Step 1: Create a Google Cloud Project
+1. Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Gmail**.
+2. In the **Application** card, enter an **Application name**, and optionally a **Description**.
+3. In the **Connection** card, select **Gmail API**. The connection is fixed once the app is created.
+4. In the **Access** card, choose the **Mail** level: **Full access**, **Read only**, **Read and send** or **Send only**. The row shows the scopes the level requests. **Sign-in** always requests `openid`, `email` and `profile`, and **Calendars**, **Contacts** and **Tasks** are **Off** unless you turn them on. The footer counts the scopes, offers **Copy all**, and names the Google APIs to enable.
+5. In the **Credentials** card, select **Load from the client JSON file...** and choose the file from step 1. It fills in **Client ID** and **Client secret**, and the **Google Cloud project ID** of the **Change notifications** card. Check that **Redirect URL** is one of the client's authorized redirect URIs.
+6. In the **Change notifications** card, choose **No Pub/Sub** for now, or **Real time with Cloud Pub/Sub** if the project already has a Pub/Sub application (see [step 3](#step-3-optional-real-time-change-notifications)). On a new app EmailEngine picks real time on its own when it finds a working Pub/Sub application of the project.
+7. In the **Sign-in** card, set **List in the hosted authentication form**, the optional **Title in the form**, and **Accept only Google Workspace accounts**, which works as described for [IMAP and SMTP applications](./gmail-imap#option-a-admin-interface).
+8. Select **Register app**.
 
-Go to [Google Cloud Console](https://console.cloud.google.com/) and open the project menu in the top navbar.
+![The Gmail app form with the Gmail API connection selected, the Mail level menu at Full access with gmail.modify, and the Change notifications card offering No Pub/Sub and Real time with Cloud Pub/Sub](/img/screenshots/providers/gmail-api-app-form.png)
 
-![The project menu with the New project button](/img/screenshots/google-cloud/01-project-picker.png)
+A stored application whose scope lists match no level shows **Custom** in the Mail row. Switching levels keeps any other scopes typed into **Custom** and **Left out**.
 
-Click the "New project" button to start.
-
-![Naming the new project](/img/screenshots/google-cloud/02-new-project.png)
-
-Name your project (e.g., "EmailEngine Gmail API").
-
-![The notification for the created project](/img/screenshots/google-cloud/03-project-created.png)
-
-Wait for the project to be created, then select it from the project menu.
-
-## Step 2: Enable Required APIs
-
-Click the hamburger menu (top-left) > **APIs & Services** > **Enabled APIs & services**.
-
-### Enable Gmail API
-
-Find and enable **Gmail API** for your project.
-
-![The Gmail API in the API Library](/img/screenshots/google-cloud/04-gmail-api.png)
-
-This allows EmailEngine to perform Gmail REST API requests.
-
-### Enable Cloud Pub/Sub API
-
-For real-time change notifications, also find and enable **Cloud Pub/Sub API**.
-
-![The Cloud Pub/Sub API in the API Library](/img/screenshots/google-cloud/05-pubsub-api.png)
-
-:::info[Why Cloud Pub/Sub?]
-Gmail pushes change notifications (new messages, flag changes, etc.) to Google's Pub/Sub system, not directly to EmailEngine. EmailEngine sets up a Pub/Sub topic and subscription to receive these notifications and convert them into webhooks for your application.
-
-Without Pub/Sub, EmailEngine checks each account for changes about every 10 minutes, so webhooks still fire, up to that much later.
-:::
-
-:::tip[Calendars, contacts and tasks]
-If the application will also read calendars, contacts or tasks, enable the **Google Calendar API**, **People API** and **Google Tasks API** for the features you turn on. The **Access** card of the EmailEngine app form lists the APIs the chosen access needs. See [Calendars, contacts and tasks](/docs/calendars-contacts).
-:::
-
-## Step 3: Configure the Google Auth Platform
-
-The consent screen shown to users when they authorize EmailEngine is configured in the **Google Auth Platform** (formerly the "OAuth consent screen" under APIs & Services).
-
-Click hamburger menu > **APIs & Services** > **OAuth consent screen**, which opens the Google Auth Platform. In a project where it is not configured yet, click **Get started**.
-
-![The Google Auth Platform before it is configured](/img/screenshots/google-cloud/06-auth-platform-get-started.png)
-
-### App Information
-
-![App information: app name and user support email](/img/screenshots/google-cloud/07-app-information.png)
-
-Provide:
-
-- **App name**: "EmailEngine" (or your application name)
-- **User support email**: Your email address
-
-The app's home page and other branding details are on the **Branding** page.
-
-### Audience
-
-![Choosing the audience](/img/screenshots/google-cloud/08-audience.png)
-
-**Internal:**
-
-- Only accounts from your Google Workspace organization
-- No verification process required
-- Best for testing and enterprise apps
-
-**External:**
-
-- Any Google account can authenticate
-- Requires verification for production
-- Best for public applications
-
-For this tutorial, we'll use **Internal**. For production, select **External** and complete Google's verification process. The choice can be changed later on the **Audience** page, which also holds the test users and the publishing status of an external app.
-
-Add a **contact information** email address, accept the user data policy and click **Create**.
-
-### Configure Scopes
-
-Open the **Data Access** page, click **Add or remove scopes** and find `gmail.modify` in the list.
-
-![Selecting the gmail.modify scope](/img/screenshots/google-cloud/10-add-gmail-modify-scope.png)
-
-Check `gmail.modify`, click **Update**, then **Save**.
-
-:::important[Required Scope]
-The `gmail.modify` scope is the default for Gmail API access. This is different from the `https://mail.google.com/` scope used for IMAP/SMTP.
-
-If Google's verification process determines you need different scopes (e.g., `gmail.readonly`, `gmail.send`, `gmail.labels`), see [Using Custom Scopes](#using-custom-scopes) below. After the app is registered in EmailEngine, its **Access** card lists every scope it requests, with a **Copy all** button, so you can add exactly those on the Data Access page.
-:::
-
-![The saved scopes on the Data Access page](/img/screenshots/google-cloud/11-data-access-saved.png)
-
-## Step 4: Create the OAuth Client for User Authentication
-
-Open the **Clients** page of the Google Auth Platform (also reachable as **APIs & Services** > **Credentials**).
-
-![The Clients page of the Google Auth Platform](/img/screenshots/google-cloud/12-clients.png)
-
-Click **Create client** (on the Credentials page, **Create credentials** > **OAuth client ID**).
-
-![Creating a Web application client](/img/screenshots/google-cloud/13-create-client.png)
-
-### Configure OAuth Client
-
-![Authorized JavaScript origins and redirect URIs](/img/screenshots/google-cloud/14-client-uris.png)
-
-**Application type:** Web application
-
-**Authorized JavaScript origins:**
-Add your EmailEngine URL:
-
-- `http://127.0.0.1:3000` (for local testing)
-- `https://emailengine.example.com` (for production)
-
-**Authorized redirect URIs:**
-Add your EmailEngine URL with `/oauth`:
-
-- `http://127.0.0.1:3000/oauth`
-- `https://emailengine.example.com/oauth`
-
-Click **Create**.
-
-### Download User Credentials
-
-![The new client with the Download JSON button](/img/screenshots/google-cloud/15-client-created.png)
-
-In the dialog that shows the new client, click **Download JSON**. Save this file - you'll need it to configure EmailEngine.
-
-:::tip[Credential File Names]
-
-- **User OAuth credentials**: Filename starts with `client_secret_`
-- **Service account credentials**: Uses service account name prefix
-
-Keep these separate - for real-time notifications you need both.
-:::
-
-## Step 5: Create Service Account for Pub/Sub Management
-
-Skip Steps 5 and 6 if the accounts can do without real-time notifications.
-
-EmailEngine needs a service account with permissions to manage Pub/Sub topics and subscriptions.
-
-On the **Credentials** page, navigate to the **Service Account management** page.
-
-![The Service accounts page](/img/screenshots/google-cloud/16-service-accounts.png)
-
-Click **Create Service Account**.
-
-### Configure Service Account
-
-![Naming the service account](/img/screenshots/google-cloud/17-create-service-account.png)
-
-![Granting the Pub/Sub Admin role](/img/screenshots/google-cloud/18-service-account-role.png)
-
-**Service account name:** Choose any name (e.g., "EmailEngine Pub/Sub Manager")
-
-**Role:** Select **Pub/Sub Admin** (or a compatible role that allows managing Pub/Sub queues, topics, and IAM policies)
-
-:::important[Required Permissions]
-The service account must have permissions to:
-
-- Create and delete Pub/Sub topics
-- Create and delete Pub/Sub subscriptions
-- Manage IAM policies for Pub/Sub resources
-
-The "Pub/Sub Admin" role provides all necessary permissions. The exact list is under [Required Google Cloud Permissions](./gmail-pubsub#required-google-cloud-permissions).
-:::
-
-Click **Create** to finish.
-
-### Generate Service Account Keys
-
-Once created, select the service account and navigate to **Manage Keys**.
-
-![Add key > Create new key on the Keys tab](/img/screenshots/google-cloud/19-add-key-menu.png)
-
-![Choosing the JSON key type](/img/screenshots/google-cloud/20-create-json-key.png)
-
-Click **Add key** > **Create new key** > **JSON format**.
-
-The key file will automatically download. Store it securely - you cannot download it again.
-
-:::tip[EmailEngine on Google Cloud]
-When EmailEngine runs on Compute Engine, GKE or Cloud Run, the Pub/Sub application can instead authenticate as the service account attached to the machine, with no key file. See [Attached Service Account](./gmail-pubsub#attached-service-account-google-cloud).
-:::
-
-## Step 6: Configure EmailEngine - Pub/Sub Application
-
-Now register the service account in EmailEngine as a Cloud Pub/Sub application. It manages the Pub/Sub topic and reaches no mailbox.
-
-### Add Gmail Service Account Application
-
-![The Create OAuth2 app menu on the OAuth2 Apps page, listing Gmail service accounts](/img/oauth2-setup/02-oauth2-add-app-menu.png)
-
-1. Open the EmailEngine admin interface
-2. Navigate to **Integrations** > **OAuth2 Apps**
-3. Click the **Create OAuth2 app** dropdown
-4. Select **Gmail service accounts**
-
-### Configure Service Account Settings
-
-![The Gmail service account app form](/img/screenshots/providers/gmail-service-app-form.png)
-
-**Application name:** Give it a descriptive name (e.g., "Gmail Pub/Sub Manager")
-
-**Connection:** Select **Cloud Pub/Sub**
-
-**Credentials:** Keep the **Service account key** authentication method, click **Load from the key file...** and select the **service account** JSON file (not the user OAuth credentials). This fills in the service account email, client ID, Google Cloud project ID and private key
-
-**Pub/Sub topic:** The **Topic name** and **Subscription name** fields are optional; left empty, EmailEngine uses the generated names (`ee-pub-<app id>`, `ee-sub-<app id>`)
-
-:::warning[Use Correct Credentials File]
-Make sure you're uploading the **service account** credentials file, not the user OAuth credentials file. You can tell them apart:
-
-- **Service account**: Filename uses service account name prefix
-- **User OAuth**: Filename starts with `client_secret_`
-:::
-
-Click **Register app** to save. Registering the app creates the Pub/Sub topic and subscription in your project; a setup failure is recorded on the app and shown on the **Gmail subscriptions** tab of the OAuth2 Apps page.
-
-## Step 7: Configure EmailEngine - User OAuth
-
-Now configure the OAuth2 application that users sign in through.
-
-### Add Gmail OAuth2 Application
-
-![The Create OAuth2 app menu on the OAuth2 Apps page, listing Gmail](/img/oauth2-setup/02-oauth2-add-app-menu.png)
-
-1. Navigate to **Integrations** > **OAuth2 Apps**
-2. Click the **Create OAuth2 app** dropdown
-3. Select **Gmail**
-
-### Configure OAuth2 Settings
-
-![The Gmail OAuth2 app form with the Gmail API connection selected](/img/screenshots/providers/gmail-api-app-form.png)
-
-The form is a column of cards:
-
-- **Application:** Give it a descriptive name (e.g., "Gmail API OAuth2")
-- **Connection:** Select **Gmail API**. The connection is fixed once the app is created
-- **Access:** Leave **Mail** at **Full access** (`gmail.modify`), or pick a narrower level, see [Configuring Limited Scopes](#configuring-limited-scopes). The **Calendars**, **Contacts** and **Tasks** rows are **Off** by default
-- **Credentials:** Click **Load from the client JSON file...** and select the **user OAuth credentials** file (the one whose name starts with `client_secret_`). This fills in the client ID and the client secret, and the **Google Cloud project ID** field of the **Change notifications** card. Verify that **Redirect URL** matches exactly what you entered in Google Cloud
-- **Change notifications:** Choose **Real time with Cloud Pub/Sub** and select the Pub/Sub application from Step 6, or **No Pub/Sub** to have each account checked about every 10 minutes instead. Only Pub/Sub applications of the same **Google Cloud project ID** are listed
-- **Sign-in:** **List in the hosted authentication form** (checked by default for a new app), the optional **Title in the form**, and **Accept only Google Workspace accounts**, described under [Configure OAuth2 Settings](./gmail-imap#configure-oauth2-settings) on the IMAP/SMTP page
-
-:::important[Pub/Sub must be in the same project]
-Gmail publishes an account's changes only to a topic in the Google Cloud project of the OAuth client that registered the watch. Since v2.94.0 EmailEngine refuses to save a Gmail API application whose Pub/Sub application belongs to another project (`PubSubProjectMismatch`), or that links one without setting `googleProjectId` (`PubSubProjectMissing`). Earlier versions accepted the link, and every account's watch then failed.
-
-Without a Pub/Sub application, EmailEngine registers no Gmail watch and instead polls each account for changes about every 10 minutes, so webhooks still fire, with up to that much delay. Send-only accounts never need it.
-:::
-
-If the project has no Pub/Sub application yet, the **Change notifications** card offers **Create a Pub/Sub app**, which opens the Step 6 form in a new tab, and **Refresh list** to pick it up afterwards.
-
-### Configuring Limited Scopes
-
-If Google requires you to use limited scopes during verification, set the **Mail** row of the **Access** card to **Read only**, **Read and send** or **Send only** instead of **Full access**. Each level stands for a set of scopes added to and left out of the `gmail.modify` default, and the row shows the scopes it requests. A stored app whose scope lists match no level shows **Custom**.
-
-See the [Gmail API Scopes Reference](./gmail-api-scopes) for all supported scope combinations, what each enables in EmailEngine, and detailed setup instructions for both the Web UI and API.
-
-Click **Register app** to save.
-
-## Step 8: Test the Setup
-
-Add a Gmail account to test the complete flow.
-
-### Via Hosted Authentication Form
-
-![The hosted authentication form offering Sign in with Google](/img/screenshots/03-account-type-selection.png)
-
-1. In EmailEngine, open **Accounts** and click **Add account**
-2. Optionally fill in a name and an account ID, then click **Continue**
-3. On the hosted authentication form, click the Google sign-in button
-4. Complete the OAuth2 consent flow
-5. EmailEngine will:
-   - Store OAuth2 tokens
-   - Register a Gmail watch that points to the Pub/Sub topic created when the Pub/Sub application was registered (when one is linked)
-   - Start sending webhook notifications
-
-### Via API
-
-Generate an authentication form URL:
+### Option B: API
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/oauth2" \
+  -H "Authorization: Bearer <your-token>" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "user123",
-    "email": "user@gmail.com",
-    "redirectUrl": "https://myapp.com/settings"
+    "name": "Gmail API",
+    "provider": "gmail",
+    "enabled": true,
+    "baseScopes": "api",
+    "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "clientSecret": "YOUR_CLIENT_SECRET",
+    "redirectUrl": "https://emailengine.example.com/oauth",
+    "googleProjectId": "emailengine-gmail-425411"
   }'
 ```
 
-Direct the user to the returned URL.
+`baseScopes: "api"` selects the Gmail API connection; without it the application is an IMAP and SMTP one. `enabled` defaults to `false`, and an application that is not enabled is not offered on the hosted authentication form. The API has no mail level field: a narrower level is its `extraScopes` and `skipScopes`, listed in the [scopes reference](./gmail-api-scopes#setting-a-mail-level-through-the-api). `googleProjectId` is needed only to link a Pub/Sub application.
 
-### Verify Setup
+**Response:**
 
-Check the account status in EmailEngine:
+```json
+{
+  "id": "AAABkQwXd2kAAAAC",
+  "created": true
+}
+```
 
-- Account should enter "connected" state
-- The account page shows the **Change subscription** state when a Pub/Sub application is linked
-- In Google Cloud Console > Pub/Sub, you should see the topic and subscription that EmailEngine created when you registered the Pub/Sub application
+`id` is the OAuth2 application ID the account examples below refer to.
 
-**Verify setup** on the OAuth2 application's page checks the application's configuration before any account connects.
+## Step 3 (Optional): Real-Time Change Notifications
 
-## Using Custom Scopes
+Gmail delivers change notifications only through Google Cloud Pub/Sub. To receive them:
 
-If you have a public OAuth2 application and Google requires narrower scopes than `gmail.modify`, the mail levels of the **Access** card cover the combinations EmailEngine supports. For anything else, type scopes into the **Custom** row (requested on top of the defaults) and the **Left out** row (default scopes not requested) of the same card. Through the API these are the `extraScopes` and `skipScopes` fields.
+1. Set up a Cloud Pub/Sub application in the **same Google Cloud project** as the OAuth client, as described in [Gmail Pub/Sub Integration](./gmail-pubsub). One Pub/Sub application serves every Gmail API application of the project.
+2. Edit the Gmail API application and choose **Real time with Cloud Pub/Sub** in the **Change notifications** card, then select the Pub/Sub application. Only applications of the project in **Google Cloud project ID** are listed; when there is none, **Create a Pub/Sub app** opens the Pub/Sub form in a new tab and **Refresh list** picks it up afterwards. Through the API, set `pubSubApp` to the Pub/Sub application's ID with [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app).
 
-See the [Gmail API Scopes Reference](./gmail-api-scopes) for all supported scope combinations with setup instructions for both the Web UI and API, EmailEngine feature availability for each configuration, and Google verification requirements.
+Gmail publishes an account's changes only to a topic in the project of the OAuth client that registered the watch. Since v2.94.0 EmailEngine refuses to save a Gmail API application linked to a Pub/Sub application of another project (`PubSubProjectMismatch`), or linked without `googleProjectId` (`PubSubProjectMissing`).
 
-:::warning[Important]
-When setting scopes through the API, add `gmail.modify` to `skipScopes` when using narrower scopes. Otherwise, EmailEngine requests both `gmail.modify` AND your additional scopes, which defeats the purpose of using limited scopes. The mail levels of the Access card do this for you.
-:::
+Send-only accounts never need Pub/Sub: EmailEngine registers no watch and does not poll them.
 
-## Production Considerations
+## Step 4: Connect Gmail Accounts
 
-### Publishing the App
+The account flows are the same as for IMAP and SMTP applications; only the application ID differs.
 
-An app that any Gmail user can authorize has to pass Google's app verification. The default `gmail.modify` scope is restricted, so the verification includes a security assessment; `gmail.send` alone is only sensitive and needs brand verification. An internal app (Google Workspace only) and an app in testing mode need no verification, with the limits described under [Gmail account types](/docs/accounts/oauth2-setup#gmail-account-types). The tiers and the scope combinations that fit each are on the [Gmail API Scopes Reference](./gmail-api-scopes#googles-scope-classifications).
+### Option A: Hosted Authentication Form
 
-### Managing Pub/Sub Resources
+```bash
+curl -X POST "https://emailengine.example.com/v1/authentication/form" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "user-gmail-account",
+    "type": "AAABkQwXd2kAAAAC",
+    "email": "user@gmail.com",
+    "redirectUrl": "https://myapp.example.com/settings"
+  }'
+```
 
-EmailEngine automatically:
+`type` preselects the application, so the user goes straight to Google; without it the user picks from every listed account type, and with several Google applications listed the hosted form tells them apart only by their **Title in the form**. Send the user to the returned `url`. See [Hosted authentication](/docs/accounts/hosted-authentication).
 
-- Creates one Pub/Sub topic and subscription pair per Cloud Pub/Sub application, shared by all accounts of the Gmail API applications that use it (created when the app is registered)
-- Registers a Gmail watch (`users.watch`) for each account, pointing at the shared topic
-- Renews each Gmail watch about an hour before it expires (watches expire after about 7 days). A failed renewal is retried every hour, and the watch state is reported as `gmailWatch` in the account response (both since v2.80.0); see [Gmail Watch Renewal](./gmail-pubsub#gmail-watch-renewal)
-- Recreates the Pub/Sub subscription automatically if Google deletes it due to inactivity (default TTL 31 days, configurable via `gmailSubscriptionTtl`)
-- Deletes the topic and subscription it created when the Pub/Sub application is deleted - not when individual accounts are removed. A topic or subscription that already existed under the configured name is adopted rather than created, and is left in place
+### Option B: Your Own Authorization Flow
 
-You can:
+```bash
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer <your-token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "gmail-user",
+    "name": "User Name",
+    "email": "user@gmail.com",
+    "oauth2": {
+      "provider": "AAABkQwXd2kAAAAC",
+      "authorize": true,
+      "redirectUrl": "https://myapp.example.com/settings"
+    }
+  }'
+```
 
-- Monitor Pub/Sub usage in Google Cloud Console
-- Set up billing alerts for Pub/Sub costs
-- View subscription status in EmailEngine on the **Gmail subscriptions** tab of **Integrations** > **OAuth2 Apps**, or with [`GET /v1/pubsub/status`](/docs/api/get-v-1-pubsub-status)
+**Response:**
 
-See [Gmail Pub/Sub Integration](./gmail-pubsub) for the resource names, the TTL setting, and troubleshooting.
+```json
+{
+  "redirect": "https://accounts.google.com/o/oauth2/v2/auth?client_id=YOUR_CLIENT_ID.apps.googleusercontent.com&response_type=code&redirect_uri=https%3A%2F%2Femailengine.example.com%2Foauth&response_mode=query&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fgmail.modify+openid+email+profile&access_type=offline&login_hint=user%40gmail.com&prompt=consent&state=account%3Aadd%3A..."
+}
+```
 
-### Consent, Tokens and Recovery
+Redirect the user to `redirect`. Google returns them to EmailEngine's `/oauth` endpoint, which stores the account and sends them on to `oauth2.redirectUrl`.
 
-What happens when a user unticks a permission on Google's consent screen is under [Granular consent](/docs/accounts/oauth2-setup#granular-consent-google). Token refresh, the conditions under which Google invalidates a refresh token, what a failed refresh does to the account and how a switched-off account comes back are on [OAuth2 Token Management](/docs/accounts/oauth2-token-management#token-refresh).
+### Option C: Register Tokens You Already Have
+
+Register tokens from your own OAuth2 flow with the same Google client, as shown for [IMAP and SMTP applications](./gmail-imap#option-c-register-tokens-you-already-have), with `provider` set to this application's ID. The granted scopes decide what the account can do: an account granted `gmail.send` and no read scope runs in [send-only mode](./gmail-api-scopes#send-only-accounts).
+
+## Step 5: Verify the Setup
+
+**Verify setup** on the application's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify)) checks that the client ID, client secret and redirect URL are set; the sign-in itself needs a user. Connect a test account and read its state:
+
+```bash
+curl "https://emailengine.example.com/v1/account/gmail-user" \
+  -H "Authorization: Bearer <your-token>"
+```
+
+**Expected response** (shortened):
+
+```json
+{
+  "account": "gmail-user",
+  "email": "user@gmail.com",
+  "state": "connected",
+  "type": "gmail",
+  "app": "AAABkQwXd2kAAAAC",
+  "baseScopes": "api",
+  "gmailWatch": {
+    "state": "active",
+    "lastCheck": "2026-12-20T10:00:00.000Z",
+    "expires": "2026-12-27T10:00:00.000Z"
+  }
+}
+```
+
+`gmailWatch` appears only for an account of an application with a linked Pub/Sub application; `state` is `active`, `expired` or `error`, and the account page in the admin interface shows it as **Change subscription**, with Google's error text when a renewal failed. A send-only account reports `sendOnly: true`. See [Gmail Watch Renewal](./gmail-pubsub#gmail-watch-renewal).
+
+## Token Management
+
+EmailEngine renews the access token from the stored refresh token when it is about to expire.
+
+- **Current access token:** [`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken), once enabled under **Configuration** > **Security**. See [OAuth2 token management](/docs/accounts/oauth2-token-management).
+- **Revoke on delete:** `DELETE /v1/account/{account}?revoke=true` (or `revoke=required`) sends the refresh token to Google's revocation endpoint before the account is removed, and stops the account's Gmail watch first. A token Google no longer knows is reported as `reason: "TokenInvalid"`, which `revoke=required` accepts. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts).
+
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/account/gmail-user?revoke=required" \
+  -H "Authorization: Bearer <your-token>"
+```
+
+## Troubleshooting
+
+Problems with the application are shown on its page as a **Failing** badge with the message below. The sign-in and refresh errors Gmail API and IMAP applications share (`redirect_uri_mismatch`, a wrong client ID or secret, a refused permission, a Workspace-only app) are in the [IMAP and SMTP troubleshooting table](./gmail-imap#troubleshooting).
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "Please enable the Gmail API in your Google Developer Console to use this feature" on the app page (`GMAIL_API_NOT_ENABLED`) | The Gmail API is not enabled in the OAuth client's project | Select the link in the message, or [enable the API](./google-cloud-setup#enable-the-apis); then reconnect the accounts |
+| "The current OAuth2 permission scopes are not sufficient" on the app page (`INSUFFICIENT_AUTH_SCOPES`), and some API calls fail | The account was granted a narrower mail level than the operation needs, for example moving a message with **Read only** | Use an operation the level allows, or change the level and have the user sign in again. See the [scopes reference](./gmail-api-scopes) |
+| Saving the application fails with `PubSubProjectMismatch` | The linked Pub/Sub application is in another Google Cloud project | Link a Pub/Sub application of the OAuth client's own project |
+| Saving the application fails with `PubSubProjectMissing` | A Pub/Sub application is linked and `googleProjectId` is not set | Set **Google Cloud project ID** to the `project_id` of the client JSON file |
+| "There is a mismatch between your Cloud Pub/Sub configuration and the Gmail API OAuth2 application project" on the app page (`PROJECT_MISMATCH`) | Gmail refused a watch with "Invalid topicName does not match": the topic is in another project. Applications saved before v2.94.0 could be linked that way | Link a Pub/Sub application of the client's own project, or choose **No Pub/Sub** |
+| `gmailWatch.state` is `error` or `expired` | Renewing the Gmail watch failed | Read the error on the account page under **Change subscription**, then see [Pub/Sub troubleshooting](./gmail-pubsub#troubleshooting). The account keeps syncing by polling meanwhile |
+| New mail reaches webhooks up to 10 minutes late | No Pub/Sub application is linked, so the account is polled | Add one as in [step 3](#step-3-optional-real-time-change-notifications) |
+| An account stops syncing about 7 days after it was added, with "Failed to renew the access token for the user" | The app is External and in testing, where refresh tokens last 7 days | Publish the app, or use an Internal app; then have the user sign in again |
+
+For any other failure, read the account's state with [`GET /v1/account/{account}`](/docs/api/get-v-1-account-account) and its connection log with [`GET /v1/logs/{account}`](/docs/api/get-v-1-logs-account).
 
 ## See Also
 
-- [Gmail over IMAP](/docs/accounts/gmail/gmail-imap) - The other Gmail backend, and how the two differ
-- [Gmail API scopes](/docs/accounts/gmail/gmail-api-scopes) - Which features each scope combination supports
-- [Gmail Pub/Sub](/docs/accounts/gmail/gmail-pubsub) - The push subscription this setup depends on
-- [Google service accounts](/docs/accounts/gmail/google-service-accounts) - Workspace access without per-user consent
-- [Account troubleshooting](/docs/accounts/troubleshooting) - When consent or sync fails
+- [Google Cloud Console Setup](./google-cloud-setup) - the console steps this page links to
+- [Gmail API Scopes Reference](./gmail-api-scopes) - what each mail level allows and how Google classifies it
+- [Gmail Pub/Sub Integration](./gmail-pubsub) - real-time change notifications
+- [Gmail over IMAP and SMTP](./gmail-imap) - the other Gmail connection
+- [Google Service Accounts](./google-service-accounts) - the Gmail API connection without per-user consent, for Workspace mailboxes
+- [Managing Accounts](/docs/accounts/managing-accounts) - deleting accounts and revoking their grants

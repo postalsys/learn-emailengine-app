@@ -186,6 +186,106 @@ async function captureMailRu(page, context) {
     await api(context, 'DELETE', `/oauth2/${encodeURIComponent(appId)}`);
 }
 
+// A key that only has to look like one: the app is stored and shown, never used to sign
+const EXAMPLE_SERVICE_KEY = '-----BEGIN PRIVATE KEY-----\nMIIEexample\n-----END PRIVATE KEY-----\n';
+
+// The provider forms and app pages the Gmail and Microsoft 365 guides show besides the ones
+// captureProviderForms() takes: the Cloud Pub/Sub mode, the Outlook MS Graph API form, the
+// application access form, and the pages of registered apps (secret expiry, Add account). Every app
+// registered here is deleted again
+async function captureProviderPages(page, context) {
+    const created = [];
+    const register = async data => {
+        const res = await api(context, 'POST', '/oauth2', data);
+        created.push(res.id);
+        return res.id;
+    };
+    const appPage = id => `/admin/config/oauth/app/${encodeURIComponent(id)}`;
+
+    try {
+        // Gmail service account in Cloud Pub/Sub mode: no Access card, a Pub/Sub topic card
+        await page.goto(`${EE_URL}/admin/config/oauth/new?provider=gmailService`, { waitUntil: 'load' });
+        await page.check('#baseScopesPubsub');
+        await page.fill('input[name="name"]', 'Gmail Pub/Sub');
+        await shot(page, 'providers/gmail-pubsub-app-form.png', { tall: true });
+
+        // the service account form's credentials with workload identity federation chosen
+        await page.goto(`${EE_URL}/admin/config/oauth/new?provider=gmailService`, { waitUntil: 'load' });
+        await page.click('label[for="authMethodExternalAccount"]');
+        await shot(page, 'providers/gmail-service-wif-credentials.png', { element: '.card:has(h6:text-is("Credentials"))' });
+
+        // Outlook delegated access over MS Graph API: the Mail level menu and Change notifications
+        await page.goto(`${EE_URL}/admin/config/oauth/new?provider=outlook`, { waitUntil: 'load' });
+        await page.check('#baseScopesAPI');
+        await page.fill('input[name="name"]', 'Microsoft 365');
+        await page.fill('input[name="clientId"]', '00000000-1111-2222-3333-444444444444');
+        await page.fill('input[name="clientSecret"]', 'example-client-secret');
+        await shot(page, 'providers/outlook-graph-app-form.png', { tall: true });
+
+        // Outlook application access: no Connection or Sign-in card, application permissions
+        await page.goto(`${EE_URL}/admin/config/oauth/new?provider=outlookService`, { waitUntil: 'load' });
+        await page.fill('input[name="name"]', 'Microsoft 365 service');
+        await page.fill('input[name="clientId"]', '00000000-1111-2222-3333-444444444444');
+        await page.fill('input[name="clientSecret"]', 'example-client-secret');
+        await page.fill('input[name="authority"]', 'f8cdef31-a31e-4b4a-93e4-5f571e91255a');
+        await shot(page, 'providers/outlook-service-app-form.png', { tall: true });
+
+        // registered apps
+        const gmailId = await register({
+            provider: 'gmail',
+            name: 'Production Gmail',
+            enabled: true,
+            baseScopes: 'imap',
+            clientId: GMAIL_APP.clientId,
+            clientSecret: GMAIL_APP.clientSecret,
+            redirectUrl: GMAIL_APP.redirectUrl
+        });
+        await shot(page, 'providers/gmail-app-page.png', { url: appPage(gmailId), tall: true });
+
+        const serviceId = await register({
+            provider: 'gmailService',
+            name: 'Workspace service account',
+            baseScopes: 'imap',
+            serviceClient: '104226123456789012345',
+            serviceClientEmail: 'emailengine@example-project.iam.gserviceaccount.com',
+            serviceKey: EXAMPLE_SERVICE_KEY,
+            googleProjectId: 'example-project'
+        });
+        await shot(page, 'providers/gmail-service-app-page.png', { url: appPage(serviceId), tall: true });
+        await page.locator('button', { hasText: 'Add account' }).first().click();
+        await page.locator('#addServiceAccountModal').waitFor({ state: 'visible' });
+        await shot(page, 'providers/gmail-service-add-account.png', { element: '#addServiceAccountModal .modal-content' });
+
+        const expires = new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+        const outlookId = await register({
+            provider: 'outlook',
+            name: 'Microsoft 365',
+            enabled: true,
+            baseScopes: 'api',
+            authority: 'organizations',
+            clientId: '00000000-1111-2222-3333-444444444444',
+            clientSecret: 'example-client-secret',
+            clientSecretExpiresAt: expires,
+            redirectUrl: GMAIL_APP.redirectUrl
+        });
+        await shot(page, 'providers/outlook-app-page.png', { url: appPage(outlookId), tall: true });
+
+        const outlookServiceId = await register({
+            provider: 'outlookService',
+            name: 'Microsoft 365 service',
+            baseScopes: 'api',
+            authority: 'f8cdef31-a31e-4b4a-93e4-5f571e91255a',
+            clientId: '00000000-1111-2222-3333-444444444444',
+            clientSecret: 'example-client-secret'
+        });
+        await shot(page, 'providers/outlook-service-app-page.png', { url: appPage(outlookServiceId), tall: true });
+    } finally {
+        for (const id of created) {
+            await api(context, 'DELETE', `/oauth2/${encodeURIComponent(id)}`).catch(() => {});
+        }
+    }
+}
+
 async function stagePim(context) {
     await api(context, 'PUT', `/account/${ACCOUNT}`, {
         calendarSync: true,
@@ -332,7 +432,14 @@ async function main() {
             await captureMailRu(page, context);
             return;
         }
+        if (process.env.EE_ONLY === 'providers') {
+            await captureProviderForms(page);
+            await captureProviderPages(page, context);
+            await captureMailRu(page, context);
+            return;
+        }
         await captureProviderForms(page);
+        await captureProviderPages(page, context);
         await captureMailRu(page, context);
         if (EE_DAV_URL) {
             await capturePim(page, context);
