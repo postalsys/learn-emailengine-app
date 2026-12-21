@@ -133,7 +133,7 @@ https://graph.microsoft.com/Calendars.ReadWrite
 https://graph.microsoft.com/Files.Read
 ```
 
-Adding a delegated permission in Microsoft Entra is not enough on its own: EmailEngine only requests the scopes it is configured with, so a permission the user is never asked to consent to does not end up in the token. The app must use the **MS Graph API** connection; a Microsoft token is issued for one resource, so `graph.microsoft.com` scopes cannot be combined with the IMAP/SMTP base scope (see [Additional scopes](/docs/accounts/oauth2-setup#additional-scopes)).
+Adding a delegated permission in Microsoft Entra is not enough on its own: EmailEngine only requests the scopes it is configured with, so a permission the user is never asked to consent to does not end up in the token. The app must use the **MS Graph API** connection: a Microsoft token is issued for the resource of the first scope, so the token of an IMAP and SMTP app never carries `graph.microsoft.com` scopes (see [Custom scopes](/docs/accounts/oauth2-setup#custom-scopes)).
 
 ### Step 3: Enable OAuth2 Token API Endpoint
 

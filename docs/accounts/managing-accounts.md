@@ -1029,7 +1029,7 @@ Ticking accounts opens a bar at the bottom of the window with four actions. Each
 - **Reconnect** asks each account to connect again, the same as the button on the account page.
 - **Pause** switches syncing off with the same `imap.disabled` flag as the "Disable IMAP" checkbox. An IMAP account can still send while paused.
 - **Resume** switches syncing back on. It also resumes an account that EmailEngine [switched off after authentication failures](#accounts-switched-off-after-authentication-failures).
-- **Delete** asks you to type "delete" and lists the accounts first. An option also revokes each account's OAuth2 grant at Google or Microsoft, as `DELETE /v1/account/{account}?revoke=true` does; an account whose grant could not be revoked is still deleted and named in the outcome.
+- **Delete** asks you to type "delete" and lists the accounts first. An option also revokes each account's OAuth2 grant at the provider (Google or Mail.ru; Microsoft offers no way to revoke one grant), as `DELETE /v1/account/{account}?revoke=true` does; an account whose grant could not be revoked is still deleted and named in the outcome.
 
 An action that does not apply to an account skips it and says why, for example Pause on an SMTP-only account or Resume on an account that is not paused. The selection covers the current page only. To act on more accounts at once, narrow the filters, or add `pageSize` (up to 250) to the address of the list.
 

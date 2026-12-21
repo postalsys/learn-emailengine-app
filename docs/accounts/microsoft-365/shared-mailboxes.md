@@ -190,7 +190,7 @@ Delegated access requires a main user account authenticated via OAuth2. Shared m
 1. **Microsoft Entra app registration** configured for delegated access - see [Outlook OAuth2 Setup (Delegated Access)](./outlook-365)
 2. **Shared mailbox permissions** - the main user must have access to the shared mailbox in Microsoft 365 admin center
 3. **OAuth2 app registered in EmailEngine** under **Integrations > OAuth2 Apps**
-4. **Additional scopes** if you use the MS Graph API backend - see [Additional Scopes for MS Graph API](#additional-scopes-for-ms-graph-api)
+4. **Shared mailbox scopes** if you use the MS Graph API backend: see [Additional Scopes for MS Graph API](#additional-scopes-for-ms-graph-api)
 
 ### Step 1: Add the Main User Account
 

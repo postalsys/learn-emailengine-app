@@ -386,7 +386,7 @@ The form is divided into cards. Fill them in from top to bottom.
 The connection you select here must match the permissions you configured in Azure. Mismatches cause authentication failures. The connection cannot be changed once the app is created.
 :::
 
-**Access** card - what the app may do with each mailbox, and the exact scopes each choice requests. See [Choosing the Access Levels](#limiting-scopes-ms-graph-api) below. The footer counts the scopes, and **Copy all** copies them for pasting into the Azure portal.
+**Access** card - what the app may do with each mailbox, and the exact scopes each choice requests. See [Choosing access levels](#choosing-access-levels) below. The footer counts the scopes, and **Copy all** copies them for pasting into the Azure portal.
 
 **Credentials** card
 
@@ -413,7 +413,7 @@ The connection you select here must match the permissions you configured in Azur
 
 Click **Register app** to save.
 
-### Limiting Scopes (MS Graph API)
+### Choosing Access Levels
 
 The **Access** card has one row per thing the app can reach. Each row shows the access level and the scopes that level requests:
 

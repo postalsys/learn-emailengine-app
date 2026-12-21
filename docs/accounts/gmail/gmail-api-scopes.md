@@ -50,14 +50,14 @@ EmailEngine uses three fields to determine which mail scopes are requested durin
 | Field | Purpose | API Parameter | Web UI |
 |---|---|---|---|
 | **Base scope** | Selects the default scope set | `baseScopes` | The choice in the **Connection** card |
-| **Additional scopes** | Adds scopes on top of the defaults | `extraScopes` | The **Mail** level and the **Custom** row of the **Access** card |
-| **Disabled scopes** | Removes scopes from the defaults | `skipScopes` | The **Mail** level and the **Left out** row of the **Access** card |
+| **Custom scopes** | Adds scopes on top of the defaults | `extraScopes` | The **Mail** level and the **Custom** row of the **Access** card |
+| **Left out scopes** | Removes scopes from the defaults | `skipScopes` | The **Mail** level and the **Left out** row of the **Access** card |
 
 **How they combine:**
 
 1. Start with the default scope for the selected base (`"imap"` = `https://mail.google.com/`, `"api"` = `gmail.modify`)
-2. Add any scopes from Additional scopes that are not already included
-3. Remove any scopes that match Disabled scopes. A disabled scope can be written in full or as the part after `https://www.googleapis.com/auth/`, so `gmail.modify` and `https://www.googleapis.com/auth/gmail.modify` both match
+2. Add any custom scopes that are not already included
+3. Remove any scopes that match a left-out scope. A left-out scope can be written in full or as the part after `https://www.googleapis.com/auth/`, so `gmail.modify` and `https://www.googleapis.com/auth/gmail.modify` both match
 
 EmailEngine also adds the OpenID Connect scopes `openid`, `email`, and `profile` to every user-facing Gmail OAuth2 flow. These provide the signed-in user's address and name without any Gmail scope, and do not need to be configured. Service account applications do not get them.
 
@@ -138,6 +138,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmail",
+    "enabled": true,
     "name": "Gmail IMAP/SMTP",
     "baseScopes": "imap",
     "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
@@ -211,6 +212,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmail",
+    "enabled": true,
     "name": "Gmail API - Full Access",
     "baseScopes": "api",
     "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
@@ -286,13 +288,13 @@ With this scope combination, EmailEngine API calls that attempt to modify, move,
 3. In the **Access** card, set **Mail** to **Read and send**
 
    This stores:
-   - **Additional scopes** (`extraScopes`):
+   - Custom scopes (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.readonly
      https://www.googleapis.com/auth/gmail.send
      https://www.googleapis.com/auth/gmail.labels
      ```
-   - **Disabled scopes** (`skipScopes`):
+   - Left out scopes (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -306,6 +308,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmail",
+    "enabled": true,
     "name": "Gmail API - Read + Send",
     "baseScopes": "api",
     "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
@@ -379,12 +382,12 @@ The `gmail.labels` scope is included in this mail level so that label listing an
 3. In the **Access** card, set **Mail** to **Read only**
 
    This stores:
-   - **Additional scopes** (`extraScopes`):
+   - Custom scopes (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.readonly
      https://www.googleapis.com/auth/gmail.labels
      ```
-   - **Disabled scopes** (`skipScopes`):
+   - Left out scopes (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -398,6 +401,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmail",
+    "enabled": true,
     "name": "Gmail API - Read Only",
     "baseScopes": "api",
     "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
@@ -473,11 +477,11 @@ EmailEngine runs an account in **send-only mode** when its granted scopes includ
 3. In the **Access** card, set **Mail** to **Send only**
 
    This stores:
-   - **Additional scopes** (`extraScopes`):
+   - Custom scopes (`extraScopes`):
      ```
      https://www.googleapis.com/auth/gmail.send
      ```
-   - **Disabled scopes** (`skipScopes`):
+   - Left out scopes (`skipScopes`):
      ```
      https://www.googleapis.com/auth/gmail.modify
      ```
@@ -491,6 +495,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmail",
+    "enabled": true,
     "name": "Gmail API - Send Only",
     "baseScopes": "api",
     "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",

@@ -310,9 +310,9 @@ The important fields for EmailEngine are:
 - `private_key`: Maps to **Private key** in EmailEngine (`serviceKey`)
 - `project_id`: Maps to **Google Cloud project ID** in EmailEngine (`googleProjectId`, used for Gmail push notifications)
 
-## Step 6: Enable Gmail API (Optional)
+## Step 6: Enable Gmail API
 
-Enabling the Gmail API is not needed for the IMAP and SMTP connection: EmailEngine obtains a token for the impersonated user with a signed JWT and logs in to `imap.gmail.com` and `smtp.gmail.com` with IMAP and SMTP `XOAUTH2`. Enable it if you want the Gmail scopes listed on the consent screen or use the same project for a [Gmail API OAuth2 application](/docs/accounts/gmail/gmail-api).
+Required for the **Gmail API** connection. Not needed for the IMAP and SMTP connection: EmailEngine obtains a token for the impersonated user with a signed JWT and logs in to `imap.gmail.com` and `smtp.gmail.com` with IMAP and SMTP `XOAUTH2`. Enable it if you want the Gmail scopes listed on the consent screen or use the same project for a [Gmail API OAuth2 application](/docs/accounts/gmail/gmail-api).
 
 Navigate to **APIs & Services** > **Enabled APIs & services** and click **Enable APIs and services**.
 

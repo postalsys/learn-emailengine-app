@@ -167,7 +167,7 @@ The form is split into cards, top to bottom. Which cards appear depends on the p
   - **Custom**: extra scopes, typed in one at a time (`extraScopes`)
   - **Left out**: default scopes not to request (`skipScopes`)
 
-  The card's footer counts the scopes, has a **Copy all** button, and says where to grant them at the provider (the Data Access page of the Google Auth Platform, API permissions in the Microsoft Entra app registration, or domain-wide delegation in the Google Workspace admin console), and which Google APIs to enable in the project. Mail.ru has no Access card; its scope lists are plain text fields in a collapsible **Custom scopes** section
+  The card's footer counts the scopes, has a **Copy all** button, and says where to grant them at the provider (the Data Access page of the Google Auth Platform, API permissions in the Microsoft Entra app registration, or domain-wide delegation in the Google Workspace admin console), and which Google APIs to enable in the project. Mail.ru has nothing to paste: its footer names the Mail.ru application setting that grants mailbox access instead, and has no **Copy all** button
 - **Credentials**: **Client ID** (Gmail, Mail.ru) or **Application (client) ID** (Outlook), and **Client secret**, both from the provider console. The secret field is masked, with buttons to show and copy the value. Outlook apps also have:
   - **Azure cloud environment**: the worldwide cloud unless the tenant lives in a US Government or China cloud. Stored as `cloud`
   - **Supported account types** (Outlook delegated): a dropdown with **Work, school and personal Microsoft accounts** (`common`, the default for a new app), **Work and school accounts from any organization** (`organizations`), **Personal Microsoft accounts only** (`consumers`), and **Work and school accounts from one organization**, which reveals a **Directory (tenant) ID** field. Stored as `authority` in the API
@@ -292,7 +292,7 @@ The `offline_access` scope allows EmailEngine to refresh access tokens in the ba
 - **Outlook**: EmailEngine adds `offline_access` to every scope set it requests
 :::
 
-### Additional Scopes
+### Custom Scopes
 
 You can add extra scopes if you want to use OAuth2 tokens for other APIs:
 
@@ -302,21 +302,21 @@ You can add extra scopes if you want to use OAuth2 tokens for other APIs:
 https://www.googleapis.com/auth/drive.readonly
 ```
 
-Enter them in the **Custom** row of the app form's **Access** card, one scope at a time (Enter, comma or space adds the typed scope). Mail.ru apps use the **Additional scopes** field of the collapsible **Custom scopes** section instead, one scope per line. The API field is `extraScopes`.
+Enter them in the **Custom** row of the app form's **Access** card, one scope at a time (Enter, comma or space adds the typed scope). The API field is `extraScopes`.
 
 Calendar, contacts and tasks access does not need custom scopes: choose a level on the **Calendars**, **Contacts** or **Tasks** row of the Access card, and EmailEngine requests the matching scopes. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
-:::warning[Microsoft Additional Scopes]
-A Microsoft access token is issued for one resource, so an app cannot mix the two resource endpoints. With **IMAP and SMTP** as the base scope, every additional scope must come from `https://outlook.office.com/`; with **MS Graph API** as the base scope, every additional scope must come from `https://graph.microsoft.com/`. The form does not validate the list; a mixed list is rejected by Microsoft when the user is sent to authorize. So a token that is meant to reach other Graph APIs (files, for example) needs an app with the MS Graph API connection.
+:::warning[Microsoft custom scopes]
+Microsoft issues an access token for one resource: the resource of the first scope requested, which is always the base scope's mail scope. The user consents to every scope in the list, but the token of an **IMAP and SMTP** app is an `outlook.office.com` token, so a custom `https://graph.microsoft.com/` scope on such an app is granted without the account token ever carrying it. A token that is meant to reach other Graph APIs (files, for example) needs an app with the **MS Graph API** connection. Calendar, contacts and tasks access on an IMAP app is the exception that EmailEngine handles itself: it redeems the refresh token for a separate Graph token.
 :::
 
 [Learn more about using tokens for other APIs](./oauth2-token-management)
 
-### Disabled Scopes
+### Left Out Scopes
 
 If Google/Microsoft requires narrower scopes, you can leave out the default wide scope. For a Gmail API or MS Graph API app, the **Mail** level of the Access card (**Read only**, **Read and send**, **Send only**) does this for you, adding the narrower scopes and leaving out the wide one.
 
-Add the scope to the **Left out** row of the app form's **Access** card (Mail.ru: the **Disabled scopes** field of the **Custom scopes** section, one scope per line). The API field is `skipScopes`:
+Add the scope to the **Left out** row of the app form's **Access** card. The API field is `skipScopes`. A Mail.ru app cannot leave out `mail.imap` or `offline_access`: EmailEngine refuses every sign-in without them, so saving such an app is refused:
 
 ```
 https://mail.google.com/

@@ -231,7 +231,7 @@ curl https://emailengine.example.com/v1/oauth2 \
 
 ### Verify the Setup
 
-Before adding accounts, use the **Verify setup** button on the OAuth2 app's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify), both since v2.68.0) to test the configuration. The verifier obtains a client-credentials token and - if you provide a test mailbox address - reads that user's `id`, `mail`, and `userPrincipalName` from Microsoft Graph, which is what `User.Read.All` is granted for. Each step is reported as passed, failed, or skipped with a hint for fixing failures.
+Before adding accounts, use the **Verify setup** button on the OAuth2 app's page (or [`POST /v1/oauth2/{app}/verify`](/docs/api/post-v-1-oauth-2-app-verify), both since v2.68.0) to test the configuration. The verifier obtains a client-credentials token and, if you provide a test mailbox address, reads that mailbox's inbox through Microsoft Graph, which needs the Mail application permissions and admin consent (a 403 says which is missing, a 404 that the mailbox is not in the tenant). It then reads the mailbox owner's profile for the account locale: that step needs `User.Read.All` and is reported as skipped without it, since accounts connect either way. Each step is reported as passed, failed, or skipped with a hint for fixing failures.
 
 ## Step 6: Add Email Accounts
 

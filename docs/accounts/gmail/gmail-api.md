@@ -293,7 +293,7 @@ The form is a column of cards:
 - **Application:** Give it a descriptive name (e.g., "Gmail API OAuth2")
 - **Connection:** Select **Gmail API**. The connection is fixed once the app is created
 - **Access:** Leave **Mail** at **Full access** (`gmail.modify`), or pick a narrower level, see [Configuring Limited Scopes](#configuring-limited-scopes). The **Calendars**, **Contacts** and **Tasks** rows are **Off** by default
-- **Credentials:** Click **Load from the client JSON file...** and select the **user OAuth credentials** file (the one whose name starts with `client_secret_`). This fills in the client ID, the client secret and the **Google Cloud project ID**. Verify that **Redirect URL** matches exactly what you entered in Google Cloud
+- **Credentials:** Click **Load from the client JSON file...** and select the **user OAuth credentials** file (the one whose name starts with `client_secret_`). This fills in the client ID and the client secret, and the **Google Cloud project ID** field of the **Change notifications** card. Verify that **Redirect URL** matches exactly what you entered in Google Cloud
 - **Change notifications:** Choose **Real time with Cloud Pub/Sub** and select the Pub/Sub application from Step 6, or **No Pub/Sub** to have each account checked about every 10 minutes instead. Only Pub/Sub applications of the same **Google Cloud project ID** are listed
 - **Sign-in:** **List in the hosted authentication form** (checked by default for a new app), the optional **Title in the form**, and **Accept only Google Workspace accounts**, described under [Configure OAuth2 Settings](./gmail-imap#configure-oauth2-settings) on the IMAP/SMTP page
 
