@@ -794,7 +794,7 @@ When `revoke` is set, the response reports the outcome under `revocation` (since
 | `ProviderRefused` | The provider answered with an error | No, `502` |
 | `RequestFailed` | No answer from the provider | No, `502` |
 
-Revocation is implemented for individual Gmail grants, on both Gmail IMAP and Gmail API accounts. A Microsoft grant cannot be revoked through an API, so `revoke=required` always refuses to delete a Microsoft account; use `revoke=true` there, and have the user remove the application at https://myapps.microsoft.com.
+Revocation is implemented for individual Gmail grants, on both Gmail IMAP and Gmail API accounts, and since v2.97.1 for Mail.ru grants. Mail.ru confirms a revocation even for a token it no longer knows, so for Mail.ru `revoked` means the request was accepted. A Microsoft grant cannot be revoked through an API, so `revoke=required` always refuses to delete a Microsoft account; use `revoke=true` there, and have the user remove the application at https://myapps.microsoft.com.
 
 A refused `revoke=required` request answers with the code `RevocationNotConfirmed` and carries the outcome in `info.revocation`:
 

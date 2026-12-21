@@ -24,8 +24,10 @@
  *   EE_DAV_URL   CalDAV/CardDAV base URL for docs-demo-account (optional)
  *   EE_DAV_USER, EE_DAV_PASS  its credentials
  *
+ *   EE_ONLY      "mailru" to capture only the Mail.ru app shots
+ *
  * Output: static/img/screenshots (pim-*, suppression-*, token-audit-log, processing-*,
- * account-subconnections) and static/img/screenshots/providers (Gmail app forms).
+ * account-subconnections) and static/img/screenshots/providers (Gmail and Mail.ru app forms).
  */
 
 const path = require('path');
@@ -164,6 +166,24 @@ async function captureProviderForms(page) {
     await page.goto(`${EE_URL}/admin/config/oauth/new?provider=gmailService`, { waitUntil: 'load' });
     await page.fill('input[name="name"]', 'Workspace service account');
     await shot(page, 'providers/gmail-service-app-form.png', { tall: true });
+}
+
+// The Mail.ru app form and the page of a registered app, which carries the Mail.ru setup steps. The
+// app is deleted again, so later shots of the account type list do not show it
+async function captureMailRu(page, context) {
+    await page.goto(`${EE_URL}/admin/config/oauth/new?provider=mailRu`, { waitUntil: 'load' });
+    await page.fill('input[name="name"]', 'Mail.ru');
+    await page.fill('input[name="clientId"]', '0123456789abcdef0123456789abcdef');
+    await page.fill('input[name="clientSecret"]', 'example-client-secret');
+    await page.fill('input[name="redirectUrl"]', GMAIL_APP.redirectUrl);
+    await shot(page, 'providers/mailru-app-form.png', { tall: true });
+
+    await page.locator('button[type="submit"]', { hasText: 'Register app' }).click();
+    await page.waitForURL(/\/admin\/config\/oauth\/app\//);
+    const appId = await page.locator('#appIdValue').inputValue();
+    await shot(page, 'providers/mailru-app-page.png', { tall: true });
+
+    await api(context, 'DELETE', `/oauth2/${encodeURIComponent(appId)}`);
 }
 
 async function stagePim(context) {
@@ -308,7 +328,12 @@ async function main() {
     const page = await context.newPage();
     try {
         await login(page);
+        if (process.env.EE_ONLY === 'mailru') {
+            await captureMailRu(page, context);
+            return;
+        }
         await captureProviderForms(page);
+        await captureMailRu(page, context);
         if (EE_DAV_URL) {
             await capturePim(page, context);
         } else {

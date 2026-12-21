@@ -92,10 +92,11 @@ EmailEngine supports OAuth2 for:
 
 - **IMAP/SMTP with OAuth2** - Standard protocols with OAuth2 authentication
 
-**Required Scopes:**
+**Scopes:**
 
-- `userinfo` - Basic user profile
-- `mail.imap` - IMAP access
+- `userinfo` - Basic user profile and email address
+- `mail.imap` - IMAP, POP3 and SMTP access. Granted only when the application's **Access mailbox with IMAP, POP and SMTP** setting is on; the Mail.ru console has no other scope settings
+- `offline_access` - A refresh token, requested with `prompt=consent` (since v2.97.1)
 
 [Mail.ru OAuth2 Setup](./mail-ru)
 

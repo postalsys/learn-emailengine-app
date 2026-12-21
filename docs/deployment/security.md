@@ -172,6 +172,7 @@ Required based on which OAuth2 providers you use:
 | Domain | Port | Purpose |
 |--------|------|---------|
 | `oauth.mail.ru` | 443 | OAuth2 token exchange, refresh, and user info retrieval |
+| `o2.mail.ru` | 443 | OAuth2 grant revocation (since v2.97.1) |
 
 #### Optional Feature Domains
 
