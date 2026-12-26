@@ -49,7 +49,7 @@ Download a pre-built binary from the [installation guide](/docs/installation):
 
 **Available formats:**
 
-- Compiled binaries (Linux, macOS, Windows)
+- Compiled binaries (Linux, macOS on Apple Silicon, Windows)
 - Docker images
 - Source distribution
 

@@ -466,8 +466,7 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 | File                          | Short URL (Latest)                             | Versioned URL Format                                            | Full GitHub URL                                                                       |
 | ----------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **macOS PKG (Intel)**         | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.82.0/emailengine.pkg     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.pkg     |
-| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine-arm.pkg | https://go.emailengine.app/download/v2.82.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
+| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.82.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
 | **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.82.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
 | **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.82.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
 | **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.82.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
@@ -487,9 +486,7 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 **Important Notes:**
 
-- **PKG installers (macOS only):** Architecture-specific binaries
-  - `emailengine.pkg` - Intel x86
-  - `emailengine-arm.pkg` - Apple Silicon (M1 and newer)
+- **PKG installer (macOS only):** Apple Silicon (M1 and newer) only, Intel Macs are no longer supported (December 2026). Link the latest version as `https://go.emailengine.app/emailengine.pkg`, which redirects to the `emailengine-arm.pkg` release asset. Versioned URLs must keep the `emailengine-arm.pkg` name: under a version, `emailengine.pkg` is the old Intel build
 - **Binary (Linux only):** `emailengine.tar.gz` - Linux x86 only (no ARM binary available)
 - **Source distribution:** `source-dist.tar.gz` - Platform-independent, requires Node.js 20+ (per `engines` in the EmailEngine package.json; 24+ recommended), works on any platform
 - **Windows:** `emailengine.exe` - Windows executable (NOT `emailengine-win-x64.exe`)

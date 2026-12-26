@@ -81,11 +81,11 @@ Install on any distribution.
 
 #### [macOS Installation](/docs/installation/macos)
 
-Install on macOS (Apple Silicon or Intel).
+Install on a Mac with Apple Silicon (M1 or newer).
 
 **Methods:**
 
-- PKG installer - signed and notarized package, one per architecture
+- PKG installer - signed and notarized package
 - Source installation
 
 **Best for:** Development, testing, local deployments

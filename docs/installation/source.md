@@ -217,6 +217,8 @@ sudo journalctl -u emailengine -f
 
 ### macOS Installation
 
+These steps are for Macs with Apple Silicon (M1 or newer).
+
 #### Prerequisites
 
 Before installing EmailEngine from source, you need Node.js and Redis:
@@ -267,7 +269,7 @@ Create `~/Library/LaunchAgents/com.emailengine.plist`:
     <string>com.emailengine</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/bin/node</string>
+        <string>/opt/homebrew/bin/node</string>
         <string>/opt/emailengine/app/server.js</string>
     </array>
     <key>WorkingDirectory</key>
@@ -282,14 +284,14 @@ Create `~/Library/LaunchAgents/com.emailengine.plist`:
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/usr/local/var/log/emailengine.log</string>
+    <string>/opt/homebrew/var/log/emailengine.log</string>
     <key>StandardErrorPath</key>
-    <string>/usr/local/var/log/emailengine.error.log</string>
+    <string>/opt/homebrew/var/log/emailengine.error.log</string>
 </dict>
 </plist>
 ```
 
-On Apple Silicon, Homebrew installs Node under `/opt/homebrew/bin/node` and `/usr/local/var/log` may not exist. Run `which node` and adjust both the interpreter path and the log paths before loading the agent.
+The paths assume Node.js and Redis were installed with Homebrew. If you installed Node.js another way, run `which node` and adjust the interpreter path, and make sure the log directory exists, before loading the agent.
 
 Load and start:
 ```bash
