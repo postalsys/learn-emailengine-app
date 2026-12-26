@@ -16,7 +16,7 @@ import Export from "@theme/ApiExplorer/Export";
 
 <span
   className={"theme-doc-version-badge badge badge--secondary"}
-  children={"Version: 2.96.0"}
+  children={"Version: 2.98.0"}
 >
 </span>
 
@@ -36,6 +36,8 @@ Every request needs an access token, passed either as an `Authorization: Bearer 
 Requests against the same email account are processed sequentially to keep its state consistent, so simultaneous calls for one account queue up behind each other. Long-running operations can be given more room with the `x-ee-timeout` header, in milliseconds.
 
 Every failure returns the same JSON envelope: a numeric `statusCode`, a short `error` label and a human-readable `message`. Each endpoint therefore documents only which status codes it can return and what they mean.
+
+Every response carries an `X-Request-Id` header. It is the `req.id` of the records EmailEngine logged for that request, so include it when reporting a failed call.
 
 Full documentation: https://learn.emailengine.app/
 

@@ -19,6 +19,10 @@ EmailEngine can be installed on macOS using two methods:
 
 A Mac with Apple Silicon (M1 or newer). The figures on the [installation overview](/docs/installation#system-requirements) apply: 2 GB of memory to evaluate, 4 to 8 GB for production. The packaged binary bundles a Node.js 24 runtime, so it runs on any macOS release that Node.js 24 supports.
 
+:::note[Intel Macs]
+Version 2.98.0 is the last one with an installer for Intel Macs. You can still [download it](https://go.emailengine.app/download/v2.98.0/emailengine.pkg). To run a newer version on an Intel Mac, use the [Docker image](/docs/installation/docker) or run EmailEngine from [source](/docs/installation/source).
+:::
+
 ### Required Software
 
 - **Redis** (install via Homebrew), stand-alone, with `maxmemory-policy noeviction`
