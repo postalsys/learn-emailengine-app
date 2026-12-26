@@ -260,7 +260,7 @@ A `permissions` record narrows a token below its scope. It only ever subtracts: 
 }
 ```
 
-Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1, `webhook-deliveries` of 2.86.0, `webhook-routes` of 2.92.0 and `calendar`, `contacts` and `tasks` of 2.93.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
+Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups that existed when this form shipped (`account`, `mailbox`, `message`, `submit`, `outbox`, `export`, `template`, `blocklist`, `webhook`, `gateway`, `events`, `diagnostics` and `logs`). The groups added later, the five instance groups of 2.80.1, `webhook-deliveries` of 2.86.0, `webhook-routes` of 2.92.0, `calendar`, `contacts` and `tasks` of 2.93.0 and `webhook-target` of 2.99.0, are not implied by an absent `groups` axis and have to be named, so a record written for 2.79 keeps exactly the reach it had.
 
 **Exact pairs** (since EmailEngine 2.80.1). `grants` lists the (action, group) pairs the token may perform, for a narrowing the two axes cannot express, such as reading one section while writing another. It stands alone: a record that sets `grants` beside `actions` or `groups` is refused.
 
@@ -301,14 +301,15 @@ Omit `actions` to allow every action. Omit `groups` to allow the thirteen groups
 | `export` | Bulk export an account. One call archives every folder, so this is separate from message access |
 | `template` | Manage stored email templates |
 | `blocklist` | Manage suppression lists |
-| `webhook` | Read webhook route definitions, and since 2.86.0 send a test event to a configured target (`POST /v1/webhooks/test`). Creating or changing a route is `webhook-routes` |
+| `webhook` | Read webhook route definitions, since 2.86.0 send a test event to a configured target (`POST /v1/webhooks/test`), and since 2.99.0 check whether a route's filter selects an event. Creating or changing a route is `webhook-routes` |
 | `gateway` | Read, verify and delete SMTP gateways. Creating or editing one is `provisioning`, because it can redirect where stored relay credentials are sent |
 | `events` | Subscribe to the instance-wide change stream, which covers every account |
-| `diagnostics` | Read statistics and service status, the delivery test result, the Pub/Sub status, credential-free autodiscovery (`GET /v1/autoconfig`) and `/metrics` |
+| `diagnostics` | Read statistics, service status and since 2.99.0 the [instance health](/docs/advanced/monitoring#instance-health), the delivery test result, the Pub/Sub status, credential-free autodiscovery (`GET /v1/autoconfig`) and `/metrics` |
 | `logs` | Read, and since 2.86.0 clear, the per-account stored log. Entries are the protocol or API trace, so they include folder names and message subjects |
-| `webhook-deliveries` | List, retry and remove webhook deliveries that failed for good. A retry sends the stored payload, message content included, to the target it was queued for. Since 2.86.0 |
+| `webhook-deliveries` | List, retry and remove webhook deliveries that failed for good, and since 2.99.0 list those still in the queue. A retry sends the stored payload, message content included, to the target it was queued for. Since 2.86.0 |
 | `webhook-routes` | Create, change, test and delete custom webhook routes (`POST /v1/webhookRoutes`, `PUT` and `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}`, `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`). A route sends events, message text included, to the URL it names. A token with a `permissions` record or an account binding writes the code-free filter only, never scripts, and only to hosts the `webhookRouteTargetHosts` setting lists; see [Custom webhook routes](/docs/webhooks/webhook-routing#restricted-credentials). Since 2.92.0 |
-| `settings` | Read and change instance settings and pause or resume the queues. A write reaches the global webhook target. The privileged keys below are refused. Since 2.80.1 |
+| `webhook-target` | Move the global webhook target (`PUT /v1/webhooks/target`), which receives the events of every account, message text included. Only to hosts the `webhookRouteTargetHosts` setting lists, and not while custom headers are set for the target; see [Changing the Global Target](/docs/api-reference/webhooks-api#changing-the-global-target). Since 2.99.0 |
+| `settings` | Read and change instance settings and pause or resume the queues. The privileged keys below, the global webhook target among them, are refused. Since 2.80.1 |
 | `oauth2` | Manage OAuth2 applications. Secrets are write-only, and a change can move where the provider sends authorization codes. Since 2.80.1 |
 | `license` | Read, apply and remove the license key. Since 2.80.1 |
 | `token` | List, inspect and revoke access tokens and read their audit logs. Cannot create tokens. Since 2.80.1 |
@@ -321,7 +322,9 @@ Every operation in the [API reference](/docs/api/emailengine-api) publishes the 
 
 Two operations stay in an `admin` group that no record may name: `POST /v1/tokens`, which mints a token, and `GET /v1/account/{account}/oauth-token`, which returns the account's live provider access token. A token with any `permissions` record, whatever it lists, is refused on both. That is what keeps a narrowed token from widening itself. Before 2.80.1 the `admin` group also held the settings, OAuth2 application, license, token and provisioning operations; they are grantable since, each in its own group.
 
-Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, custom webhook headers, the webhook route target hosts, hosted page markup, the MCP and audit switches, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
+Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, the global webhook target and its custom headers, the webhook route target hosts, hosted page markup, the MCP and audit switches, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
+
+A token that may not read the global webhook target does not learn its host from a failure either: since 2.99.0, a failed test, or a queued or failed delivery of the default webhook, gives such a token the HTTP status or the error code in place of the full message.
 
 A request refused by the record answers `403 Forbidden` with the message `Unauthorized permission`. The [audit log](#audit-log) records why: `action` or `group` for the two-axis form, `grant` for the pair form, `restricted` for the `admin` group.
 

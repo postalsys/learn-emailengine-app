@@ -101,6 +101,19 @@ Or without a display name:
 { "address": "john@example.com" }
 ```
 
+Since v2.99.0, a submission with an address that cannot be written into a message, such as one with an invisible character in it, is refused with `400` and the code `EENVELOPE`. The error names the address, with invisible characters escaped:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "Invalid email address \"bob\\u200b@example.net\"",
+  "code": "EENVELOPE"
+}
+```
+
+This covers `from`, `to`, `cc`, `bcc`, `replyTo` and `envelope`, and the address headers of a `raw` message sent without an `envelope`. The [SMTP server](/docs/sending/smtp-interface) refuses such a message with a `553` reply. A reply to all leaves out an address of the thread that cannot be used.
+
 An address is checked for valid syntax, and the whole address can be up to 254 characters long. The local part (before the `@`) has no length limit of its own. RFC 5321 suggests at most 64 octets there, but some services issue longer addresses and accept mail for them, task-creation addresses of project management tools among them. The same rule applies to the SMTP `envelope` addresses, the DSN `recipient`, and the addresses accepted by the [blocklist endpoints](/docs/sending/deliverability/suppression-lists).
 
 ### Examples

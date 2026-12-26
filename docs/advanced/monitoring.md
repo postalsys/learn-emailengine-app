@@ -22,6 +22,7 @@ EmailEngine exposes a health check endpoint, a stats endpoint, a Prometheus metr
 | ------ | ----- | -------------- |
 | Health check (readiness) | `GET /health`, `GET /health/ready` | None |
 | Liveness check | `GET /health/live` | None |
+| What needs attention (since v2.99.0) | [`GET /v1/instance/health`](#instance-health) | Token with the `api` scope |
 | Instance stats | `GET /v1/stats` | Access token |
 | Prometheus metrics | `GET /metrics` | Access token with the `metrics` scope |
 | Queue browser | `/admin/queues` | Admin login |
@@ -150,6 +151,89 @@ curl "https://emailengine.example.com/v1/stats" \
 ```
 
 `counters` covers the last hour by default; the `seconds` query parameter widens or narrows the window. The keys are `events:<event>`, `webhooks:success|fail`, `apiCall:success|fail` and `<queue>:success|fail`. `queues` reports the `notify` and `submit` queues (the `paused` count is always `0`, see [Queue Metrics](#queue-metrics)); releases before v2.82.0 also listed `documents`, the indexing queue of the removed Document Store. See the [stats endpoint reference](/docs/api/get-v-1-stats) for every field.
+
+### Instance Health {#instance-health}
+
+`GET /v1/instance/health` (since v2.99.0) lists what needs attention on the instance, and the state behind it:
+
+```bash
+curl "https://emailengine.example.com/v1/instance/health" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "status": "error",
+  "issues": [
+    {
+      "area": "webhooks",
+      "severity": "error",
+      "message": "Deliveries to the global webhook target are failing"
+    }
+  ],
+  "license": { "active": true, "paused": false, "overdue": false },
+  "workers": [
+    { "type": "main", "running": 1, "expected": null, "status": "healthy" },
+    { "type": "api", "running": 1, "expected": 1, "status": "healthy" },
+    { "type": "imap", "running": 4, "expected": 4, "status": "healthy" },
+    { "type": "webhooks", "running": 1, "expected": 1, "status": "healthy" },
+    { "type": "submit", "running": 1, "expected": 1, "status": "healthy" },
+    { "type": "export", "running": 1, "expected": 1, "status": "healthy" }
+  ],
+  "queues": [
+    { "queue": "notify", "paused": false, "waiting": 0, "delayed": 2, "active": 0, "failed": 0 },
+    { "queue": "submit", "paused": false, "waiting": 0, "delayed": 0, "active": 0, "failed": 0 }
+  ],
+  "webhooks": {
+    "enabled": true,
+    "targetSet": true,
+    "lastError": {
+      "event": "messageNew",
+      "code": "ECONNREFUSED",
+      "statusCode": null,
+      "time": "2026-12-26T14:11:20.784Z"
+    }
+  },
+  "aiProcessing": { "enabled": false, "keySet": false, "lastError": null },
+  "servers": [
+    { "server": "smtp", "enabled": false, "state": "disabled" },
+    { "server": "imapProxy", "enabled": false, "state": "disabled" }
+  ],
+  "tls": {
+    "provisioning": "acme",
+    "certificates": [
+      {
+        "serviceHostname": true,
+        "source": null,
+        "status": "Not requested",
+        "severity": "neutral",
+        "validTo": null
+      }
+    ]
+  },
+  "oauth2Apps": { "failing": 0, "secretsExpiring": 0 }
+}
+```
+
+`status` is the worst severity among the `issues`: `error`, `warning`, or `ok` when the list is empty. An issue names the part of the response it is about in `area`:
+
+| Area | Severity | Reported when |
+|------|----------|---------------|
+| `license` | `error` | EmailEngine is paused by its license, or the subscription payment is overdue |
+| `license` | `warning` | There is no active license |
+| `workers` | `error` | Fewer workers of a kind are running than configured, or a worker is `critical` or `unresponsive` |
+| `workers` | `warning` | A worker is `unhealthy`, or `recentlyRestarted`, which most likely followed a crash |
+| `queues` | `warning` | The `notify` or `submit` queue is paused |
+| `webhooks` | `error` | Webhooks are enabled and the last delivery to the global target failed |
+| `aiProcessing` | `warning` | AI processing is enabled and its last request failed |
+| `servers` | `error` | The SMTP server or the IMAP proxy is enabled but not running |
+| `tls` | `warning` or `error` | A certificate needs attention, for example because it is about to expire |
+| `oauth2Apps` | `error` | A provider refuses the token requests of an OAuth2 application |
+| `oauth2Apps` | `warning` | The client secret of a Microsoft application has expired or expires soon |
+
+Individual accounts are not covered: an account that cannot sign in shows in the `connections` of [`GET /v1/stats`](#instance-stats). Webhook targets, hostnames, application names and keys are left out of the response, and a failure is given by its error code and HTTP status only.
+
+The request needs a token with the `api` scope, and `read` on `diagnostics` when the token has a [permissions record](/docs/api-reference/access-tokens#permissions). It is not a liveness probe: the answer is `200` whatever the `status` says. Use [`/health/ready` and `/health/live`](#health-check-endpoints) for those. See the [endpoint reference](/docs/api/get-v-1-instance-health) for every field.
 
 ## Prometheus Metrics
 

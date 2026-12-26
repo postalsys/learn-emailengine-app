@@ -325,7 +325,70 @@ Posts a `test` event to the route's target with the route's custom headers, sign
 
 A successful test answers `success: true` and the `duration` in milliseconds. A route without a target URL answers `success: false` with the code `NoWebhookTarget`. This needs the `write` grant on `webhook-routes`. [`POST /v1/webhooks/test`](/docs/api/post-v-1-webhooks-test) with `webhookRoute` set to the route's id sends the same test under the `webhook` group.
 
-### 7. Delete Webhook Route
+### 7. Check a Route Filter {#check-a-route-filter}
+
+**Endpoint:** `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/check` (since v2.99.0)
+
+[Detailed API reference](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-check)
+
+Tells whether the stored filter of a route selects an event, without delivering anything. Send `event` to check a sample of that event, from an account the route covers:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYAAAABAA/check" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "event": "messageNew" }'
+```
+
+```json
+{
+  "enabled": true,
+  "webhooksEnabled": true,
+  "matches": false,
+  "reason": "condition 1 does not hold: data.subject contains \"invoice\""
+}
+```
+
+Or send `payload`, a whole event as a webhook carries it:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/webhookRoutes/webhookRoute/AAABgS-UcAYAAAABAA/check" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "payload": {
+      "event": "messageNew",
+      "account": "user123",
+      "path": "INBOX",
+      "data": {
+        "subject": "Your invoice 2041",
+        "from": { "address": "billing@example.net" }
+      }
+    }
+  }'
+```
+
+An event the filter selects comes back as the `body` the receiver would get, after the route's `fields` or `template`:
+
+```json
+{
+  "enabled": true,
+  "webhooksEnabled": true,
+  "matches": true,
+  "body": {
+    "event": "messageNew",
+    "account": "user123",
+    "data": {
+      "subject": "Your invoice 2041",
+      "from": { "address": "billing@example.net" }
+    }
+  }
+}
+```
+
+`matches` is about the filter alone. The route delivers only while `enabled` and `webhooksEnabled` are both `true`. A route that runs scripts cannot be checked and answers `400`. This needs the `read` grant on `webhook`.
+
+### 8. Delete Webhook Route
 
 **Endpoint:** `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since v2.92.0)
 
@@ -354,6 +417,34 @@ The webhook endpoint must:
 - Be reachable from the EmailEngine host. By default, link-local addresses are blocked and redirects are not followed; see [`EENGINE_WEBHOOK_EGRESS_POLICY`](/docs/configuration/environment-variables#webhook-delivery)
 - Respond within the delivery timeout, 30 seconds by default (`EENGINE_WEBHOOK_TIMEOUT`)
 - Return a `2xx` status code for success. Anything else, or a timeout, counts as a failed attempt. A redirect is refused rather than followed, and is not retried (since v2.75.0)
+
+#### Changing the Global Target {#changing-the-global-target}
+
+The global target is the `webhooks` setting. An unrestricted token changes it with [`POST /v1/settings`](/docs/api/post-v-1-settings). A token with a [permissions record](/docs/api-reference/access-tokens#permissions) is refused that key, and uses `PUT /v1/webhooks/target` (since v2.99.0) with the `write` grant on `webhook-target` instead:
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/webhooks/target" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "targetUrl": "https://hooks.example.com/emailengine" }'
+```
+
+```json
+{
+  "updated": true,
+  "webhooksEnabled": true
+}
+```
+
+`updated` is `false` when the URL was the target already. `webhooksEnabled` tells whether webhooks are on, which this request does not change. The new target receives the events of every account that has no webhook URL of its own, including events already in the queue.
+
+For a restricted token:
+
+- the URL has to be `https` and its host listed in the [`webhookRouteTargetHosts`](/docs/webhooks/webhook-routing#allowed-target-hosts) setting (`TargetHostNotAllowed`), and it cannot be the EmailEngine instance itself (`SelfTarget`)
+- the request is refused while custom headers are set for the global target (`CustomHeadersSet`), because they would be sent to the new receiver
+- deliveries to the new target follow no redirects and leave out the custom headers of accounts, until an administrator saves the **Configuration** > **Webhooks** page or an unrestricted token sets the target
+
+These refusals answer `403` with the code in the body.
 
 ### Event Filters
 
@@ -769,6 +860,48 @@ curl -X POST https://your-app.com/webhook \
 - No response within the timeout (30 seconds by default)
 - Non-`2xx` status code
 - Signature verification failing on your side because the body was re-serialized before hashing
+
+**See what has not been delivered yet** (since v2.99.0):
+
+```bash
+curl "https://emailengine.example.com/v1/webhooks/queued?state=delayed" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "total": 1,
+  "page": 0,
+  "pages": 1,
+  "scanLimited": false,
+  "deliveries": [
+    {
+      "id": "1543",
+      "event": "messageNew",
+      "eventId": "4f0c73e2-ea28-4304-b214-f6bc9118d93d",
+      "account": "user123",
+      "path": "INBOX",
+      "messageId": "<test123@example.com>",
+      "route": null,
+      "created": "2026-12-26T14:11:20.775Z",
+      "attemptsMade": 1,
+      "attempts": 10,
+      "error": {
+        "message": "connect ECONNREFUSED 203.0.113.10:443",
+        "code": "ECONNREFUSED",
+        "statusCode": null,
+        "permanent": false
+      },
+      "state": "delayed",
+      "nextAttempt": "2026-12-26T14:21:20.776Z"
+    }
+  ]
+}
+```
+
+One request lists one `state`: `waiting` (the default) for a free worker or a paused queue, `delayed` until a retry or a [penalized target](/docs/webhooks/overview#delivery-and-retries) is due, or `active`, being sent now. `route` is `null` for the default webhook. `account` and `webhookRoute` narrow the list; with either, only the head of the state is scanned, and `scanLimited` is `true` when the scan stopped before the end. The event payload is not included.
+
+[`GET /v1/webhooks/queued`](/docs/api/get-v-1-webhooks-queued) covers every account and [`GET /v1/account/{account}/webhooks/queued`](/docs/api/get-v-1-account-account-webhooks-queued) one, which a token bound to that account can use. Both need the `read` grant on `webhook-deliveries`. Deliveries that were given up on are listed by [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed).
 
 Failed deliveries are retried up to 10 times with exponential backoff. The **Webhooks queue** on the dashboard shows what is waiting and what has failed; see [Delivery and Retries](/docs/webhooks/overview#delivery-and-retries).
 

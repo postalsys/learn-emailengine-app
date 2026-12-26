@@ -1,0 +1,70 @@
+---
+id: get-v-1-account-account-webhooks-queued
+title: "List queued webhook deliveries of an account"
+description: "Lists the webhook deliveries that have not been made yet, one queue state at a time. Each entry says what the event is about, when a delayed one is due and why its last attempt failed; the event payload itself is not included. With an account or a route filter only the head of the state is scanned, and `scanLimited` says when the scan stopped before the end."
+sidebar_label: "List queued webhook deliveries of an account"
+hide_title: true
+hide_table_of_contents: true
+api: eJztW21zG7cR/is798meOVIkZSU10zcmplt1bMWx5Lpt4gnBw5JEdQecARwpRsP/3lkA9yaeTFqV22amn0zf4RaL3cXusy+6jVSOmlmh5DmPxtES7V+HkyRRhbThn/c4Xyl1bX4osEAexRFHk2iR0zfROHoljDVgVwgbvxA4pmKNWiA9ZhZWbI0glYU5ooSMcYQt2hiURPhIRMFYZhGYBQZWZNiHKUtWgNLqLRi2NbAhOrQHrlFaEAbYXBU2hs0KJTDakm2RO5LCAC8QmOSwWW1BWAMpMxaYtZjlFhZMpMi/aZDL2TZVjNNSTBdEgLgVMkkLjrwP74VdAZPAvEBAaWCgVWERFiK1qEHJdOsIrpBxUAv3259KGDAJkxJ57Hia0f9eiUxY5LPydCj9FwmTYKzKc+Qwx4XS6NmUvB/FUc40y9CiNtH4x9tIsgyjcXTTQ+yR2FRhozgSpBRiA3UURyZZYcai8W1ktzmtFtLi0r1qq/EtfizQWAiEQEjIRJoKg4mS3PThLRMGvaITlWV0lHItm6u1Z3Q6vfjT+cX056vz19Pv310BxwUrUgsLJ7JUyWVPF1IKuQTtN/wGGKxZWiDMMVUbR6X8asVIE4CLBSZ0NLxhWZ5iND4dDAaDOMqEFFmRRWP6zW78769H9HKw+/UdcBdXOg2WVqozZ3bVpUxjtZDLPV2+k+JjgSA4SisWArVjzxlSxkQKNfVKolFhUA9Hp5GT5CuUS7uKxqOzr+LoppcouUZt3cZaZNHY6gJ3exI+flsSjdDIA6X63DlbYnnojwXq7eeY8Bu2RJBFNkcNT35BrUBIjjd08YyCwiAMHEcLoQ1d+iU+bYpgQPScXrxBdRnXcPDsN2dff7V39IdsfefYl+KXhx/9z2oDGZNb5zPJ8eaoIQizOuCoecJR84jD1hE7Ls/99BuncP7u4BHusdn3K5GsWqFDQSqMHcNsw4QVcjkLl2yhEWGj9DXJWunwNGeFQe7jydMYZiEizKCQlmwPNFI08WtRMrr4HCzTS7QhZMT0dsYSK9Y4i2GOdIsNBQgtlisLUm1aVyZsETWkGgVeaZ0kaf7YeFKv93tEH/bk/CuRQkPpIei/pWj4UN0ThKhDaOP0LpAKA0lhrMoqgKHDZrUqJpPJt8vL3rtk8vcJ/Z5M9hzZnqwftuvuQxxZtqQIHJXIKPpALs3kSho0dNzRYED/3A1AttDSOC0tkXZxauIduImCfaKkRemcLsvzVCQOpJ380xCx233Zqvk/fZTMNUE6KzwrVlmWfo4HyZhNVqTzcNWbch6OdrH30YcJfldo7cHVEuHJoDdnZGrOLbbdbiBpjqB5RYfxFPci2HBHBldBqwa1uVIpMrlPTRdYAsiA4zbMgJM2cgfWDoCyEukFRdYKbDK2YKlBZ33V25o3pjWjqyIsZuawNgU/fJte+H22cP6idUeGZ89Oo10cOcx7hEMOVukhslvbpJahMWyJF7ipaJ4fwdzU4/cKIsTAjPcuQraSiIDJW3smz9hozr/G3ik7G/Sezc94jw34sDd6vmCj5DmO5l8lURzJIk3ZnL7w6KJCUwe5CxlPR6ZxD1ba28ohtYP7vFQpR31om/OLb7//W9cmQfbHyPu1X9o7f1Haavj40Oa/tWjscHT6x/Con6js913MeLfYYbl3LhvB6g6H2nS+W3f/Fkr34aJI0wo+lnC5/NDHqz1mHnJZ3rd4uXNjOqLKLg6B7/MI0zfhUFWyF94olzWgBryhTLrFwCX5GKvgMmXJ9b7wd3FkhXUrX7qkNmxaegAflHdxlGhkbZ9Ycb1QOmOEXDizPo3sgGaBY28upKOPZS2g5nU0GH3VGw56o+HV4DfjwWg8HPaHo8E/Oi+kT8XNa8aPCSWVRyu/c0WElvMfNKg+iCJLU7VpH8kR9aD2oLp/qOsY92DEY/BgrU9fbLmjz0tHnkwQb+zEc/7v6LSum1QX0GPAYKrBJSu7Qu3PZu5V+fPx2WD87LR/Ohh2qhy1Vvqwm3i/8nCso2LTvD9SWYdRKIF2VaWwFDmVlg56huADj8lK7mWnJYmyuOBfwYYKRiSwwsDZwEXdRPEj9puSlIDWxrWjIKKFRkiY1sIXuVqbT7/7/uLi7fTlu8vpiy7Re0a+U0fdtT9fXb0pWXdeChMk0wAmzQZ1OFzgTtjqcZOjs8FpV2hEnTHZxh6HoZlLWEjViSpS7gpzK0xzl1fvhY6lWKOEIgclAZlOt/s4bHfgjjkNRAeXRYcWUHZxkIxA8zbkDdFuR6ufdWUO53LNUkHgOS8s9Ny5CWhAXRCMwSVdwPSyyFBa49K4UIKqCpxceAnmzBhwNF1S0YdJahSJutCSNFw5fFe3MajJADQuXHLprcIRjslFbFzOmjCD4ZU/UDBXynfInms4XVILy4Q0NhRNCYZjyl3G++9kQG3p/bU6J3gndNcbPPh+uDvdsLBnrnJy19Pdc9VbFw1v2ujrW8Yh+JSoBnzH+o9yeQtMNm2IaDpRd6UiXVnyItie/8iX9YOvq83o+DTm6PO8qP9X4td6v9Ixts75U1VM+ymCrDDUdYAUjWNa0qXAjwVLCVVRpYskcY3bw5xcsAxLFhqyuF8UNUtVde/4/IACnbvhR+/Yh0vikBm4xm2oBlmV91JcY+q/jIErSyHSv5VobEc0sao/6DPONRrTcmD1PXJW9pJIRgfem+ND32tGZQfsaWSc4oa/rCEWigWwNRM+oDS5fc1EOlc3F8q+VIV0/HC0TKTm8I4TzgX9ZGnYK3zZ3q4PV/ueMPguL8jSMWaeF6g6asSNkAv1X2AlJHkNVu7X1F4IGu6HoElhV5SzJ/XNQx5CEUsSd7/UNUECA5kwRsglBQdnny4UbZjvqtFiwmmP59/vsPbFffzwkXz8O8kKu1Ja/IL8kZz8ay95YC2RtHTflla3/k879O91zFGKbr1zhV7BS82o6ofamQHZisvihamNEZ74b0yicozLvpAzk/M3EHwPmbbVIqEPnj6itbQO8sWN5fSRjOWl0nPBOcpHspSm8Xk9EOEA65BfuicH6V+58qjKPfKr9SsROfW+KiB5x0YIGlJnvsUSy0XJA/UG31QWdFxxqWFx3gS7WaICL3Xy3UPCpEutihxyJvQevzVJA1w1hwLu8H4beYLUD9HClQAc2bpO6mJ/y8jKL46R8bXwtebanTcFV265l3EFHo7SIiZNkDV5c95V7f1kCertvuKcOjNlcRLwxFG8JKmgOlPtCvYUI2rvgK5A5ksUYfleleK0P+gPh6f9YdsTOk/wwjmCTj84et7RxKGRjpRaDIA3ibMp8oZK+eZJuEAGKCf2oy6uFuD8X9NfPp5Da3L0hb3Z6PkjebMrpeA1ySvkOOaRvFqHdhxCtcd0wC79IEholbpUtia3EZKrDVkdtmu0p4PWHWAWXQOqy6DOunN7i5pwXwB0Hv71yEkVEm9ydCbun6okoaYaJegiRci1IoOigN/IyR/PsjpZ+3LmdfZo2XPF+KVnPNR0HsXEJhJEp8pK5XzpjKc8XHWoR853Wj6ytVnLnHexHzyrAh+dIgoPy+AXGja9O41Ri9IFVTfF5rLvFq04cvNSJU0aNmgs8rTrNR17UI8+Q7tSYaIxKvPu6GQ9PAlw8+Q2/NidBBLmpGpreM16Bgud0kSdtbkZn5y47AvlUkjsN1pje8L+uyo0TGnx1C0ujeWJxjxlSYgLW1rFElvU1vTu7aun7gQGk0ILu3VMzJFp1ATeo/GPH5qvL+k2+6vYXFQZAzFezmK4kqtbFMXhx8uyV6By9rHYbxRMyQJKPhvxa9fMbYO1NI/rEQQJ0dMZ9Z8/7w+Cc2KJc05hhKT52WWR50qTxu4XO8vzE1Otc2/I6P2TP+bKWJaarXFq2cVRKhIkq+3e8FV4+6kNOa5PXp1/N724nP48fT05f+WHAPv2xkZ7YyVN4rlWa8FdDfTt9PJqUaQkF5cRZUyypRuzaM7GmZia4ZyeB+dj/NRow9f7DzizDFiilTGQFakVeVrtp03/J/mTnLq6eFkDJgAcsG+txtiVginACI+g3IrZJOQGLm6M4VtnKfBb98nvZ+CnS90UkYTZHzzBn93b383uFKL7cEXPDTBNs7CmCJMVGtfq2pWfPOD0TIW15YCMm7hsyJPxTAT/u2AJulOWEALYklEt2ReZqRbWkqzbP0iRUh76SlrBUpr/UXCNmLtRYT+0myhphKEg6hoNRpCImURFcYulqetSu2njkrwfZC5ymOOK0DrSBLODpX141RwLrTA8UZJUnfRdi4zmSrSi/rhHjAiz5mhvKfZ4b3K11nXZKdJh1KgSxV8uv78AlGtMVY5jKv4VGWqRwKwO37MYGJiV0hZmLj7MIGVzTJ26GKyKjMk6Vs2Cfc6qYW2eK+HTLu2HZLhKfC/CT1n5PkEj+BvqH5EMPLthYtsPem8hQyZbZny3rSBh9rde0H7vnJfy6cO5G2lwAtT4sS/4rLQljYnS3LRsKlXLZaiJuspq1dowqpHtlc0ocjGuwlKWwMgaHJuuZlseOVyc0pmkyLTs3/VhLidUxmZMNpyTK7jfOxnm2iSyMUrbcj63NfT7/1z+f24uP0RawqEnecqES3xdOLkNwOPHaD2M4sZY97j+WaKPKI4C/vgQRytlLH12e0tzc+90utvRYz9ZSYCAC0P3kIe+5icM4WFj0Z1n8jAszBWXAMwBtOPZ+dSo8oFNw4j0Azf+lczWflIK5YDJA0Xw0EHbT3B0Z/63ZuwD/UcLXyv6LIN9UlaSnsLxf1LQyWLZ2ZTbJmsl6+XHO5rDDn8x83mc/u//TckndXfnL4daRuVXTFy3pvFur57QyrX+NL2Kdrt/AZPRASQ=
+sidebar_class_name: "get api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"List queued webhook deliveries of an account"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/v1/account/{account}/webhooks/queued"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Lists the webhook deliveries that have not been made yet, one queue state at a time. Each entry says what the event is about, when a delayed one is due and why its last attempt failed; the event payload itself is not included. With an account or a route filter only the head of the state is scanned, and `scanLimited` says when the scan stopped before the end.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-v-1-account-account-webhooks-queued.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-v-1-account-account-webhooks-queued.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-v-1-account-account-webhooks-queued.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

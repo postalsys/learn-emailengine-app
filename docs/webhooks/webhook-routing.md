@@ -618,7 +618,7 @@ A token bound to one account manages only routes bound to that account. A route 
 
 ### Allowed Target Hosts {#allowed-target-hosts}
 
-`webhookRouteTargetHosts` (since v2.92.0) lists the hosts restricted writers may point a route at. Set it under **Configuration** > **Webhooks** > **Webhook routes from access tokens**, one host per line, or with [`POST /v1/settings`](/docs/api/post-v-1-settings) using an unrestricted token:
+`webhookRouteTargetHosts` (since v2.92.0) lists the hosts restricted writers may point a route at, and since v2.99.0 also the hosts they may move the [global webhook target](/docs/api-reference/webhooks-api#changing-the-global-target) to. Set it under **Configuration** > **Webhooks** > **Webhook routes from access tokens**, one host per line, or with [`POST /v1/settings`](/docs/api/post-v-1-settings) using an unrestricted token:
 
 ```json
 {
@@ -1099,6 +1099,7 @@ See [messageNew](/docs/webhooks/messagenew) for the full list, and the page for 
 **Check the filter:**
 
 - Open the route form, expand **Test the filter with a sample event**, pick the event type, paste a payload from a real event if you have one, and click **Run test**. A skipped event comes with the reason, such as `the event is not about one of the listed folders` or `condition 2 does not hold: data.from.address ends with "@example.com"`
+- Over the API, [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/check`](/docs/api-reference/webhooks-api#check-a-route-filter) answers the same for a stored route (since v2.99.0)
 - A condition on a header needs that header in the `notifyHeaders` setting; a condition on `data.text` needs `notifyText`
 - A route that lists **Folders** never matches account or sending events, which are not about a folder
 
@@ -1125,7 +1126,7 @@ See [messageNew](/docs/webhooks/messagenew) for the full list, and the page for 
 - Go to **System > Queues**
 - Open the webhooks queue and check its **Failed** tab
 - Review error messages for delivery failures. The route page links straight to the route's failed and waiting deliveries
-- Over the API, [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists the failed deliveries with the reason the last attempt failed
+- Over the API, [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists the failed deliveries with the reason the last attempt failed, and [`GET /v1/webhooks/queued`](/docs/api/get-v-1-webhooks-queued) those that are still waiting (since v2.99.0)
 
 **Enable job retention:**
 

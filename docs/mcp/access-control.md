@@ -70,13 +70,15 @@ Create and delete on folders joined this table in v2.85.0, with the folder tools
 
 | Action | Sections it reaches |
 |--------|---------------------|
-| read | accounts, instance settings, OAuth2 applications, license, access tokens, account and gateway setup, SMTP gateways, webhook routes, suppression lists, templates, sending queue, statistics and status, connection logs, failed webhook deliveries |
-| create and modify | accounts, instance settings, OAuth2 applications, license, account and gateway setup, suppression lists, templates, sending queue (retry, send now), failed webhook deliveries (retry), webhook route setup (since v2.92.0) |
+| read | accounts, instance settings, OAuth2 applications, license, access tokens, account and gateway setup, SMTP gateways, webhook routes, suppression lists, templates, sending queue, statistics and status, connection logs, webhook deliveries |
+| create and modify | accounts, instance settings, OAuth2 applications, license, account and gateway setup, suppression lists, templates, sending queue (retry, send now), failed webhook deliveries (retry), webhook route setup (since v2.92.0), a test event to the global webhook target and moving that target (since v2.99.0) |
 | delete | accounts, OAuth2 applications, access tokens, SMTP gateways, suppression lists, templates, sending queue, failed webhook deliveries, webhook route setup (since v2.92.0) |
 
 A token may hold one scope or both. Adding "Webhook routes" to the permissions of an `mcp`-only token changes nothing: there is no mail tool for it and the surface would refuse the operation anyway. The management scope never reaches `send` on any section, bulk export, the change stream, or removing the license.
 
 Writing webhook routes (the `webhook-routes` section, since v2.92.0) is held tighter than the rest of the table. A `mcp-manage` token with no permissions record is bounded by this table alone, so the pair would have reached every such token on upgrade; it is therefore admitted only to a token whose permissions record is in force and names it. Of the levels, only **Administer** carries it. Route writes over MCP are also limited by what the route may contain: the tools never write scripts, and the target has to be an https host the `webhookRouteTargetHosts` setting lists. See [Webhook routes from restricted credentials](/docs/webhooks/webhook-routing#restricted-credentials).
+
+Moving the global webhook target (the `webhook-target` section, since v2.99.0) follows the same rules: only a token whose permissions record names it, only the **Administer** level, and only to a listed host. See [Changing the Global Target](/docs/api-reference/webhooks-api#changing-the-global-target).
 
 :::tip[Prefer the MCP scopes over `api`]
 An `api` or `*` token also opens the endpoint, and reaches every tool its permissions allow - useful for a quick test with a token you already have. It is a worse credential to hand an agent: the same string is then a full REST credential, and losing it costs more. Issue agents tokens that carry only the MCP scopes they need.
@@ -92,8 +94,8 @@ Wherever an MCP token is minted - the connect generator, the token form and the 
 |-------|----------------|--------|
 | **No management access** | Nothing from this scope | The client gets only what the mail section grants |
 | **Observe** (default) | Read accounts, settings, queues, OAuth2 applications, gateways, tokens and logs | Connection logs name folders and subjects, and the token audit log records who read which account |
-| **Operate** | Also reconnect, resume, add and test accounts, change settings, retry or expedite queued messages and failed webhook deliveries, and manage OAuth2 applications, gateways and templates | Settings changes take effect at once; moving the webhook target sends future notifications, message text included, elsewhere; reconfiguring an account, gateway or OAuth2 application can send a stored credential or future authorization codes to a new host |
-| **Administer** | Also delete accounts, applications, gateways and templates, revoke tokens, flush accounts and, since v2.92.0, manage webhook routes | Everything Operate allows, plus deletion and webhook routes, which send events, message text included, to hosts the webhook settings allow |
+| **Operate** | Also reconnect, resume, add and test accounts, change settings, retry or expedite queued messages and failed webhook deliveries, and manage OAuth2 applications, gateways and templates | Settings changes take effect at once, and can add message text to the webhooks; an account can be given a webhook target of its own, which then receives its events; reconfiguring an account, gateway or OAuth2 application can send a stored credential or future authorization codes to a new host |
+| **Administer** | Also delete accounts, applications, gateways and templates, revoke tokens, flush accounts, manage webhook routes (since v2.92.0) and move the global webhook target (since v2.99.0) | Everything Operate allows, plus deletion, webhook routes and the global webhook target, which send events, message text included, to hosts the webhook settings allow |
 
 **Email access** (`mcp`)
 

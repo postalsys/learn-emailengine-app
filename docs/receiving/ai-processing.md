@@ -481,6 +481,33 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
+To check the stored filter against an email over the API, use [`POST /v1/settings/aiFilter/check`](/docs/api/post-v-1-settings-aifilter-check) (since v2.99.0). `message` is the email as the `data` of a `messageNew` webhook carries it, with its `account` and folder `path` added. Nothing is sent to the AI provider:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/settings/aiFilter/check" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": {
+      "account": "sales-inbox",
+      "path": "INBOX",
+      "subject": "Hello",
+      "from": { "address": "jane@example.net" }
+    }
+  }'
+```
+
+```json
+{
+  "matches": false,
+  "hasFilter": true,
+  "processingEnabled": true,
+  "reason": "condition 1 does not hold: data.from.address ends with \"@customer.example\""
+}
+```
+
+`processingEnabled` tells whether AI processing is on and has an API key; no email is processed while it is `false`. With no filter stored, `hasFilter` is `false` and every email matches. While a filter script is in use the request answers `400`.
+
 Set it to `null` to remove it. Duplicates and empty lists are dropped when the filter is stored, and a filter that narrows nothing, such as `{}`, is stored as `null`, which means no filter.
 
 ### Replacing a Filter Script {#ai-pre-processing-filter-openaipreprocessingfn}

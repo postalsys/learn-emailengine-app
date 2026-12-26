@@ -411,6 +411,7 @@ const sidebars: SidebarsConfig = {
         'api/post-v-1-autoconfig',
         'api/get-v-1-settings',
         'api/post-v-1-settings',
+        'api/post-v-1-settings-aifilter-check',
         'api/get-v-1-settings-queue-queue',
         'api/put-v-1-settings-queue-queue'
       ],
@@ -441,7 +442,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Stats',
       collapsed: true,
-      items: ['api/get-v-1-stats'],
+      items: ['api/get-v-1-stats', 'api/get-v-1-instance-health'],
     },
     {
       type: 'category',
@@ -458,6 +459,7 @@ const sidebars: SidebarsConfig = {
       label: 'Webhooks',
       collapsed: true,
       items: [
+        'api/get-v-1-account-account-webhooks-queued',
         'api/get-v-1-account-account-webhooks-failed',
         'api/delete-v-1-account-account-webhooks-failed-delivery',
         'api/post-v-1-account-account-webhooks-failed-delivery-retry',
@@ -467,6 +469,9 @@ const sidebars: SidebarsConfig = {
         'api/put-v-1-webhookroutes-webhookroute-webhookroute',
         'api/delete-v-1-webhookroutes-webhookroute-webhookroute',
         'api/post-v-1-webhookroutes-webhookroute-webhookroute-test',
+        'api/post-v-1-webhookroutes-webhookroute-webhookroute-check',
+        'api/put-v-1-webhooks-target',
+        'api/get-v-1-webhooks-queued',
         'api/get-v-1-webhooks-failed',
         'api/delete-v-1-webhooks-failed-delivery',
         'api/post-v-1-webhooks-failed-delivery-retry',

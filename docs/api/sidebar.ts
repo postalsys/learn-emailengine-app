@@ -694,6 +694,12 @@ const sidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/post-v-1-settings-aifilter-check",
+          label: "Check AI processing filter",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
           id: "api/get-v-1-settings-queue-queue",
           label: "Show queue information",
           className: "api-method get",
@@ -778,6 +784,12 @@ const sidebar: SidebarsConfig = {
       items: [
         {
           type: "doc",
+          id: "api/get-v-1-instance-health",
+          label: "Return instance health",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
           id: "api/get-v-1-stats",
           label: "Return server stats",
           className: "api-method get",
@@ -836,6 +848,12 @@ const sidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/get-v-1-account-account-webhooks-queued",
+          label: "List queued webhook deliveries of an account",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
           id: "api/get-v-1-webhookroutes",
           label: "List webhook routes",
           className: "api-method get",
@@ -866,6 +884,12 @@ const sidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/post-v-1-webhookroutes-webhookroute-webhookroute-check",
+          label: "Check webhook route filter",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
           id: "api/post-v-1-webhookroutes-webhookroute-webhookroute-test",
           label: "Test webhook route",
           className: "api-method post",
@@ -887,6 +911,18 @@ const sidebar: SidebarsConfig = {
           id: "api/post-v-1-webhooks-failed-delivery-retry",
           label: "Retry a failed webhook delivery",
           className: "api-method post",
+        },
+        {
+          type: "doc",
+          id: "api/get-v-1-webhooks-queued",
+          label: "List queued webhook deliveries",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api/put-v-1-webhooks-target",
+          label: "Set global webhook target",
+          className: "api-method put",
         },
         {
           type: "doc",

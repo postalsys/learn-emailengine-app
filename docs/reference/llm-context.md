@@ -24,7 +24,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 
 | Aspect | Details |
 |--------|---------|
-| Reference version | EmailEngine 2.96.0 (the OpenAPI spec this page is checked against) |
+| Reference version | EmailEngine 2.99.0 (the OpenAPI spec this page is checked against) |
 | API Style | RESTful JSON |
 | Authentication | Bearer token (`Authorization: Bearer TOKEN`) |
 | Base URL | `https://emailengine.example.com/v1` (a fresh local install listens on `http://127.0.0.1:3000`) |
@@ -217,6 +217,7 @@ Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhook
 | `GET` | `/v1/settings` | Get all settings |
 | `POST` | `/v1/settings` | Update settings |
 | `GET` | `/v1/settings/queue/{queue}` | Get queue configuration |
+| `POST` | `/v1/settings/aiFilter/check` | Whether the stored `openAiPreProcessingFilter` selects an email, given as `message`. Nothing is sent to the AI provider (since 2.99.0) |
 | `PUT` | `/v1/settings/queue/{queue}` | Update queue configuration |
 
 ### Webhooks
@@ -228,8 +229,12 @@ Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhook
 | `POST` | `/v1/webhookRoutes` | Create a webhook route: `name`, `targetUrl`, and either `filter` (code-free: `events`, `accounts`, `paths`, `conditions`, and `fields` or `template`) or `content` scripts, which are deprecated and stop running after 2027-07-01 (since 2.92.0) |
 | `PUT` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Change a webhook route; only the fields sent change (since 2.92.0) |
 | `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/test` | Post a signed `test` event to the route's target (since 2.92.0) |
+| `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/check` | Whether the route's stored filter selects an event, given as `event` (a sample) or `payload`; `matches`, `reason` or `body`. Nothing is delivered (since 2.99.0) |
 | `DELETE` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Delete a webhook route (since 2.92.0) |
+| `PUT` | `/v1/webhooks/target` | Set the global webhook target, `targetUrl`. Permission group `webhook-target`. A restricted token: only https hosts in `webhookRouteTargetHosts`, refused while global custom headers are set (`CustomHeadersSet`) (since 2.99.0) |
 | `POST` | `/v1/webhooks/test` | Send a signed `test` event to the global webhook target, or to a route's target with `webhookRoute`, and report whether it was accepted (since 2.86.0) |
+| `GET` | `/v1/webhooks/queued` | List deliveries not made yet, one `state` at a time: `waiting` (default), `delayed`, `active`; `account` and `webhookRoute` filter (since 2.99.0) |
+| `GET` | `/v1/account/{account}/webhooks/queued` | The same for one account (since 2.99.0) |
 | `GET` | `/v1/webhooks/failed` | List webhook deliveries that failed for good, most recent first; `account` filters (since 2.86.0) |
 | `POST` | `/v1/webhooks/failed/{delivery}/retry` | Queue a failed delivery again with a fresh set of attempts, same target and payload (since 2.86.0) |
 | `DELETE` | `/v1/webhooks/failed/{delivery}` | Remove a failed delivery (since 2.86.0) |
@@ -288,6 +293,7 @@ Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/v1/stats` | Get usage statistics |
+| `GET` | `/v1/instance/health` | What needs attention: `status` (`ok`, `warning`, `error`), `issues`, and the state of license, workers, queues, webhooks, AI processing, servers, TLS and OAuth2 apps. Answers 200 whatever the status (since 2.99.0) |
 | `GET` | `/v1/logs/{account}` | Get account logs |
 | `DELETE` | `/v1/logs/{account}` | Clear the account's stored logs; logging continues (since 2.86.0) |
 | `GET` | `/v1/changes` | Server-Sent Events stream of account state changes, not a list |
@@ -446,10 +452,16 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `update_webhook_route` | write, open-world | `PUT /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since 2.92.0, Administer only, no `content`) |
 | `test_webhook_route` | write, open-world | `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test` (since 2.92.0, Administer only) |
 | `delete_webhook_route` | destructive | `DELETE /v1/webhookRoutes/webhookRoute/{webhookRoute}` (since 2.92.0, Administer only) |
+| `check_webhook_route` | read-only | `POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/check` (since 2.99.0) |
+| `set_webhook_target` | write, open-world | `PUT /v1/webhooks/target` (since 2.99.0, Administer only) |
+| `test_webhook_target` | write, open-world | `POST /v1/webhooks/test` (since 2.99.0, Operate and Administer) |
+| `list_queued_webhooks` | read-only | `GET /v1/webhooks/queued` (since 2.99.0) |
 | `list_failed_webhooks` | read-only | `GET /v1/webhooks/failed` (since 2.86.0) |
 | `retry_failed_webhook` | write | `POST /v1/webhooks/failed/{delivery}/retry` (since 2.86.0) |
 | `remove_failed_webhook` | destructive | `DELETE /v1/webhooks/failed/{delivery}` (since 2.86.0) |
 | `get_instance_stats` | read-only | `GET /v1/stats` |
+| `get_instance_health` | read-only | `GET /v1/instance/health` (since 2.99.0) |
+| `check_ai_filter` | read-only | `POST /v1/settings/aiFilter/check` (since 2.99.0) |
 | `get_pubsub_status` | read-only | `GET /v1/pubsub/status` |
 | `check_delivery_test` | read-only | `GET /v1/delivery-test/check/{deliveryTest}` |
 
@@ -462,8 +474,8 @@ A token minted for an agent is narrowed per section, and every section can be de
 | Section | Scope | Level | Grants |
 |---------|-------|-------|--------|
 | Instance management | `mcp-manage` | Observe (default) | `read` on `account`, `settings`, `oauth2`, `license`, `token`, `gateway`, `webhook`, `blocklist`, `template`, `outbox`, `diagnostics`, `logs` and `webhook-deliveries` |
-| | | Operate | Observe, plus `read` on `provisioning` and `write` on `account`, `settings`, `oauth2`, `license`, `provisioning`, `blocklist`, `template`, `outbox` and `webhook-deliveries` |
-| | | Administer | Operate, plus `destructive` on `account`, `oauth2`, `token`, `gateway`, `blocklist`, `template`, `outbox` and `webhook-deliveries`, and `write` and `destructive` on `webhook-routes` (since 2.92.0) |
+| | | Operate | Observe, plus `read` on `provisioning` and `write` on `account`, `settings`, `oauth2`, `license`, `provisioning`, `blocklist`, `template`, `outbox` and `webhook-deliveries`, and on `webhook` (since 2.99.0) |
+| | | Administer | Operate, plus `destructive` on `account`, `oauth2`, `token`, `gateway`, `blocklist`, `template`, `outbox` and `webhook-deliveries`, `write` and `destructive` on `webhook-routes` (since 2.92.0), and `write` on `webhook-target` (since 2.99.0) |
 | Email access | `mcp` | None (default) | No mail tools |
 | | | Read-only | `read` on `account`, `mailbox`, `message`, `outbox` and `template` |
 | | | Drafts only (since 2.92.0) | Read-only, plus `write` on `mailbox` and `message`: `create_draft`, no sending or deleting |

@@ -1,0 +1,70 @@
+---
+id: get-v-1-instance-health
+title: "Return instance health"
+description: "Returns what needs attention on this instance, and the state behind it: worker threads, queues, webhook delivery, AI processing, the built-in SMTP and IMAP servers, TLS certificates and OAuth2 applications. It names no webhook target, hostname or key; a failure is described by its code and HTTP status. For a liveness probe use `/health` instead."
+sidebar_label: "Return instance health"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api/emailengine-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Return instance health"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/v1/instance/health"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Returns what needs attention on this instance, and the state behind it: worker threads, queues, webhook delivery, AI processing, the built-in SMTP and IMAP servers, TLS certificates and OAuth2 applications. It names no webhook target, hostname or key; a failure is described by its code and HTTP status. For a liveness probe use `/health` instead.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-v-1-instance-health.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-v-1-instance-health.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-v-1-instance-health.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      
