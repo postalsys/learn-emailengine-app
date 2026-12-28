@@ -5,7 +5,7 @@
 /*
  * Live verification for region-based pricing across the three moving parts:
  * postalsys.com/region.js (the producer), emailengine.app (the price card and
- * every prose mention on the three pages that state a price), and
+ * every prose mention on the pages that state a price), and
  * learn.emailengine.app (the <Price /> parenthetical, and the Starter one that
  * <Price tier="starter" /> renders from the payload's tiers.starter block).
  *
@@ -53,11 +53,12 @@ const MARKETING_URL = (process.env.MARKETING_URL || 'https://emailengine.app/').
 const DOCS_URL = (process.env.DOCS_URL || 'https://learn.emailengine.app').replace(/\/+$/, '');
 
 // The marketing pages that state a price. Each carries its own verbatim copy of
-// the inline currency script, so all three are loaded with the live payload: a
+// the inline currency script, so all of them are loaded with the live payload: a
 // syntax error in one copy shows up nowhere else. The failure scenarios stay on
-// the landing page, which is the only one with a price card and which carries
-// both span forms anyway.
-const MARKETING_PAGES = ['', 'nylas-alternative', 'unipile-alternative'];
+// the landing page, which carries both span forms.
+const MARKETING_PAGES = ['', 'pricing', 'nylas-alternative', 'unipile-alternative', 'aurinko-alternative'];
+// The pages with the plan cards, where each figure is authored once per currency
+const CARD_PAGES = ['', 'pricing'];
 const marketingUrl = page => MARKETING_URL + page;
 
 // The only hardcoded presentation detail, and it belongs here: a verifier that
@@ -558,7 +559,8 @@ async function checkMarketingPage(browser, payload, marketingPage) {
         // card is a "local" span, which resolves in JS rather than in CSS and
         // therefore has to stay visible.
         const cardSpans = spans.filter(span => span.inCard);
-        check(`${label} has ${isLanding ? 'a price card' : 'no price card'}`, isLanding === cardSpans.length > 0, `found ${cardSpans.length} card spans`);
+        const hasCards = CARD_PAGES.includes(marketingPage);
+        check(`${label} has ${hasCards ? 'a price card' : 'no price card'}`, hasCards === cardSpans.length > 0, `found ${cardSpans.length} card spans`);
         if (cardSpans.length) {
             const visibleFigures = cardSpans.filter(span => span.visible);
             check(`${label} shows exactly one price-card figure`, visibleFigures.length === 1, `found ${visibleFigures.length}`);
@@ -569,6 +571,23 @@ async function checkMarketingPage(browser, payload, marketingPage) {
                     `${visibleFigures[0].key} vs ${payload.currency}`
                 );
             }
+        }
+
+        // Starter figures are spans of their own, filled from tiers.starter. Without that block
+        // the authored figures stand, so there is nothing to compare
+        const starter = starterBlock(payload);
+        if (figureFor(starter, payload.currency)) {
+            const stale = await page.evaluate(
+                ([formatted, currency]) =>
+                    Array.from(document.querySelectorAll('[data-tier-price]'))
+                        .filter(el => {
+                            const key = el.getAttribute('data-tier-price');
+                            return el.textContent !== formatted[key === 'local' ? currency : key];
+                        })
+                        .map(el => el.textContent),
+                [starter.formatted, payload.currency]
+            );
+            check(`${label} every Starter price is the live one`, stale.length === 0, stale.join(', '));
         }
 
         const prose = spans.filter(span => !span.inCard);
@@ -600,7 +619,7 @@ async function checkMarketingPage(browser, payload, marketingPage) {
 
         // The deploy health check greps static markers with curl and executes
         // no JS, so this is the only thing that would catch a syntax error in
-        // the inline block, in any of its three copies.
+        // the inline block, in any of its copies.
         check(`${label} has no page errors`, errors.length === 0, errors.join(' | '));
 
         return authored;

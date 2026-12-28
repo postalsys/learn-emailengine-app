@@ -321,3 +321,5 @@ A copy of the message appears in the Sent folder and is reported with `messageNe
 - [Webhooks Overview](/docs/webhooks/overview) - Delivery, retries, signatures and debugging
 - [Tracking Replies](/docs/receiving/tracking-replies) - Matching an incoming message to an outgoing one
 - [Webhook Routes](/docs/webhooks/webhook-routing) - Selecting events and fields for each receiver
+- [Google Verification](/docs/accounts/gmail/google-verification) - What Google asks for before your customers can connect Gmail
+- [CRM email integration](https://emailengine.app/crm-email-integration) - The same integration as a product overview, with pricing

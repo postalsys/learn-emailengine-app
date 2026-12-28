@@ -398,8 +398,8 @@ const config: Config = {
           position: 'right',
         },
         {
-          href: 'https://postalsys.com/plans',
-          label: 'Get License',
+          href: 'https://emailengine.app/pricing',
+          label: 'Pricing',
           position: 'right',
         },
       ],
@@ -443,6 +443,10 @@ const config: Config = {
             {
               label: 'EmailEngine Website',
               href: 'https://emailengine.app',
+            },
+            {
+              label: 'Pricing',
+              href: 'https://emailengine.app/pricing',
             },
             {
               label: 'Get a License',

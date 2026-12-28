@@ -27,7 +27,7 @@ This page lists what each plan includes, how to [get](#get-a-license-key) and [a
 
 Every plan runs the same EmailEngine with the same features, API and updates. Nothing is charged per account, server, license key or API call. The AI assistant is the **Ask AI** button on this documentation site and on [emailengine.app/support](https://emailengine.app/support).
 
-[postalsys.com/plans](https://postalsys.com/plans) has the current prices in EUR and USD.
+[emailengine.app/pricing](https://emailengine.app/pricing) has the current prices in EUR and USD.
 
 ### Free Trial {#free-trial}
 

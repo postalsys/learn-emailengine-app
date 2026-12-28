@@ -186,4 +186,5 @@ The [Tools Reference](/docs/mcp/tools#version-history) lists the version each to
 - [Access Control](/docs/mcp/access-control) - scopes, access levels, account binding and what an agent can never reach
 - [Protocol Reference](/docs/mcp/protocol) - protocol revisions, methods, error codes and the OAuth endpoints, for client developers
 - [Resources for Coding Agents](/docs/reference/agent-skill) - the EmailEngine Agent Skill and `llms.txt`, for an agent writing code against EmailEngine
+- [Email MCP server](https://emailengine.app/email-mcp-server) - what agents can do with a mailbox and when another tool fits better, for deciding rather than setting up
 - [AI Processing](/docs/receiving/ai-processing) - EmailEngine's built-in AI processing of incoming mail, which is a different feature
