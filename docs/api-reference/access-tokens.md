@@ -1,38 +1,32 @@
 ---
 title: Access Tokens
-description: Complete guide to managing API access tokens in EmailEngine
+description: Creating EmailEngine access tokens, their scopes, permissions and restrictions, and how to review, audit and revoke them
 sidebar_position: 2
 ---
 
 # Access Tokens
 
-Access tokens are required to authenticate all API requests to EmailEngine. This guide covers token types, creation methods, security best practices, and management strategies.
+Every request to the EmailEngine API is authenticated with an access token, a string of 64 hexadecimal characters:
 
-## Overview
-
-### What are Access Tokens
-
-Access tokens are 64-character hexadecimal strings that authenticate API requests. EmailEngine supports two types of tokens:
-
-1. **System-wide tokens**: Full access to all EmailEngine endpoints and all accounts
-2. **Account-specific tokens**: Restricted to operations on a single account
-
-Either kind can additionally carry a [`permissions` record](#permissions) that narrows what it may do. A system-wide token minted over the API must carry one.
-
-### Token Format
-
-All tokens are 64-character hexadecimal strings (32 bytes):
-
-```
-f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc
+```http
+Authorization: Bearer f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc
 ```
 
-### Token ID
+What a token may do is decided by four things, and a request has to pass all of them. A token can also have an expiry date.
+
+| Part | Decides |
+|------|---------|
+| [Scopes](#token-scopes) | Which interface the token opens: the REST API, the MCP endpoint, the SMTP server, the IMAP proxy or the metrics |
+| [Account binding](#token-types) | Whether it reaches every account, or one |
+| [Permissions](#permissions) | Which operations it may perform, on which kinds of data |
+| [Restrictions](#token-restrictions) | From where and how often it may be used, and what it may send |
+
+## Token ID
 
 EmailEngine stores only the SHA-256 hash of each token, never the token value itself. This hash is the token's stable identifier:
 
 - Returned as the `id` field by `GET /v1/tokens` (add `?account={account}` to list one account's tokens)
-- Shown in the admin UI access tokens list as the "Token ID" column (first 8 hex characters, full hash on hover)
+- Shown in the token list of the admin interface as the "Token ID" (first 8 characters, full hash on hover)
 - Included in log entries, so API requests can be correlated to the token that made them
 
 The token value cannot be recovered from the `id`. `DELETE /v1/tokens/{token}` accepts either the original token value or the token `id`.
@@ -41,101 +35,52 @@ The token value cannot be recovered from the `id`. `DELETE /v1/tokens/{token}` a
 
 ### System-Wide Tokens
 
-**Created via:**
-
-- Web interface (Integrations > Access Tokens)
-- CLI: `emailengine tokens issue`
-- API: `POST /v1/tokens` without an `account`, which then requires a `permissions` record
-
-**Characteristics:**
-
-- Access all accounts
-- Access all API endpoints, unless narrowed by `permissions`
-- Can create other tokens, unless narrowed by `permissions`
-- Can optionally be scoped to specific account using `-a` flag in CLI
-- Recommended for administrative tasks
-
-**Example use cases:**
-
-- Account management (create, update, delete accounts)
-- System configuration
-- Multi-account operations
-- Administrative automation
+A system-wide token reaches every account and every endpoint, unless a `permissions` record narrows it. Use one for administration: registering accounts, changing settings, and work that spans accounts. Create it in the admin interface or with the CLI. The API mints a system-wide token only with a `permissions` record.
 
 ### Account-Specific Tokens
 
-**Created via:**
+An account-specific token is bound to one account, and a request that names another account is refused with `403` and `Unauthorized account`. Use one for each user of a multi-tenant application, and for third-party integrations. Create it in the admin interface, with the `-a` option of the CLI, or over the API with an `account` field.
 
-- API: `POST /v1/tokens` (with an `account` field)
+A bound token reaches the endpoints that have `{account}` in their path. Of the other endpoints it reaches these, held to its own account:
 
-**Characteristics:**
+- the [templates](/docs/sending/templates) of the account
+- the [webhook routes](/docs/webhooks/webhook-routing#restricted-credentials) bound to the account
+- `GET /v1/tokens?account={account}`, the list of tokens bound to the account
 
-- Bound to single account
-- Can only access that account's data
-- Cannot create other tokens
-- Cannot access system-wide endpoints: any route that has no `{account}` in its path is refused with `403 Unauthorized account`
-- Recommended for user-facing applications
-
-**Example use cases:**
-
-- Per-user API access in multi-tenant applications
-- Limited scope for third-party integrations
-- Security-sensitive deployments
-
-**Important:** A token minted over the API must be narrowed: either bind it to an `account`, or send a `permissions` record. The API declines to mint an instance-wide token that can reach every account and every endpoint - create those in the web interface or with the CLI.
+It cannot create tokens. Many instance-wide endpoints have a form with the account in the path, such as `/v1/account/{account}/outbox`.
 
 ## Creating Tokens
 
-### Method 1: Web Interface
+| Method | Use it for |
+|--------|------------|
+| [Admin interface](#in-the-admin-interface) | Creating a token by hand, with every option |
+| [CLI](#on-the-command-line) | Scripts and deployments, before the API has a token to be called with |
+| [API](#over-the-api) | Applications that mint a narrowed token for each user or integration |
 
-**Best for:** Manual token creation, administrative tokens
+### In the admin interface
 
-1. Log in to EmailEngine web interface
-2. Navigate to **Integrations** > **Access Tokens**
-3. Click **Create access token**
-4. Enter a description, optionally bind the token to an account, choose when it **Expires**, select scopes, and narrow it with **Restrict what this token can do** if needed
+1. Open **Integrations** > **Access Tokens** and click **Create access token**
+2. Enter a **Description** that names the application, and pick an **Account** to bind the token to one
+3. Choose when it **Expires**, and tick the **Allowed scopes**
+4. To narrow it, tick **Restrict what this token can do** and pick a preset or the exact [permissions](#permissions)
 5. When the token can send email, optionally turn on the **Sending safeguards**, see [Send restrictions](#send-restrictions)
-6. Click **Create access token** at the bottom of the form
-7. Copy the token from the dialog that opens (shown only once)
+6. Click **Create access token** at the bottom of the form, and copy the token from the dialog that opens. It is shown only once
 
-Since v2.92.0 the form starts with only the **API** scope ticked; earlier versions started with **All scopes**. The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**. A token with **Reply-only** and the **IMAP Proxy** scope is refused when the form is submitted.
+The form starts with only the **API** scope ticked (since v2.92.0; earlier versions started with **All scopes**). The **Expires** field offers **Never** (the default), 30 days, 90 days, 1 year or a custom date, and a custom date expires at the end of that day (UTC). The **Sending safeguards** box appears while the chosen scopes and permissions can send: over SMTP, or through a `send` grant on `submit`. **Reply-only** is unavailable while the SMTP scope is ticked, directly or through **All scopes**. A token with **Reply-only** and the **IMAP Proxy** scope is refused when the form is submitted.
 
-![Create token form](/img/screenshots/token-new-form.png)
+![The new token form with a description, a 90-day expiry, the API scope and a send limit](/img/screenshots/token-new-form.png)
 _The token form takes a description, an optional account binding and the allowed scopes, and can narrow what the token may do. The generated token value is shown only once_
 
-**Pros:**
-
-- Simple and intuitive
-- Visual scope selection
-- Immediate feedback
-
-**Cons:**
-
-- Requires manual interaction
-- Not suitable for automation
-
-### Method 2: CLI
-
-**Best for:** Automation, CI/CD, Docker deployments, infrastructure-as-code
-
-The EmailEngine CLI provides commands to generate, export, import, and manage tokens programmatically. This is particularly useful for automated deployments and prepared token configuration.
-
-:::tip[CLI Documentation]
-For complete CLI usage, installation, and configuration options, see the [Command Line Interface (CLI)](/docs/configuration/cli) documentation.
-:::
-
-**Generate system-wide token:**
+### On the command line
 
 ```bash
+# A system-wide token with every scope
 emailengine tokens issue \
   -d "My admin token" \
   -s "*" \
   --dbs.redis="redis://127.0.0.1:6379/8"
-```
 
-**Generate account-specific token:**
-
-```bash
+# An API token bound to one account
 emailengine tokens issue \
   -d "User token" \
   -s "api" \
@@ -143,27 +88,11 @@ emailengine tokens issue \
   --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
-**Output:**
+The command prints the token. Without `-s` it issues a `*` token, and without `-d` the description is `Generated at <timestamp>`. See the [CLI](/docs/configuration/cli#issue-token) page for the options, and [Prepared Tokens](/docs/configuration/prepared-settings/tokens) for loading a token into a new instance at startup.
 
-```
-f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc
-```
+### Over the API
 
-Without `-s` the CLI issues a `*` token, and without `-d` the description is `Generated at <timestamp>`.
-
-For detailed CLI usage, export/import workflows, and prepared token configuration for automated deployments, see [Prepared Tokens](/docs/configuration/prepared-settings/tokens).
-
-### Method 3: API
-
-**Best for:** Programmatic token creation, multi-tenant applications
-
-**Endpoint:** `POST /v1/tokens`
-
-[Detailed API reference →](/docs/api/post-v-1-tokens)
-
-**Authentication:** Requires an instance-wide token with the `*` or `api` scope and no `permissions` record. Token provisioning is in the never-grantable `admin` group, so an account-bound token is refused (the route has no `{account}` parameter) and a narrowed token is refused whatever it lists. A request made while API authentication is switched off is refused too, since nothing could ever revoke a token handed to an anonymous caller.
-
-The new token can also not be less restricted than the token minting it. When the calling token carries an address allowlist, a referrer allowlist, a rate limit or an expiry, the request has to repeat each of them at least as narrowly: `restrictions.addresses` within the caller's allowlist, `restrictions.referrers` as a subset of the caller's list, a `rateLimit` no higher, and an `expires` no later. A request that would widen any of them is refused with `403` and the code `MintWidensRestrictions`. Since EmailEngine 2.82.0; earlier releases minted the token as requested.
+[`POST /v1/tokens`](/docs/api/post-v-1-tokens) mints narrowed tokens only: the request has to bind the token to an `account` or carry a `permissions` record. A token that reaches every account and endpoint comes from the admin interface or the CLI.
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/tokens \
@@ -176,22 +105,6 @@ curl -X POST https://emailengine.example.com/v1/tokens \
   }'
 ```
 
-A token that is limited to sending replies or has a send limit can likewise only mint tokens that keep them: `restrictions.replyOnly` has to be set again, and `restrictions.sendRateLimit` has to allow no more messages per window than the caller's own and no higher rate. Since v2.92.0.
-
-**Fields:**
-
-- `description` (string, required): Token description
-- `scopes` (array): Token scopes, default `["api"]`. One or more of `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage`
-- `account` (string): Account ID this token is bound to
-- `permissions` (object): `actions` and `groups` allowlists, or a `grants` pair list, see [Permissions](#permissions)
-- `restrictions` (object): IP, referrer and rate limits, and since v2.92.0 the send restrictions `replyOnly` and `sendRateLimit`, see [Token Restrictions](#token-restrictions). A token with `replyOnly` and the `smtp` or `imap-proxy` scope (or `*`) is refused with `400`, because neither the SMTP server nor the IMAP proxy admits a reply-only token
-- `metadata` (string): Arbitrary JSON, stored with the token and returned by `GET /v1/tokens/{token}`
-- `expires` (date-time): When the token stops working. Omit for a token that never expires. An expired token is refused and its record is removed the next time it is presented or listed
-
-Either `account` or `permissions` has to be present.
-
-**Response:**
-
 ```json
 {
   "token": "f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc",
@@ -199,11 +112,21 @@ Either `account` or `permissions` has to be present.
 }
 ```
 
-**Important notes:**
+The token value is returned once and stored hashed. The `id` is what the listings report afterwards.
 
-- The token value is returned once and stored hashed. The `id` is what the listings report afterwards
-- An unbound token must carry a `permissions` record; without one the request is refused
-- You need an existing instance-wide token that is not narrowed to mint tokens, and the new token inherits no restriction from it: every limit has to be repeated in the request
+| Field | Type | Description |
+|-------|------|-------------|
+| `description` (required) | string | Token description |
+| `scopes` (required) | array | One or more of `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage` |
+| `account` | string | Account ID to bind the token to. Required without `permissions` |
+| `permissions` | object | `actions` and `groups` allowlists, or a `grants` pair list, see [Permissions](#permissions). Required without `account` |
+| `restrictions` | object | Address, referrer and rate limits, and the send restrictions, see [Token Restrictions](#token-restrictions) |
+| `expires` | date-time | When the token stops working. Omit for a token that never expires. The record of an expired token is removed the next time the token is presented or listed |
+| `metadata` | string | Arbitrary JSON, stored with the token and returned by `GET /v1/tokens/{token}` |
+
+**Who may mint.** The calling token has to be system-wide, have the `*` or `api` scope, and carry no `permissions` record, since token creation is in the never-grantable `admin` group. A request made while API authentication is switched off is refused too.
+
+**No wider than the caller.** The new token inherits nothing from the calling token, and cannot be less restricted than it. When the calling token carries an address allowlist, a referrer allowlist, a rate limit, an expiry or (since v2.92.0) a send restriction, the request has to repeat each of them at least as narrowly. A request that would widen any of them is refused with `403` and the code `MintWidensRestrictions`. Since v2.82.0; earlier releases minted the token as requested.
 
 :::note[Deprecated paths]
 EmailEngine 2.79.0 renamed the token endpoints. `POST /v1/token`, `DELETE /v1/token/{token}` and `GET /v1/tokens/account/{account}` still answer, with the same handlers as `POST /v1/tokens`, `DELETE /v1/tokens/{token}` and `GET /v1/tokens?account=user123`, so existing integrations keep working, but they are left out of the OpenAPI document and the API reference. Use the new paths.
@@ -213,33 +136,19 @@ EmailEngine 2.79.0 renamed the token endpoints. `POST /v1/token`, `DELETE /v1/to
 
 Scopes define what a token can access:
 
-| Scope        | Description     | Access                            | Available via           |
-| ------------ | --------------- | --------------------------------- | ----------------------- |
-| `*`          | Full access     | All API endpoints, all operations | Web UI, CLI only        |
-| `api`        | API access only | Standard API calls, no metrics    | Web UI, CLI, API        |
-| `metrics`    | Metrics only    | Prometheus metrics endpoint only  | Web UI, CLI only        |
-| `smtp`       | SMTP proxy      | SMTP gateway access               | Web UI, CLI, API        |
-| `imap-proxy` | IMAP proxy      | IMAP proxy access                 | Web UI, CLI, API        |
-| `mcp`        | MCP mail tools  | The mail tools at `/mcp`, and nothing on the REST API | Web UI, CLI, API |
-| `mcp-manage` | MCP management tools | The instance management tools at `/mcp`, and nothing on the REST API. Since 2.80.1 | Web UI, CLI, API |
+| Scope | Opens | Issued from |
+|-------|-------|-------------|
+| `*` | Everything | Admin interface, CLI |
+| `api` | The REST API, and the [MCP endpoint](/docs/mcp). Not `/metrics` | Admin interface, CLI, API |
+| `metrics` | The [Prometheus metrics](/docs/advanced/monitoring) at `/metrics` | Admin interface, CLI |
+| `smtp` | The [SMTP server](/docs/sending/smtp-interface) | Admin interface, CLI, API |
+| `imap-proxy` | The [IMAP proxy](/docs/receiving/imap-proxy-server) | Admin interface, CLI, API |
+| `mcp` | The mail, calendar, contacts and tasks tools at `/mcp`, and nothing on the REST API | Admin interface, CLI, API |
+| `mcp-manage` | The instance management tools at `/mcp`, and nothing on the REST API. Since v2.80.1 | Admin interface, CLI, API |
 
-:::info[API Scope Limitations]
-When creating tokens via the `POST /v1/tokens` API endpoint, only the `api`, `smtp`, `imap-proxy`, `mcp` and `mcp-manage` scopes are available. The `*` (full access) and `metrics` scopes can only be assigned through the Web UI or CLI. The CLI issues the MCP scopes only with an access level (`mcp:read`, `mcp-manage:observe` and so on, since v2.82.1), see [Connecting Agents](/docs/mcp/connect-clients#3-minting-the-token-outside-the-admin-interface).
-:::
+A token can have several scopes, for example `["api", "smtp"]`. The CLI issues the MCP scopes only with an access level (`mcp:read`, `mcp-manage:observe` and so on, since v2.82.1), see [Connecting Agents](/docs/mcp/connect-clients#3-minting-the-token-outside-the-admin-interface).
 
-:::note[The MCP scopes are surface-bound]
-A token carrying `mcp` or `mcp-manage` opens the [MCP endpoint](/docs/mcp) and is refused by `/v1` with an "Unauthorized scope" error. Inside MCP each scope admits only the operations its own tools wrap. `mcp` covers the mail tools: reading accounts, folders, messages, the sending queue and templates, modifying and deleting messages and folders, and sending mail; since v2.93.0 it also covers the calendar, contacts and tasks tools, which a token reaches only when its `permissions` record names the `calendar`, `contacts` or `tasks` group. `mcp-manage` covers the instance management tools: accounts, settings, OAuth2 applications, gateways, tokens, the license, blocklists, templates, webhook routes, the queues, logs and statistics. Neither can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
-:::
-
-**Multiple scopes:**
-
-```json
-{
-  "scopes": ["api", "smtp"]
-}
-```
-
-**Default scope:** `["api"]` over the API, `["*"]` from the CLI.
+Inside MCP each scope admits only the operations its own tools wrap, whatever the `permissions` record says. Neither MCP scope can mint a token or read a stored credential. See [MCP Access Control](/docs/mcp/access-control).
 
 The `smtp`, `imap-proxy` and `metrics` scopes are checked once, at login, and then hand over a session. A token that also carries a `permissions` record is admitted to them only if the record covers everything that session could do: `send` on `submit` for SMTP, `read` on `diagnostics` for metrics, and for the IMAP proxy `read`, `write` and `destructive` on `message` plus `write` and `destructive` on `mailbox`, because a proxied IMAP session can delete and expunge. The two MCP scopes are checked per request instead: a tool call goes through when any one pair in the scope's table covers the route it dispatches, so a record that leaves a single pair allowed still yields a usable token. The token form warns when a chosen scope would be unusable with the record.
 
@@ -322,13 +231,15 @@ Every operation in the [API reference](/docs/api/emailengine-api) publishes the 
 
 Two operations stay in an `admin` group that no record may name: `POST /v1/tokens`, which mints a token, and `GET /v1/account/{account}/oauth-token`, which returns the account's live provider access token. A token with any `permissions` record, whatever it lists, is refused on both. That is what keeps a narrowed token from widening itself. Before 2.80.1 the `admin` group also held the settings, OAuth2 application, license, token and provisioning operations; they are grantable since, each in its own group.
 
-Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, the global webhook target and its custom headers, the webhook route target hosts, hosted page markup, the MCP and audit switches, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
+Two payload rules sit under the groups. A narrowed token that holds `settings` is still refused on `GET` and `POST /v1/settings` when the request names a privileged key: operator scripts, the link signing secret, the authentication server, proxy trust and local addresses, proxies, the built-in listeners, TLS certificates and provisioning, the service URL, mail certificate checking, the AI key and endpoint, the global webhook target and its custom headers, the webhook route target hosts, hosted page markup, the MCP and audit switches, admin session binding, and error reporting. The whole request answers `403` with a message naming the keys, rather than being applied minus them. And `proxy` in a submit, account or gateway payload is refused to any narrowed token, because it decides which host the stored credential is sent to.
 
 A token that may not read the global webhook target does not learn its host from a failure either: since 2.99.0, a failed test, or a queued or failed delivery of the default webhook, gives such a token the HTTP status or the error code in place of the full message.
 
-A request refused by the record answers `403 Forbidden` with the message `Unauthorized permission`. The [audit log](#audit-log) records why: `action` or `group` for the two-axis form, `grant` for the pair form, `restricted` for the `admin` group.
+A request refused by the record answers `403 Forbidden` with the message `Unauthorized permission`, and `requiredPermission` in the body names the `action` and `group` that were missing. The [audit log](#audit-log) records why: `action` or `group` for the two-axis form, `grant` for the pair form, `restricted` for the `admin` group.
 
 The admin token form offers presets that fill in a two-axis record: **Read only** (`read` on `account`, `mailbox`, `message`, `outbox` and `diagnostics`), **Mail agent** (`read`, `write` and `send` on `account`, `mailbox`, `message`, `submit` and `outbox`), **Send only** (`read` and `send` on `submit` and `outbox`) and **Everything allowed** (every action on every grantable group). The [MCP access levels](/docs/mcp/access-control#access-levels) are `grants` records listing the pairs of the approved levels.
+
+![The Access level card with Restrict what this token can do selected and the Read only preset filled in](/img/screenshots/token-permissions-editor.png)
 
 ## Token Management
 
@@ -352,16 +263,13 @@ For complete export/import workflows and prepared token configuration, see [Prep
 
 **Via web interface:**
 
-1. Navigate to **Integrations** > **Access Tokens**
-2. Find the token to revoke
-3. Click **Delete**
-4. Confirm deletion
+On **Integrations** > **Access Tokens**, open the menu at the end of the token's row and choose **Delete**. Every client using the token is refused from the next request.
 
-Since v2.92.0 the list shows when each token was created and marks tokens that carry send restrictions, and the token's name opens a detail page: its scopes, account binding, permissions, every restriction, expiry, when and from where it was last used, its [audit log](#audit-log), and the webhook routes it created through the API. An expired token's page stays reachable, so you can see why a credential stopped working. **Delete token** on that page revokes it.
+The token's name opens a detail page (since v2.92.0): its scopes, account binding, permissions, every restriction, expiry, when and from where it was last used, its [audit log](#audit-log), and the webhook routes it created through the API. An expired token's page stays reachable, so you can see why a credential stopped working. **Delete token** on that page revokes it.
 
-From v2.91.1, to revoke several at once, tick them and choose **Delete** in the bar at the bottom of the window. The dialog lists the tokens, asks you to type "delete", and reports each one as it goes. The **Bound to** and **Scope** filters above the list narrow it to one account's tokens or to tokens with a given scope.
+To revoke several at once, tick them and choose **Delete** in the bar at the bottom of the window (since v2.91.1). The **Bound to** and **Scope** filters above the list narrow it to one account's tokens or to tokens with a given scope.
 
-![Access token list](/img/screenshots/tokens-list.png)
+![The Access Tokens page listing tokens with their scopes, expiry and last use](/img/screenshots/tokens-list.png)
 _The Access Tokens page lists active tokens with their descriptions and scopes_
 
 **Via API:**
@@ -392,7 +300,7 @@ curl "https://emailengine.example.com/v1/tokens/TOKEN_VALUE_OR_ID/log?page=0&pag
 
 Since v2.92.0 the same entries are shown on the token's detail page in the admin interface, newest first. Entries recorded while the log was on stay readable after it is turned off.
 
-![A token's detail page with its Activity list of recorded requests, each with time, account, client address and result](/img/screenshots/token-audit-log.png)
+![The Activity card of a token listing its requests, each with time, account, client address and result; one was refused](/img/screenshots/token-audit-log.png)
 
 Each entry names the moment, the client address, the request, and what happened to it:
 
@@ -415,7 +323,7 @@ Retention is bounded per token by two limits, whichever is reached first:
 
 Since v2.86.0 both are also settings, shown under the audit log switch on the Security page (**Requests kept per token** and **Log retention after last use (days)**). The environment variable wins over the setting when it is set, and the page then flags the field and does not save it. Every write trims the log, so these bound its whole storage cost: a full log of typical entries is roughly 170KB of Redis per token, and it is the number of tokens that scales it, not the request volume. Both limits are privileged settings, so a narrowed token cannot shrink the audit trail its own requests land in.
 
-A denied entry is the useful half: it shows an integration reaching for something its token was never granted, which is what a narrowed token is supposed to surface.
+A denied entry shows an integration reaching for something its token was never granted.
 
 ## Disabling Authentication (Development Only)
 
@@ -423,45 +331,15 @@ A denied entry is the useful half: it shows an integration reaching for somethin
 Disabling authentication removes all API access control. Use it on a local instance with test accounts, and re-enable it before the instance is reachable by anyone else.
 :::
 
-You can disable the access token requirement for development purposes:
+To call the API without a token, untick **Require API authentication** under **Configuration** > **Security** and save the page.
 
-1. Log in to EmailEngine web interface
-2. Navigate to **Configuration** > **Security**
-3. Uncheck **Require API authentication**
-4. Save the page
-
-**When disabled:**
-- API calls work without `Authorization` header
-- No token validation is performed
-- All endpoints are accessible without authentication, except `POST /v1/tokens`, which refuses to mint a token for an unauthenticated caller
-- No access control or user tracking
-
-**Example:**
-```bash
-# With authentication disabled
-curl https://emailengine.example.com/v1/accounts
-# Works without Bearer token
-```
-
-**Use cases:**
-- Local development without tokens
-- Quick testing and debugging
-- Development environment setup
-- Learning the API
-
-**Before going to production:**
-1. Re-enable **Require API authentication**
-2. Create proper access tokens
-3. Remove any unauthenticated API calls from your code
-4. Test with authentication enabled
+API calls then work without an `Authorization` header, on every endpoint except `POST /v1/tokens`, which refuses to mint a token for an unauthenticated caller. `EENGINE_REQUIRE_API_AUTH=false` does the same as an environment variable.
 
 ## Token Restrictions
 
-Access tokens can be configured with security restrictions to limit their usage by IP address, HTTP referrer, and rate limits, and since v2.92.0 to limit what and how much they send. These restrictions provide additional security layers for tokens used in different environments.
+Restrictions limit from which addresses and pages a token is used, how many requests it may make, and since v2.92.0 what and how much it may send.
 
-### Configuration Options
-
-Token restrictions are configured when creating a token via the API:
+Set them in the `restrictions` object when you create the token. A request has to pass every restriction the token has:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/tokens \
@@ -556,16 +434,11 @@ Limit the number of API requests a token can make within a time window:
 
 **Example configurations:**
 
-```javascript
-// 20 requests per 2 seconds (burst protection)
-{ "maxRequests": 20, "timeWindow": 2 }
-
-// 1000 requests per hour (daily limit)
-{ "maxRequests": 1000, "timeWindow": 3600 }
-
-// 100 requests per minute (standard rate limit)
-{ "maxRequests": 100, "timeWindow": 60 }
-```
+| `maxRequests` | `timeWindow` | Limit |
+|---------------|--------------|-------|
+| `20` | `2` | 20 requests in 2 seconds, against bursts |
+| `100` | `60` | 100 requests per minute |
+| `1000` | `3600` | 1,000 requests per hour |
 
 When the rate limit is exceeded, requests are rejected with `429 Too Many Requests`. The body carries `ttl`, the number of seconds until the window resets, and the response sets `X-RateLimit-Limit`, `X-RateLimit-Reset` and, since 2.79.8, `Retry-After` with the same number of seconds. Requests that are within the limit carry `X-RateLimit-Limit` and `X-RateLimit-Reset` plus `X-RateLimit-Remaining`.
 
@@ -644,29 +517,6 @@ A mail merge with more entries than `maxMessages` can never fit, and its message
 On the SMTP interface every accepted message counts one, and a message over the limit is refused with the temporary SMTP code `451`, so the client retries later. Sessions authenticated with the shared SMTP password rather than a token are not counted. The limit is read from the token record for every message, so a change takes effect within an open session.
 
 The send limit is separate from `rateLimit`: a send is one request against `rateLimit` and one or more messages against `sendRateLimit`, and both have to allow it.
-
-### Combining Restrictions
-
-All restriction types can be combined. A request must satisfy ALL configured restrictions:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/tokens \
-  -H "Authorization: Bearer EXISTING_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "description": "Fully restricted frontend token",
-    "scopes": ["api"],
-    "restrictions": {
-      "addresses": ["203.0.113.0/24"],
-      "referrers": ["https://app.example.com/*"],
-      "rateLimit": {
-        "maxRequests": 50,
-        "timeWindow": 60
-      }
-    }
-  }'
-```
 
 ### Disabling Restrictions
 

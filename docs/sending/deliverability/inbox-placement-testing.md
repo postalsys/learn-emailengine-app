@@ -1,7 +1,7 @@
 ---
 title: Inbox Placement Testing
 sidebar_position: 3
-description: Track whether emails land in inbox or spam folder by monitoring seed mailboxes with EmailEngine's sub-connections feature
+description: Find out whether your mail lands in the inbox or in spam by sending to seed mailboxes and reading back where each message arrived
 keywords:
   - inbox placement
   - spam testing
@@ -101,12 +101,7 @@ Instead of a folder path, use a special-use flag and let EmailEngine resolve it 
 }
 ```
 
-Special-use flags EmailEngine matches against the folder listing:
-
-- `\\Junk` - the spam folder
-- `\\Trash` - deleted items
-- `\\Sent` - sent messages
-- `\\Drafts` - drafts
+The flags are `\Junk` for the spam folder, `\Trash`, `\Sent` and `\Drafts`. In JSON the backslash is written twice.
 
 ### 3. Using Folder Paths
 
@@ -127,7 +122,7 @@ Or name the folder exactly as the server lists it:
 - `Junk Email` - spam folder
 - `Deleted Items` - trash
 
-On a Gmail account only `\\Trash` and `\\Junk` (or their paths) are accepted, because "All Mail" already covers every other folder. Requesting `[Gmail]/Sent Mail` as a sub-connection leaves a disabled entry with the reason `Covered by the "All Mail" folder`.
+On a Gmail account only `\Trash` and `\Junk` (or their paths) are accepted, because "All Mail" already covers every other folder. Requesting `[Gmail]/Sent Mail` as a sub-connection leaves a disabled entry with the reason `Covered by the "All Mail" folder`.
 
 ### 4. Multiple Sub-Connections
 
@@ -172,7 +167,7 @@ Gmail sorts inbox mail into category tabs:
 - **Updates** - confirmations, receipts, statements
 - **Forums** - mailing lists and discussion groups
 
-![Gmail Category Tabs](/img/external/Screenshot-2023-02-27-at-11.52.29.png)
+![The category tabs above the Gmail message list: Primary, Promotions, Social, Updates and Forums](/img/external/Screenshot-2023-02-27-at-11.52.29.png)
 
 ### Gmail API vs IMAP
 
@@ -180,7 +175,7 @@ How the category reaches you depends on how the Gmail account is connected:
 
 **Gmail API accounts:** the category comes with the message's labels, so no extra request is made. Message listings, message details and the `messageNew`, `messageUpdated` and `messageDeleted` webhooks carry a `category` field with one of `primary`, `social`, `promotions`, `updates` or `forums`. A message in the inbox always has one, `primary` when Gmail gave it no other category label; a message outside the inbox, such as one in spam, carries `category` only when Gmail labeled it with a category. Nothing needs to be configured.
 
-**IMAP accounts:** the category is not part of the IMAP data. When enabled, EmailEngine runs a Gmail search (`category:primary`, `category:social`, and so on, in that order) for each new INBOX message on a Gmail account, which is one extra IMAP command per category tried. It is off by default for that reason, and the result appears only in the `messageNew` webhook, not in message listings.
+**IMAP accounts:** the category is not part of the IMAP data. When enabled, EmailEngine runs Gmail searches (`category:primary`, `category:social`, and so on, in that order) when new messages arrive in the Inbox of a Gmail account, until each one is matched. Messages that arrive together share the searches (since v2.86.0; before that every message had its own). It is off by default because of these extra IMAP commands, and the result appears only in the `messageNew` webhook, not in message listings.
 
 If the seed accounts exist for placement testing only, connecting Gmail through the API avoids the extra IMAP traffic.
 
@@ -188,7 +183,7 @@ If the seed accounts exist for placement testing only, connecting Gmail through 
 
 #### Enable in UI
 
-1. Go to **Configuration** > **Email processing**
+1. Go to **Configuration > Email processing**
 2. In the **IMAP accounts** card, tick **Detect Gmail categories**
 3. Click **Save changes**
 
@@ -217,10 +212,13 @@ With detection enabled, the `messageNew` webhook for a Gmail INBOX message inclu
 {
   "event": "messageNew",
   "account": "seed-gmail-1",
-  "path": "INBOX",
+  "path": "[Gmail]/All Mail",
+  "specialUse": "\\All",
   "data": {
     "id": "AAAABgAAAdk",
-    "path": "INBOX",
+    "path": "[Gmail]/All Mail",
+    "labels": ["\\Inbox"],
+    "messageSpecialUse": "\\Inbox",
     "subject": "Special Offer - 50% Off!",
     "category": "promotions",
     "from": {
@@ -230,6 +228,8 @@ With detection enabled, the `messageNew` webhook for a Gmail INBOX message inclu
   }
 }
 ```
+
+`path` is not `INBOX` here, because EmailEngine finds Gmail messages in "All Mail". `messageSpecialUse` says where the message is filed.
 
 Values on an IMAP account are `primary`, `social`, `promotions`, `updates`, `forums`, `reservations` or `purchases`, the categories EmailEngine tries in turn. Gmail API accounts report the five tab categories only.
 
@@ -241,8 +241,10 @@ An inbox placement test is a loop over a seed list:
 
 1. **Send** the message to each seed address, with a unique marker in the subject so you can find it again.
 2. **Wait** for delivery. Give it 30 seconds or more, since providers do not deliver instantly.
-3. **Match** the `messageNew` webhook for each seed mailbox against the marker, and read its `path` and `category`.
+3. **Match** the `messageNew` webhook for each seed mailbox against the marker, and read its `messageSpecialUse` and `category`.
 4. **Score** the result: which folder it landed in, per provider.
+
+Use `messageSpecialUse` rather than `path` to tell the Inbox from spam. It is `\Inbox` or `\Junk` on every account type, while `path` is `[Gmail]/All Mail` for an Inbox message on Gmail over IMAP and `\All` for every message on the Gmail API.
 
 The marker matters. Matching on subject alone collides with earlier runs of the same campaign, and a stale hit reports yesterday's placement as today's.
 
@@ -306,16 +308,11 @@ class DeliveryTester:
         if not test:
             return
 
-        path = webhook["path"]
-        if path == "INBOX":
-            status = "inbox"
-        elif "Junk" in path or "Spam" in path:
-            status = "spam"
-        else:
-            status = "other"
+        special_use = data.get("messageSpecialUse")
+        status = {"\\Inbox": "inbox", "\\Junk": "spam"}.get(special_use, "other")
 
         test["result"] = {
-            "folder": path,
+            "folder": webhook["path"],
             "category": data.get("category"),
             "delivered_at": datetime.now(),
             "delivery_time_sec": (datetime.now() - test["sent_at"]).total_seconds(),
@@ -370,8 +367,6 @@ print(f"Spam rate: {results['spam_rate']}")
 
 ## Analyzing Results
 
-### Track Deliverability Metrics
-
 The function below takes the `results` array produced above and breaks it down by provider and, for Gmail, by category:
 
 ```javascript
@@ -410,34 +405,10 @@ function analyzePlacementResults(results) {
 }
 ```
 
-### Generate Report
-
-```javascript
-function generateDeliveryReport(stats) {
-  console.log("=== Delivery Test Report ===");
-  console.log(`Total: ${stats.total}`);
-  console.log(`Inbox: ${stats.inbox} (${stats.inboxRate})`);
-  console.log(`Spam: ${stats.spam} (${stats.spamRate})`);
-  console.log(`Other: ${stats.other}`);
-  console.log(`Average delivery time: ${stats.avgDeliveryTimeSec}s`);
-
-  console.log("--- By provider ---");
-  for (const [provider, counts] of Object.entries(stats.byProvider)) {
-    const total = counts.inbox + counts.spam + counts.other;
-    console.log(`${provider}: ${counts.inbox}/${total} inbox`);
-  }
-
-  console.log("--- Gmail categories ---");
-  for (const [category, count] of Object.entries(stats.byCategory)) {
-    console.log(`${category}: ${count}`);
-  }
-}
-```
-
 ## See Also
 
 - [Performance tuning](/docs/advanced/performance-tuning#sub-connections-for-selected-folders) - Which sub-connection paths EmailEngine accepts and what a disabled entry means
 - [Email authentication testing](/docs/sending/deliverability/email-authentication-testing) - The delivery test endpoints for SPF, DKIM and DMARC
-- [messageNew webhook](/docs/webhooks/messagenew) - The payload the test reads `path` and `category` from
+- [messageNew webhook](/docs/webhooks/messagenew) - The payload the test reads `messageSpecialUse` and `category` from
 - [Gmail via IMAP](/docs/accounts/gmail/gmail-imap) - Connecting a Gmail seed account over IMAP
 - [Managing accounts](/docs/accounts/managing-accounts#enable-sub-connections) - Changing `subconnections` on an existing account

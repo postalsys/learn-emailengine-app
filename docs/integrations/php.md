@@ -8,7 +8,7 @@ description: Using the official EmailEngine PHP SDK from Composer to register ac
 
 How to call EmailEngine from PHP with the official SDK, [postalsys/emailengine-php](https://packagist.org/packages/postalsys/emailengine-php). The SDK is a thin client over the REST API: every call maps to one endpoint documented in the [API reference](/docs/api-reference), and the request and response bodies are the ones the [OpenAPI specification](/docs/api-reference/openapi-spec) describes.
 
-This page matches SDK version 1.3.0 (checked 2026-10-01). It requires PHP 8.1 or newer and uses Guzzle 7 for HTTP.
+This page matches SDK version 1.3.0 (checked 2026-12-28). It requires PHP 8.1 or newer and uses Guzzle 7 for HTTP.
 
 ## Installation
 
@@ -222,7 +222,7 @@ The message is queued, not sent inline: the response carries `messageId` (the Me
 - `bcc`: Blind carbon copy recipients (array)
 - `subject`: Email subject line
 - `text`: Plain text content
-- `html`: HTML content. A submission with `html` only gets no generated plain-text part
+- `html`: HTML content. When `text` is missing, EmailEngine generates the plain text part from it
 - `attachments`: Array of attachment objects
 - `headers`: Custom email headers
 - `sendAt`: Future delivery time, as an ISO 8601 timestamp
@@ -291,7 +291,7 @@ echo "Subject: {$message['subject']}\n";
 echo "Text: " . ($message['text']['plain'] ?? '') . "\n";
 
 // Attachments are listed as metadata; fetch the content by attachment ID
-foreach ($message['attachments'] as $attachment) {
+foreach ($message['attachments'] ?? [] as $attachment) {
     echo "Attachment: {$attachment['filename']} ({$attachment['id']})\n";
 }
 ```
@@ -406,9 +406,6 @@ if (!$ee->verifyWebhookSignature($body, $signature)) {
     exit('Invalid signature');
 }
 
-// Acknowledge first; EmailEngine retries a delivery that does not get a 2xx in time
-http_response_code(200);
-
 $payload = json_decode($body, true);
 
 switch ($payload['event']) {
@@ -421,6 +418,10 @@ switch ($payload['event']) {
     default:
         error_log("Unhandled event: {$payload['event']}");
 }
+
+// Acknowledge once the event is handled or queued. Without a 2xx within 30 seconds
+// EmailEngine delivers it again
+http_response_code(200);
 
 function handleNewMessage(array $payload): void
 {
@@ -440,7 +441,7 @@ function handleBounce(array $payload): void
 }
 ```
 
-`verifyWebhookSignature()` recomputes the HMAC-SHA256 of the raw body with the instance's service secret and compares it with the `X-EE-Wh-Signature` header, so the client needs the `serviceSecret` option and the body must be read before anything decodes it. Signature verification and retry behavior are described in the [Webhooks overview](/docs/webhooks/overview).
+`verifyWebhookSignature()` recomputes the HMAC-SHA256 of the raw body with the instance's service secret and compares it with the `X-EE-Wh-Signature` header, so the client needs the `serviceSecret` option and has to be given the body exactly as it arrived. A delivery can arrive more than once, so deduplicate on the `X-EE-Wh-Event-Id` header; see [Create a Webhook Handler](/docs/webhooks/overview#create-a-webhook-handler).
 
 ### Webhook Configuration
 
@@ -459,6 +460,16 @@ $ee->settings->setWebhooks([
 It returns `true` when the API reported the update. To write any setting under its API name, use `$ee->settings->update(['webhookEvents' => ['*']])`, which posts the array as given.
 
 `webhookEvents` is an allowlist with no default: an instance where it was never set delivers nothing, and `['*']` selects every event.
+
+`$ee->webhooks` lists and reads [webhook routes](/docs/webhooks/webhook-routing). SDK 1.3.0 has no methods for the other webhook endpoints, such as creating a route or sending a test webhook; call those with `request()`:
+
+```php
+<?php
+
+$test = $ee->request('POST', '/v1/webhooks/test', ['event' => 'messageNew']);
+
+echo $test['success'] ? "Delivered\n" : "Not delivered: {$test['error']}\n";
+```
 
 ## See Also
 

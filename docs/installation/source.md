@@ -1,577 +1,244 @@
 ---
 title: Source Installation
-description: Run EmailEngine from source for production deployments
+description: Run EmailEngine from the source archive or npm on your own Node.js, under systemd, launchd or PM2
 sidebar_position: 6
 ---
 
 # Installing EmailEngine from Source
 
-Running EmailEngine from the source distribution, which is what we recommend in production because it holds less memory than the packaged binary.
+Run EmailEngine on the Node.js of the host. The release archive carries the application with all its dependencies, so there is nothing to build.
 
-## Why Install from Source?
+Compared with the binaries, a source installation:
 
-Running EmailEngine from source provides several advantages over binary distributions:
+- **Uses less memory.** A binary keeps the application files in a compressed snapshot inside the executable and serves them from memory. From source, they stay on disk
+- **Lets you choose the Node.js release and its options**, `NODE_OPTIONS` included. In return, Node.js security fixes are yours to install; see [Node.js Runtime](/docs/deployment/security#nodejs-runtime)
+- **Runs on platforms without a binary**, such as ARM servers and Intel Macs, and in [FIPS mode](/docs/deployment/fips-mode) on a host that enforces it
 
-### Production Benefits
+## Required Software
 
-**Lower Memory Usage:**
-The pre-built binary is a `pkg` bundle: the application files sit in a snapshot inside the executable and are served from memory. When running from source, files stay on disk and are read as Node.js loads them, so the base memory footprint is lower.
+- **Node.js** in the supported range: 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer. EmailEngine's own releases are built and tested on Node.js 24. A release between 22.19.0 and the supported range starts with a warning on the dashboard, and anything older is refused (since v2.89.0; v2.88.0 and earlier run on Node.js 20)
+- **Redis** 6.2 or newer, stand-alone, with `maxmemory-policy noeviction` and persistence enabled; see [Redis Configuration](/docs/configuration/redis)
 
-**Your Own Runtime:**
-The binary bundles a fixed Node.js version (24 for the current releases). From source you pick the Node.js version, apply patches if you need to, and can read the code that is running.
+The [system requirements](/docs/installation#system-requirements) are the same as for the other methods.
 
-**Production Recommendation:**
-For production environments, especially those managing many email accounts or running on servers with limited memory, source installation is the recommended approach.
+## Linux
 
-### System Requirements
+These steps install EmailEngine in `/opt/emailengine` and run it as a systemd service. The application goes into `app/` and the configuration into a `.env` file next to it, so an upgrade replaces only `app/`.
 
-The figures on the [installation overview](/docs/installation#system-requirements) apply: 2 GB of memory to evaluate, 4 to 8 GB for production.
-
-### Required Software
-
-- **Node.js 22.19+** from v2.89.0 (EmailEngine refuses to start on anything older; the `engines` field declares `^22.22.2 || ^24.15.0 || >=26.0.0`, and a release between 22.19 and that range starts with a warning on the dashboard). v2.88.0 and older run on Node.js 20. The release builds and CI use 24
-- **Redis** - a stand-alone instance with `maxmemory-policy noeviction` and persistence enabled
-- **wget/curl** (for downloading release tarballs)
-
-A source or npm installation on the distribution's own Node.js is also the way to run EmailEngine on a host whose OpenSSL is in FIPS mode; see [FIPS Mode](/docs/deployment/fips-mode).
-
-### Privileges
-
-EmailEngine does not require root or administrator privileges to run. You can run it as any unprivileged user (e.g., a dedicated `emailengine` user) on any unprivileged port (e.g., 3000).
-
-Root access is only needed during initial setup to:
-- Create directories in `/opt` and set ownership
-- Create the SystemD service file or Launch Agent
-- Create a dedicated system user
-- Bind the SMTP or IMAP proxy to privileged ports (below 1024, such as 465 or 993)
-
-Once installed, EmailEngine runs as an unprivileged user. For privileged ports, instead of running as root, consider these safer alternatives:
-- Use a reverse proxy (Nginx, Caddy) to forward traffic
-- Use `setcap` to grant port binding capabilities: `sudo setcap 'cap_net_bind_service=+ep' $(which node)`
-- Use iptables/nftables to redirect ports
-
-## Installation Methods
-
-Choose between stable releases or development versions:
-
-1. **Release Tarball** (recommended for production) - Stable, tested releases
-2. **Git Repository** (for development) - Latest features, may be unstable
-
-## Method 1: Release Tarball (Recommended)
-
-### Linux Installation
-
-#### Prerequisites
-
-Before installing EmailEngine from source, you need Node.js and Redis:
-
-- **Node.js & Redis setup:** Follow the [Linux Installation Guide](/docs/installation/linux) for Redis setup, and install a Node.js release from the supported range under [Required Software](#required-software)
-- Return to this guide after completing the prerequisites
-
-#### Step 1: Setup Directory Structure
+### Step 1: Create the User and Directories
 
 ```bash
-# Create directories
+sudo useradd --system --home /opt/emailengine --shell /usr/sbin/nologin emailengine
 sudo mkdir -p /opt/emailengine/app
-cd /opt/emailengine
 ```
 
-#### Step 2: Configure Environment
-
-Create and populate `.env` file in `/opt/emailengine`:
+### Step 2: Install EmailEngine
 
 ```bash
-# Generate encryption secret and create .env file
-sudo bash -c "cat > /opt/emailengine/.env" <<EOF
-# Redis connection (database 8 is the default)
+curl -L https://go.emailengine.app/source-dist.tar.gz | \
+  sudo tar xz -C /opt/emailengine/app --no-same-owner
+```
+
+For a specific version, use `https://go.emailengine.app/download/v2.99.0/source-dist.tar.gz`. The archive has no top-level directory of its own, and its `node_modules` already holds the production dependencies, so `npm install` is not needed.
+
+### Step 3: Write the Configuration
+
+```bash
+sudo tee /opt/emailengine/.env > /dev/null <<EOF
 EENGINE_REDIS=redis://127.0.0.1:6379/8
-
-# Security secret (auto-generated)
 EENGINE_SECRET=$(openssl rand -hex 32)
-
-# Performance
 EENGINE_WORKERS=4
-
-# Logging
 EENGINE_LOG_LEVEL=info
-
-# API settings
-EENGINE_PORT=3000
-EENGINE_HOST=0.0.0.0
 EOF
 
-# Secure the file
+sudo chown emailengine:emailengine /opt/emailengine/.env
 sudo chmod 600 /opt/emailengine/.env
 ```
 
-**Important:** The `.env` file is stored outside the `app/` directory, making upgrades easier. Keep this file safe.
+Keep a copy of `EENGINE_SECRET`: the credentials EmailEngine stores can only be decrypted with it. [Environment Variables](/docs/configuration/environment-variables) lists what else can go in the file.
 
-#### Step 3: Download and Install EmailEngine
+### Step 4: Start It Once
 
-```bash
-cd /opt/emailengine
-
-# Download latest source distribution
-sudo wget https://go.emailengine.app/source-dist.tar.gz
-
-# Or download specific version (e.g., 2.95.0)
-sudo wget https://go.emailengine.app/download/v2.95.0/source-dist.tar.gz
-
-# Extract to app directory (includes node_modules)
-sudo tar xzf source-dist.tar.gz -C app --strip-components=1
-sudo rm source-dist.tar.gz
-```
-
-:::tip[No npm install needed]
-The source-dist.tar.gz includes a complete `node_modules` folder with the production dependencies already installed (`npm ci --omit=dev` at build time), so there is nothing to run before starting. The archive has no top-level directory of its own; its entries start with `./`, which is what `--strip-components=1` removes.
-:::
-
-#### Step 4: Test Installation
+A source installation looks for a `.env` file only inside the application directory (since v2.84.2, see [The .env File](/docs/configuration/environment-variables#env-file)). The file here is outside it, so that upgrades leave it alone. Tell Node.js to load it:
 
 ```bash
 cd /opt/emailengine
-node app/server.js
+sudo -u emailengine node --env-file=.env app/server.js
 ```
 
 In another terminal:
+
 ```bash
 curl http://localhost:3000/health
-# Should return: {"success":true}
+# {"success":true}
 ```
 
-Press `Ctrl+C` to stop.
+Stop it with `Ctrl+C`.
 
-#### Step 5: Create System User
+### Step 5: Create the systemd Service
 
-```bash
-# Create dedicated user
-sudo useradd --system --home /opt/emailengine --shell /bin/false emailengine
+Create `/etc/systemd/system/emailengine.service`:
 
-# Set ownership
-sudo chown -R emailengine:emailengine /opt/emailengine
-sudo chmod 600 /opt/emailengine/.env
-```
-
-#### Step 6: Set Up SystemD Service
-
-Create service file:
-```bash
-sudo nano /etc/systemd/system/emailengine.service
-```
-
-Add configuration:
 ```ini
 [Unit]
-Description=EmailEngine Email API Service
-Documentation=https://emailengine.app
-After=network.target redis.service
-Requires=redis.service
+Description=EmailEngine
+Documentation=https://learn.emailengine.app/
+# On Debian and Ubuntu the Redis unit is redis-server.service,
+# on most other distributions it is redis.service
+After=network-online.target redis-server.service
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=emailengine
 Group=emailengine
 WorkingDirectory=/opt/emailengine
-
-# Load environment variables
 EnvironmentFile=/opt/emailengine/.env
-
-# Start command
+Environment="NODE_OPTIONS=--max-semi-space-size=16"
+# "which node" shows the path on this host
 ExecStart=/usr/bin/node app/server.js
 
-# Restart policy
 Restart=always
-RestartSec=10
-
-# Logging
-StandardOutput=journal
-StandardError=journal
+RestartSec=5
 SyslogIdentifier=emailengine
+LimitNOFILE=500000
 
-# Resource limits
-LimitNOFILE=65536
-
-# Security hardening
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/emailengine
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Enable and start service:
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable emailengine
-sudo systemctl start emailengine
+sudo systemctl enable --now emailengine
 sudo systemctl status emailengine
 ```
 
-View logs:
-```bash
-sudo journalctl -u emailengine -f
-```
+`ProtectHome=true` hides `/home` and `/root` from the service, so it needs a Node.js installed outside them, not one from a version manager such as nvm. The `--max-semi-space-size` option keeps the memory use at startup down on Node.js 24 and newer; see [Node.js Heap](/docs/advanced/performance-tuning#nodejs-heap).
 
-### macOS Installation
+[SystemD Service](/docs/deployment/systemd) covers further hardening, logs, resource limits, and running several instances. Continue with [After Installation](/docs/installation#after-installation) and [Set Up HTTPS](/docs/installation/linux#set-up-https).
 
-These steps are for Macs with Apple Silicon (M1 or newer).
+## macOS
 
-#### Prerequisites
-
-Before installing EmailEngine from source, you need Node.js and Redis:
-
-- **Node.js & Redis setup:** Follow the [macOS Installation Guide](/docs/installation/macos) for Redis setup, and install a Node.js release from the supported range under [Required Software](#required-software)
-- Return to this guide after completing the prerequisites
-
-#### Step 1: Download and Install EmailEngine
+Install Node.js and Redis with Homebrew, and unpack EmailEngine in your home directory:
 
 ```bash
-# Create directory structure
-sudo mkdir -p /opt/emailengine/app
-cd /opt/emailengine
+brew install node redis
+brew services start redis
 
-# Download source (includes node_modules)
-sudo curl -L https://go.emailengine.app/source-dist.tar.gz | sudo tar xz -C app --strip-components=1
+mkdir -p ~/emailengine/app
+curl -L https://go.emailengine.app/source-dist.tar.gz | tar xz -C ~/emailengine/app
 ```
 
-#### Step 2: Configure Environment
+Then follow [Configure and Run](/docs/installation/macos#configure-and-run) on the macOS page, with `node --env-file=.env app/server.js` in place of the `emailengine` command.
 
-Create `/opt/emailengine/.env`:
-
-```bash
-# Generate encryption secret and create .env file
-sudo bash -c "cat > /opt/emailengine/.env" <<EOF
-EENGINE_REDIS=redis://127.0.0.1:6379/8
-EENGINE_SECRET=$(openssl rand -hex 32)
-EENGINE_WORKERS=4
-EENGINE_PORT=3000
-EENGINE_HOST=0.0.0.0
-EENGINE_LOG_LEVEL=info
-EOF
-
-# Secure the file
-sudo chmod 600 /opt/emailengine/.env
-```
-
-#### Step 3: Run as Launch Agent
-
-Create `~/Library/LaunchAgents/com.emailengine.plist`:
+To [start it at login](/docs/installation/macos#start-at-login), give the launch agent these arguments. `which node` shows the first path; on an Intel Mac it is under `/usr/local`:
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.emailengine</string>
     <key>ProgramArguments</key>
     <array>
         <string>/opt/homebrew/bin/node</string>
-        <string>/opt/emailengine/app/server.js</string>
+        <string>--env-file=.env</string>
+        <string>app/server.js</string>
     </array>
-    <key>WorkingDirectory</key>
-    <string>/opt/emailengine</string>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>NODE_ENV</key>
-        <string>production</string>
-    </dict>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>StandardOutPath</key>
-    <string>/opt/homebrew/var/log/emailengine.log</string>
-    <key>StandardErrorPath</key>
-    <string>/opt/homebrew/var/log/emailengine.error.log</string>
-</dict>
-</plist>
 ```
 
-The paths assume Node.js and Redis were installed with Homebrew. If you installed Node.js another way, run `which node` and adjust the interpreter path, and make sure the log directory exists, before loading the agent.
+## Windows
 
-Load and start:
-```bash
-launchctl load ~/Library/LaunchAgents/com.emailengine.plist
-```
+Use [WSL2](/docs/installation/windows#method-2-wsl2) and follow the Linux steps inside it.
 
-### Windows Installation
+## npm
 
-For Windows, use **WSL2** (Windows Subsystem for Linux) and follow the Linux installation steps above.
-
-See [Windows Installation Guide](/docs/installation/windows) for WSL2 setup.
-
-## Alternative Process Managers
-
-### PM2 (Production Process Manager)
-
-PM2 is an alternative to systemd for process management.
-
-#### Install PM2
+The npm package is the same application with an `emailengine` command:
 
 ```bash
-sudo npm install -g pm2
+sudo npm install -g emailengine-app
+emailengine --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
-#### Create PM2 Ecosystem File
+Configure it with command line arguments or with environment variables that are set where it is started, for example with `EnvironmentFile=` in a systemd unit. It does not read a `.env` file from the directory it is started in (since v2.84.2). To upgrade, run the install command again and restart EmailEngine.
 
-Create `/opt/emailengine/ecosystem.config.js`:
+## PM2 Instead of systemd
+
+[PM2](https://pm2.keymetrics.io/) can run EmailEngine from the same directory layout. Create `/opt/emailengine/ecosystem.config.js`:
 
 ```javascript
 module.exports = {
-  apps: [{
-    name: 'emailengine',
-    script: './app/server.js',
-    cwd: '/opt/emailengine',
-    instances: 1,
-    exec_mode: 'fork',
-    watch: false,
-    env: {
-      NODE_ENV: 'production'
-    },
-    error_file: '/var/log/emailengine/error.log',
-    out_file: '/var/log/emailengine/out.log',
-    log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
-    merge_logs: true,
-    autorestart: true,
-    max_restarts: 10,
-    min_uptime: '10s'
-  }]
+  apps: [
+    {
+      name: 'emailengine',
+      script: './app/server.js',
+      cwd: '/opt/emailengine',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--env-file=/opt/emailengine/.env --max-semi-space-size=16',
+      kill_timeout: 10000
+    }
+  ]
 };
 ```
 
-**Note:** EmailEngine reads a `.env` file from its working directory on startup, so `cwd: '/opt/emailengine'` is what makes `/opt/emailengine/.env` apply. PM2 runs one process here rather than a cluster: EmailEngine starts its own worker threads, and a second copy of the process would compete with the first for the same Redis state.
-
-#### Start with PM2
-
 ```bash
-# Start EmailEngine
-pm2 start ecosystem.config.js
-
-# Save PM2 configuration
+pm2 start /opt/emailengine/ecosystem.config.js
 pm2 save
-
-# Setup PM2 to start on boot
 pm2 startup
-
-# View logs
-pm2 logs emailengine
-
-# Monitor
-pm2 monit
-
-# Restart
-pm2 restart emailengine
-
-# Stop
-pm2 stop emailengine
 ```
 
-### Docker with Source
+- `--env-file` is what loads `/opt/emailengine/.env`, so the user PM2 runs as needs read access to that file
+- Keep `instances` at `1`. EmailEngine starts its own worker threads, and a second process would compete with the first for the same Redis data
+- `kill_timeout` gives EmailEngine 10 seconds to finish the work in flight when it is stopped. The PM2 default is 1.6 seconds
 
-If you want to build your own Docker image from source, the EmailEngine repository includes the `Dockerfile` the published images are built from. The build takes the commit it is building as the `EE_COMMIT_HASH` build argument and refuses to run without it, so the image can always report what it was built from (since v2.81.0; earlier Dockerfiles read `.git/refs/heads/master` out of the build context, which tied the build to a clone of that branch):
+## Using the CLI
 
-```bash
-# Clone the repository
-git clone https://github.com/postalsys/emailengine.git
-cd emailengine
-
-# Build the Docker image
-docker build --build-arg EE_COMMIT_HASH=$(git rev-parse HEAD) -t emailengine:custom .
-
-# Run with Redis
-docker run -d \
-  --name emailengine \
-  -p 3000:3000 \
-  -e EENGINE_REDIS="redis://redis-host:6379" \
-  -e EENGINE_SECRET="your-secret-key" \
-  emailengine:custom
-```
-
-The Dockerfile is a two-stage build: `npm ci --omit=dev` runs in the build stage, and the runtime stage copies the finished tree onto a Node.js 24 Alpine image with npm removed. The image runs as a non-root user, uses `dumb-init` as the entrypoint for signal handling, and presets `EENGINE_HOST=0.0.0.0` and `EENGINE_API_PROXY=true`.
-
-## Upgrading
-
-The directory structure keeps an upgrade to replacing the `app/` directory; the `.env` file next to it is untouched.
+A source installation has no `emailengine` command on the path. Run `app/bin/emailengine.js` with the same `.env` as the server, so that it works on the same Redis database:
 
 ```bash
 cd /opt/emailengine
+sudo -u emailengine node --env-file=.env app/bin/emailengine.js tokens issue -d "Prometheus" -s "metrics"
+```
 
-# Stop service
+The [CLI reference](/docs/configuration/cli) lists the commands.
+
+## Upgrade
+
+Check first that the Node.js on the host is in the range the new release [supports](#required-software). Then unpack the new version next to the old one and swap the directories:
+
+```bash
+cd /opt/emailengine
+sudo mkdir app.new
+curl -L https://go.emailengine.app/source-dist.tar.gz | \
+  sudo tar xz -C app.new --no-same-owner
+
 sudo systemctl stop emailengine
-
-# Backup current version (optional)
-sudo mv app app.backup.$(date +%Y%m%d)
-
-# Create new app directory
-sudo mkdir -p app
-
-# Download new version (latest)
-sudo wget https://go.emailengine.app/source-dist.tar.gz
-
-# Or download specific version (e.g., 2.95.0)
-sudo wget https://go.emailengine.app/download/v2.95.0/source-dist.tar.gz
-
-# Extract to app directory
-sudo tar xzf source-dist.tar.gz -C app --strip-components=1
-sudo rm source-dist.tar.gz
-
-# Restore ownership
-sudo chown -R emailengine:emailengine /opt/emailengine
-
-# Start service
+sudo mv app app.old
+sudo mv app.new app
 sudo systemctl start emailengine
 
-# Verify
-sudo systemctl status emailengine
 curl http://localhost:3000/health
 ```
 
-**Note:** Your `.env` file in `/opt/emailengine/` is preserved during upgrades.
+With PM2, use `pm2 stop emailengine` and `pm2 start emailengine`. Remove `app.old` once the new version works.
 
-### With PM2
+## Building Your Own Docker Image
 
-The PM2 upgrade process is the same as with SystemD: replace the `app/` directory and restart the PM2 process.
-
-```bash
-cd /opt/emailengine
-
-# Backup current version (optional)
-sudo mv app app.backup.$(date +%Y%m%d)
-
-# Create new app directory
-sudo mkdir -p app
-
-# Download new version (latest)
-sudo wget https://go.emailengine.app/source-dist.tar.gz
-
-# Or download specific version (e.g., 2.95.0)
-sudo wget https://go.emailengine.app/download/v2.95.0/source-dist.tar.gz
-
-# Extract to app directory
-sudo tar xzf source-dist.tar.gz -C app --strip-components=1
-sudo rm source-dist.tar.gz
-
-# Restart on the new code. With a single fork-mode process this is a restart,
-# so the instance is briefly unavailable
-pm2 restart emailengine
-```
-
-## Configuration Options
-
-### Environment Variables
-
-All configuration can be set via environment variables in `.env` file:
+The EmailEngine repository has the `Dockerfile` the published images are built from. It requires the commit it is building as a build argument, so that the image can report what it was built from (since v2.81.0):
 
 ```bash
-# Core settings
-EENGINE_REDIS=redis://127.0.0.1:6379/8
-EENGINE_SECRET=your-encryption-secret-at-least-32-chars
-
-# Performance
-EENGINE_WORKERS=4
-
-# API
-EENGINE_PORT=3000
-EENGINE_HOST=0.0.0.0
-
-# Logging
-EENGINE_LOG_LEVEL=info
-EENGINE_LOG_RAW=false
-
-# Features (5MB = 5 * 1024 * 1024)
-EENGINE_MAX_SIZE=5242880
+git clone https://github.com/postalsys/emailengine.git
+cd emailengine
+docker build --build-arg EE_COMMIT_HASH=$(git rev-parse HEAD) -t emailengine:custom .
 ```
 
-See [Configuration Options](/docs/configuration) for complete reference.
-
-## Performance Optimization
-
-### Node.js Heap Options
-
-A source install does not set any V8 heap options, so it runs with the Node.js defaults. Node.js 24 lets the young generation of every thread grow to 128 MB during startup; `--max-semi-space-size=16`, which the Docker image and the prebuilt binaries set since v2.85.0, keeps it at the Node.js 22 size:
-
-```bash
-# systemd service
-Environment="NODE_OPTIONS=--max-semi-space-size=16"
-
-# Or in ecosystem.config.js for PM2
-node_args: '--max-semi-space-size=16'
-```
-
-Both this option and `--max-old-space-size` apply to each thread separately, so neither caps the memory of the process. See [Node.js heap](/docs/advanced/performance-tuning#nodejs-heap) before changing them.
-
-### Worker Configuration
-
-```bash
-# Set workers to CPU core count
-EENGINE_WORKERS=4
-
-# For high-load servers
-EENGINE_WORKERS=8
-```
-
-### Redis Optimization
-
-See [Linux Installation - Performance Tuning](/docs/installation/linux#performance-tuning) for Redis optimization.
-
-## Monitoring
-
-### Health Checks
-
-```bash
-# HTTP health endpoint
-curl http://localhost:3000/health
-
-# Returns: {"success":true}
-```
-
-### Prometheus Metrics
-
-Create a token with the `metrics` scope. A source installation has no `emailengine` command on the path; the CLI is `app/bin/emailengine.js`, and it reads the same `.env` from the working directory as the server does:
-```bash
-cd /opt/emailengine
-node app/bin/emailengine.js tokens issue -d "Prometheus" -s "metrics"
-```
-
-Access metrics at `/metrics` endpoint:
-```bash
-curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:3000/metrics
-```
-
-### Logs
-
-```bash
-# SystemD logs
-sudo journalctl -u emailengine -f
-
-# PM2 logs
-pm2 logs emailengine
-
-# Log files
-tail -f /var/log/emailengine/*.log
-```
-
-## Security Best Practices
-
-1. **Run as dedicated user** (not root)
-2. **Secure `.env` file** with `chmod 600`
-3. **Use strong secrets** (32+ characters)
-4. **Enable firewall** and restrict port access
-5. **Use reverse proxy** with TLS/HTTPS
-6. **Keep Node.js updated** to the latest release of an LTS line: a source installation gets Node.js security fixes only from the host. See [Node.js Runtime](/docs/deployment/security#nodejs-runtime)
-7. **Regular backups** of Redis data
-8. **Monitor logs** for suspicious activity
-
-See [Security Best Practices](/docs/deployment/security) for detailed guidance.
+Run it like the [published image](/docs/installation/docker#docker-run).
 
 ## See Also
 
-- [Linux installation](/docs/installation/linux) - Redis setup and the binary alternative
-- [SystemD service](/docs/deployment/systemd) - The service unit and hardening options in full
-- [Configuration](/docs/configuration) - Every environment variable and prepared settings
-- [Performance tuning](/docs/advanced/performance-tuning) - Worker counts and connection limits
-- [Monitoring](/docs/advanced/monitoring) - Prometheus metrics and what to alert on
+- [SystemD Service](/docs/deployment/systemd) - Hardening, logs, and resource limits in full
+- [Set Up HTTPS](/docs/installation/linux#set-up-https) - The reverse proxy in front of EmailEngine
+- [Configuration](/docs/configuration) - Environment variables, configuration files, and prepared settings
+- [Performance Tuning](/docs/advanced/performance-tuning) - Worker counts, memory, and connection limits
+- [Monitoring](/docs/advanced/monitoring) - Health checks, Prometheus metrics, and what to alert on

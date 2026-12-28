@@ -6,7 +6,7 @@ description: Quick reference for AI coding assistants building EmailEngine integ
 
 # EmailEngine AI Agent Reference
 
-This document is designed for AI coding assistants helping developers integrate with the EmailEngine API. It provides a consolidated, machine-parseable overview of all capabilities, endpoints, and patterns. For the other resources written for coding agents (the EmailEngine Agent Skill, `/llms.txt`, `/llms-full.txt` and `/capabilities.json`), see [Resources for Coding Agents](/docs/reference/agent-skill).
+This page is a condensed overview of the EmailEngine API for AI coding assistants: every endpoint, the webhook events, the MCP tools, error codes, and request examples to adapt. For the other resources written for coding agents (the EmailEngine Agent Skill, `/llms.txt`, `/llms-full.txt` and `/capabilities.json`), see [Resources for Coding Agents](/docs/reference/agent-skill).
 
 ## What EmailEngine Does
 
@@ -40,7 +40,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 | Capability | Endpoint | Key Parameters |
 |------------|----------|----------------|
 | **Register account** | `POST /v1/account` | `account`, `imap`, `smtp`, or `oauth2` |
-| **List accounts** | `GET /v1/accounts` | `page`, `pageSize`, `state` |
+| **List accounts** | `GET /v1/accounts` | `page`, `pageSize`, `state`, `type`, `domain`, `query` |
 | **Get account** | `GET /v1/account/{account}` | - |
 | **Update account** | `PUT /v1/account/{account}` | Partial updates supported |
 | **Delete account** | `DELETE /v1/account/{account}` | optional `?revoke=true` to also revoke the OAuth2 grant, or `?revoke=required` to delete only once the grant is revoked (`RevocationNotConfirmed` otherwise, since 2.87.0); the outcome is reported under `revocation` |
@@ -49,8 +49,8 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 | **Send email** | `POST /v1/account/{account}/submit` | `to`, `subject`, `text`/`html` |
 | **Send stored draft** | `POST /v1/account/{account}/message/{message}/submit` | optional delivery options |
 | **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize`, `compact` (short entries, since 2.92.0) |
-| **Get message** | `GET /v1/account/{account}/message/{message}` | `textType`, `embedAttachedImages`, `preProcessHtml`, `webSafeHtml` (shorthand for all three; an explicit `embedAttachedImages=false` still overrides it) |
-| **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering) |
+| **Get message** | `GET /v1/account/{account}/message/{message}` | `textType` (`plain`, `html`, `*`, and since 2.97.0 `markdown`: one Markdown rendering in `text.markdown`), `webSafeHtml` (sanitized HTML; turns on `preProcessHtml` and `embedAttachedImages` unless `embedAttachedImages=false`), `newContentOnly` (drops quoted history and signatures from the rendered body, since 2.97.0) |
+| **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering), `newContentOnly` |
 | **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.92.0) |
 | **Get conversation** | `GET /v1/account/{account}/thread/{thread}` | `threadId` in the path; optional `path`, `limit` (1-100), `compact`. Oldest first (since 2.92.0) |
 | **Update message** | `PUT /v1/account/{account}/message/{message}` | `flags` and `labels`, each `{ add, delete, set }` |
@@ -169,33 +169,49 @@ Since 2.93.0. `primary` names the default calendar, address book or task list. P
 |--------|----------|-------------|
 | `GET` | `/v1/account/{account}/calendars` | List calendars |
 | `POST` | `/v1/account/{account}/calendars` | Create a calendar |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}` | Get, update or delete a calendar |
+| `GET` | `/v1/account/{account}/calendar/{calendar}` | Get a calendar |
+| `PUT` | `/v1/account/{account}/calendar/{calendar}` | Update a calendar |
+| `DELETE` | `/v1/account/{account}/calendar/{calendar}` | Delete a calendar |
 | `GET` | `/v1/account/{account}/events` | List events of every calendar in a window |
 | `GET` | `/v1/account/{account}/calendar/{calendar}/events` | List events of one calendar |
 | `POST` | `/v1/account/{account}/calendar/{calendar}/event` | Create an event |
 | `POST` | `/v1/account/{account}/calendar/{calendar}/event/import` | Import an event from iCalendar |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Get, update or delete an event |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Get an event |
+| `PUT` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Update an event |
+| `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Delete or cancel an event |
 | `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` | Answer an event invitation |
 | `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/ics` | Download an event as iCalendar |
-| `GET`, `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | List or add event attachments |
-| `GET`, `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Download or delete an event attachment |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | List event attachments |
+| `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | Add an event attachment |
+| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Download an event attachment |
+| `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Delete an event attachment |
 | `POST` | `/v1/account/{account}/freebusy` | Check free/busy |
 | `GET` | `/v1/account/{account}/addressbooks` | List address books |
 | `POST` | `/v1/account/{account}/addressbooks` | Create an address book |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}` | Get, rename or delete an address book |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}` | Get an address book |
+| `PUT` | `/v1/account/{account}/addressbook/{addressBook}` | Rename an address book |
+| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}` | Delete an address book |
 | `GET` | `/v1/account/{account}/addressbook/{addressBook}/contacts` | List contacts |
 | `GET` | `/v1/account/{account}/contacts/search` | Search contacts in every address book |
 | `POST` | `/v1/account/{account}/addressbook/{addressBook}/contact` | Create a contact |
 | `POST` | `/v1/account/{account}/addressbook/{addressBook}/contacts/import` | Import contacts from vCard |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Get, update or delete a contact |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Get a contact |
+| `PUT` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Update a contact |
+| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Delete a contact |
 | `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/vcf` | Download a contact as vCard |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Download, set or remove a contact photo |
+| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Download a contact photo |
+| `PUT` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Set a contact photo |
+| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Remove a contact photo |
 | `GET` | `/v1/account/{account}/tasklists` | List task lists |
 | `POST` | `/v1/account/{account}/tasklists` | Create a task list |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}` | Get, rename or delete a task list |
+| `GET` | `/v1/account/{account}/tasklist/{taskList}` | Get a task list |
+| `PUT` | `/v1/account/{account}/tasklist/{taskList}` | Rename a task list |
+| `DELETE` | `/v1/account/{account}/tasklist/{taskList}` | Delete a task list |
 | `GET` | `/v1/account/{account}/tasklist/{taskList}/tasks` | List tasks |
 | `POST` | `/v1/account/{account}/tasklist/{taskList}/task` | Create a task |
-| `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get, change or delete a task |
+| `GET` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get a task |
+| `PUT` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Change a task |
+| `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Delete a task |
 
 Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhooks per account; `dav` holds an IMAP account's CalDAV and CardDAV settings. Creating, changing, answering or cancelling an event with attendees emails them, as a calendar client would.
 
@@ -214,11 +230,11 @@ Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhook
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/v1/settings` | Get all settings |
+| `GET` | `/v1/settings` | Read settings, each named as a query parameter (`?webhooksEnabled=true`) |
 | `POST` | `/v1/settings` | Update settings |
-| `GET` | `/v1/settings/queue/{queue}` | Get queue configuration |
+| `GET` | `/v1/settings/queue/{queue}` | Whether the `notify` or `submit` queue is paused, and its job counts |
 | `POST` | `/v1/settings/aiFilter/check` | Whether the stored `openAiPreProcessingFilter` selects an email, given as `message`. Nothing is sent to the AI provider (since 2.99.0) |
-| `PUT` | `/v1/settings/queue/{queue}` | Update queue configuration |
+| `PUT` | `/v1/settings/queue/{queue}` | Pause or resume a queue |
 
 ### Webhooks
 
@@ -228,11 +244,11 @@ Account fields `calendarSync`, `contactSync`, `taskSync` switch the sync webhook
 | `GET` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Get a webhook route |
 | `POST` | `/v1/webhookRoutes` | Create a webhook route: `name`, `targetUrl`, and either `filter` (code-free: `events`, `accounts`, `paths`, `conditions`, and `fields` or `template`) or `content` scripts, which are deprecated and stop running after 2027-07-01 (since 2.92.0) |
 | `PUT` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Change a webhook route; only the fields sent change (since 2.92.0) |
-| `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/test` | Post a signed `test` event to the route's target (since 2.92.0) |
+| `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/test` | Post a signed `test` event, or with `event` a sample of a real event (since 2.97.0), to the route's target (since 2.92.0) |
 | `POST` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}/check` | Whether the route's stored filter selects an event, given as `event` (a sample) or `payload`; `matches`, `reason` or `body`. Nothing is delivered (since 2.99.0) |
 | `DELETE` | `/v1/webhookRoutes/webhookRoute/{webhookRoute}` | Delete a webhook route (since 2.92.0) |
 | `PUT` | `/v1/webhooks/target` | Set the global webhook target, `targetUrl`. Permission group `webhook-target`. A restricted token: only https hosts in `webhookRouteTargetHosts`, refused while global custom headers are set (`CustomHeadersSet`) (since 2.99.0) |
-| `POST` | `/v1/webhooks/test` | Send a signed `test` event to the global webhook target, or to a route's target with `webhookRoute`, and report whether it was accepted (since 2.86.0) |
+| `POST` | `/v1/webhooks/test` | Send a signed `test` event, or with `event` a sample of a real event (since 2.97.0), to the global webhook target, or to a route's target with `webhookRoute`, and report whether it was accepted (since 2.86.0) |
 | `GET` | `/v1/webhooks/queued` | List deliveries not made yet, one `state` at a time: `waiting` (default), `delayed`, `active`; `account` and `webhookRoute` filter (since 2.99.0) |
 | `GET` | `/v1/account/{account}/webhooks/queued` | The same for one account (since 2.99.0) |
 | `GET` | `/v1/webhooks/failed` | List webhook deliveries that failed for good, most recent first; `account` filters (since 2.86.0) |
@@ -313,7 +329,7 @@ Send restrictions (since 2.92.0) apply to every sending route (`/submit`, draft 
 
 EmailEngine also serves the Model Context Protocol, so an AI agent can call a curated tool set instead of the REST API. Off by default; an admin enables it under Configuration > MCP (`mcpEnabled` setting). Full docs: [MCP for AI Agents](/docs/mcp).
 
-Not to be confused with the public documentation MCP server at `https://mcp.emailengine.app` (no authentication, read-only): its tools `search_docs`, `read_page`, `get_api_operation`, `search_code` and `read_source` search this documentation, the OpenAPI spec and the source of the latest release. See [Documentation MCP Server](/docs/mcp/documentation-server).
+Not to be confused with the public documentation MCP server at `https://mcp.emailengine.app` (no authentication, read-only): its tools `search_docs`, `read_page`, `get_api_operation`, `search_changelog`, `search_code` and `read_source` search this documentation, the OpenAPI spec and the source of the latest release. See [Documentation MCP Server](/docs/mcp/documentation-server).
 
 | Aspect | Details |
 |--------|---------|
@@ -322,7 +338,7 @@ Not to be confused with the public documentation MCP server at `https://mcp.emai
 | Protocol revisions | `2026-07-28` (modern, per-request `_meta` plus mirrored headers), `2025-11-25` and `2025-06-18` (legacy `initialize` handshake) |
 | Authentication | `Authorization: Bearer <token>`. Prefer a token with the `mcp` scope (mail tools), the `mcp-manage` scope (instance management tools) or both; either opens this endpoint only and is refused by `/v1` |
 | Methods | `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `subscriptions/listen` |
-| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `agent-mailboxes`, `calendar`, `backends`, `errors`, since 2.92.0; `calendar` since 2.93.0) |
+| Resources | `emailengine://account/{account}` per connected account, then `emailengine://docs/{slug}` agent documents (`getting-started`, `search`, `sending`, `webhooks`, `webhook-routes`, `agent-mailboxes`, `calendar`, `backends`, `admin-tasks`, `errors`, since 2.92.0; `calendar` since 2.93.0, `admin-tasks` since 2.99.0) |
 | Prompts | `triage-inbox`, `draft-reply`, `diagnose-account`, `add-mailbox`, `wake-on-new-mail`, each listed only for a credential offered every tool it needs (since 2.92.0) |
 | OAuth | `mcpOAuthEnabled` plus a Service URL adds dynamic client registration and an authorization code + PKCE flow for web connectors |
 
@@ -330,7 +346,7 @@ Every tool call is dispatched as the equivalent REST request with the caller's o
 
 Every credential is also offered `search_docs` (since 2.92.0), a builtin tool that wraps no route and searches the agent documents above; a failed tool result ends with a pointer to the matching document. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation). The instance's `search_docs` is not the one on the public documentation server.
 
-Tool schemas are narrower than the endpoints they wrap: operator-level fields are hidden (`send_message` has no `gateway`, `envelope`, `headers`, `raw`, tracking or `mailMerge`), rendering options are pinned, and every paged listing caps `pageSize` at 100. `list_messages`, `search_messages` and `get_thread` always return the short `compact=true` entry form. `get_message` returns the body inline as sanitized web-safe HTML (32768-character budget, `text.hasMore` when longer, quoted history wrapped in `<details class="ee-collapsed-thread">`); `get_message_text` returns the same rendering with a 65536-character budget. A tool result is truncated above 128 KB.
+Tool schemas are narrower than the endpoints they wrap: operator-level fields are hidden (`send_message` has no `gateway`, `envelope`, `headers`, `raw`, tracking or `mailMerge`), rendering options are pinned, and every paged listing caps `pageSize` at 100. `list_messages`, `search_messages` and `get_thread` always return the short `compact=true` entry form. `get_message` returns the body inline as Markdown in `text.markdown` (32768-byte budget, `text.hasMore` when longer); `get_message_text` returns it in `markdown` with a 65536-byte budget. `newContentOnly` on either leaves out quoted history, signatures and disclaimers. Before 2.97.0 both returned sanitized HTML. A tool result is truncated above 128 KB.
 
 ### MCP Tools
 
@@ -430,7 +446,7 @@ Each tool wraps one REST operation and inherits its permission grant. The mail t
 | `create_gateway` | write | `POST /v1/gateway` |
 | `update_gateway` | write | `PUT /v1/gateway/edit/{gateway}` |
 | `delete_gateway` | destructive | `DELETE /v1/gateway/{gateway}` |
-| `verify_gateway` | read-only, connects to the gateway's SMTP server | `POST /v1/gateway/{gateway}/verify` (since 2.86.0) |
+| `verify_gateway` | read-only | `POST /v1/gateway/{gateway}/verify` (since 2.86.0) |
 | `list_tokens` | read-only | `GET /v1/tokens` |
 | `get_token` | read-only | `GET /v1/tokens/{token}` |
 | `get_token_log` | read-only | `GET /v1/tokens/{token}/log` |
@@ -486,7 +502,7 @@ A token minted for an agent is narrowed per section, and every section can be de
 | | | Calendar assistant | Read-only, plus `write` on `calendar`, `contacts` and `tasks` |
 | | | Full access | Calendar assistant, plus `destructive` on `calendar`, `contacts` and `tasks` |
 
-A level that can send (Mail agent, Full access) is offered the send restrictions (reply-only, send limit, 20 per hour prefilled) on all three minting pages. The `webhook-routes` writes are admitted to an `mcp-manage` token, and the `calendar`, `contacts` and `tasks` pairs to an `mcp` token, only when its permissions record names them, never to one without a record. The CLI mints the management and email sections only.
+A level that can send (Mail agent, Full access) is offered the send restrictions (reply-only, send limit, 20 per hour prefilled) on all three minting pages. The `webhook-routes` and `webhook-target` writes and the `webhook` write (the test event) are admitted to an `mcp-manage` token, and the `calendar`, `contacts` and `tasks` pairs to an `mcp` token, only when its permissions record names them, never to one without a record. The CLI mints the management and email sections only.
 
 Bind an agent token to one account whenever possible - a bound credential loses every tool that takes no `account` argument (the instance-wide listings and the management tools), reaches nothing else, and its remaining tools drop the `account` argument.
 
@@ -507,7 +523,7 @@ Replies and forwards go through the `reference` block on `send_message` and `cre
 
 | Event | Description | Key Payload Fields |
 |-------|-------------|-------------------|
-| `messageSent` | Email sent successfully | `data.messageId`, `data.response` |
+| `messageSent` | The outgoing mail server or provider accepted the email | `data.messageId`, `data.response` |
 | `messageDeliveryError` | Delivery attempt failed | `data.error`, `data.job.attemptsMade` |
 | `messageFailed` | Delivery permanently failed | `data.error`, `data.messageId` |
 | `messageBounce` | Bounce notification received | `data.recipient`, `data.bounceMessage` |
@@ -580,7 +596,7 @@ Since 2.93.0, while the feature is on and the account syncs that kind of data. F
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -613,7 +629,7 @@ With `secure: false` (ports 143 and 587) the connection must upgrade with STARTT
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -633,7 +649,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [{"address": "recipient@example.com", "name": "Recipient"}],
@@ -647,7 +663,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [{"address": "recipient@example.com"}],
@@ -656,7 +672,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
     "attachments": [
       {
         "filename": "document.pdf",
-        "content": "BASE64_ENCODED_CONTENT",
+        "content": "JVBERi0xLjQKJcfsj6IK",
         "contentType": "application/pdf"
       }
     ]
@@ -667,7 +683,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [{"address": "original-sender@example.com"}],
@@ -684,7 +700,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [{"address": "forward-to@example.com"}],
@@ -701,7 +717,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/search?path=INBOX" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -717,7 +733,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/search?path=INB
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "webhooks": "https://your-app.com/webhooks",
@@ -729,67 +745,87 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 ### Pattern 9: Handle Webhook (Node.js)
 
 ```javascript
-app.post('/webhooks', express.json(), (req, res) => {
-  const { event, account, data } = req.body;
+const crypto = require('crypto');
+const express = require('express');
+const app = express();
 
-  // Acknowledge immediately
-  res.status(200).json({ success: true });
+// The signature covers the exact bytes received, so read the raw body.
+// The limit has to fit message text and attachments; the default is 100 KB
+app.post('/webhooks', express.raw({ type: 'application/json', limit: '20mb' }), (req, res) => {
+  // SERVICE_SECRET is the serviceSecret setting of the instance
+  const expected = Buffer.from(
+    crypto.createHmac('sha256', process.env.SERVICE_SECRET).update(req.body).digest('base64url')
+  );
+  const given = Buffer.from(req.get('X-EE-Wh-Signature') || '');
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.sendStatus(401);
+  }
 
-  // Process asynchronously
+  const { event, account, data } = JSON.parse(req.body);
   switch (event) {
     case 'messageNew':
       // New email: data.id, data.from, data.to, data.subject
       break;
     case 'messageSent':
-      // Email sent: data.messageId
+      // Accepted by the mail server: data.messageId, data.queueId
       break;
     case 'messageFailed':
-      // Delivery failed: data.error
+      // EmailEngine gave up: data.error, data.queueId
       break;
   }
+
+  // Answer once the event is stored or queued: anything else than 2xx, or no answer within
+  // 30 seconds, is retried. Deduplicate on the X-EE-Wh-Event-Id header, the same on every retry
+  res.sendStatus(200);
 });
 ```
+
+Full receiver examples: [Create a Webhook Handler](/docs/webhooks/overview#create-a-webhook-handler).
 
 ### Pattern 10: List and Paginate Messages
 
 ```bash
 # First page (20 messages)
-curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX&page=0&pageSize=20" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX&pageSize=20" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 
-# Next page
-curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX&page=1&pageSize=20" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+# Next page: nextPageCursor of the previous response, until it is null
+curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX&pageSize=20&cursor=NEXT_PAGE_CURSOR" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
+
+Cursors work on every account type. A zero-based `page` parameter works on IMAP accounts only.
 
 ### Pattern 11: Mail Merge (Bulk Personalized Emails)
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "subject": "Hello {{name}}",
-    "html": "<p>Dear {{name}}, your order #{{orderId}} is ready.</p>",
+    "subject": "Hello {{params.name}}",
+    "html": "<p>Dear {{params.name}}, your order #{{params.orderId}} is ready.</p>",
     "mailMerge": [
       {
-        "to": [{"address": "alice@example.com"}],
+        "to": {"address": "alice@example.com"},
         "params": {"name": "Alice", "orderId": "1001"}
       },
       {
-        "to": [{"address": "bob@example.com"}],
+        "to": {"address": "bob@example.com"},
         "params": {"name": "Bob", "orderId": "1002"}
       }
     ]
   }'
 ```
 
+`to` of an entry is one address object, not a list. See [Mail Merge](/docs/sending/mail-merge).
+
 ### Pattern 12: Generate Hosted Authentication Form
 
 ```bash
 # Generate form URL
 curl -X POST "https://emailengine.example.com/v1/authentication/form" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "new-user",
@@ -815,15 +851,14 @@ curl -X POST "https://emailengine.example.com/v1/authentication/form" \
 |------|-------|-------------|--------------|
 | IMAP/SMTP | `imap` | Standard email protocol | Host, port, credentials |
 | Gmail OAuth2 | `gmail` | Gmail via OAuth2 + IMAP | OAuth2 app, refresh token |
-| Gmail API | `gmail` | Gmail native API | OAuth2 app, Cloud Pub/Sub |
+| Gmail API | `gmail` | Gmail native API | OAuth2 app; Cloud Pub/Sub for real-time changes, polled about every 10 minutes without it |
 | Gmail Service Account | `gmailService` | Google Workspace domain-wide | Service account key |
 | Outlook OAuth2 | `outlook` | Microsoft via OAuth2 | Azure AD app, refresh token |
 | MS Graph API | `outlook` | Microsoft native API | Azure AD app, graph subscription |
 | Outlook Application Access | `outlookService` | Microsoft 365 via client credentials | Azure AD app, tenant ID |
 | Mail.ru OAuth2 | `mailRu` | Mail.ru via OAuth2 + IMAP | OAuth2 app, refresh token |
-| Delegated (Microsoft 365 shared mailbox) | `delegated` | Reported type: the account borrows another account's OAuth2 grant (`oauth2.auth.delegatedAccount`) | Parent `outlook` or `outlookService` account with a working OAuth2 app |
 
-The `type` field in an account response is derived, not stored. Besides the values above it can be `sending` (SMTP-only account, no IMAP or OAuth2 configuration), `oauth2` (the account references an OAuth2 application that no longer exists) and `invalid` (a delegated account whose parent is missing or broken). None of these three is something a request can ask for.
+The `type` field in an account response is derived, not stored. A Microsoft 365 shared mailbox (`oauth2.auth.delegatedUser`, optionally with another account's credentials through `oauth2.auth.delegatedAccount`) has the type of its OAuth2 app. Besides the values above, `type` can be `sending` (SMTP-only account, no IMAP or OAuth2 configuration), `oauth2` (the account references an OAuth2 application that no longer exists), and, for old records with a `delegatedAccount` and no `oauth2.provider`, `delegated`, or `invalid` when the other account cannot be resolved. A request cannot ask for these four.
 
 ## Account States
 
@@ -877,10 +912,12 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `401` | Unauthorized | Verify API token |
 | `403` | Forbidden | Check token permissions |
 | `404` | Not Found | Verify account/message ID |
+| `409` | Conflict | The entity is not in a state that allows the action; `code` says why |
 | `413` | Payload Too Large | Reduce the message size |
 | `422` | Unprocessable Entity | The account's backend cannot do this (for example a label filter on a non-Gmail IMAP account). Do not retry |
 | `429` | Rate Limited | Retry after `ttl` seconds from the body |
 | `500` | Server Error | Retry after delay |
+| `502` | Bad Gateway | The mail server or provider gave an unusable answer |
 | `503` | Unavailable | The account is not connected; the body carries `state` and a `code` |
 | `504` | Gateway Timeout | A worker thread did not answer within `EENGINE_TIMEOUT` |
 
@@ -888,14 +925,14 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 
 ```json
 {
-  "statusCode": 400,
-  "error": "Bad Request",
-  "message": "Human-readable message",
-  "code": "ErrorCode"
+  "statusCode": 404,
+  "error": "Not Found",
+  "message": "Requested message was not found",
+  "code": "MessageNotFound"
 }
 ```
 
-`error` carries the HTTP status phrase, not the explanation. Read `message`.
+`error` carries the HTTP status phrase, not the explanation. Read `message`. Every response also has an `X-Request-Id` header, the `req.id` of its log records (since 2.97.0).
 
 ### Common Error Codes
 
@@ -904,12 +941,16 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `MessageNotFound` | 404, message does not exist |
 | `FolderNotFound` | 404, mailbox path does not exist |
 | `AllMailNotAvailable` | 404, `\All` listed or searched on an IMAP account without an All Mail folder; read one folder at a time (since 2.92.0) |
-| `NotFound` | 404, template, webhook route, OAuth2 app or gateway does not exist |
+| `NotFound` | 404, the account, template, webhook route, OAuth2 app, queued email or other entity does not exist. The default for a 404 without a code of its own (since 2.86.0) |
+| `GatewayNotFound` | 404, the SMTP gateway does not exist |
+| `UnknownToken`, `ExpiredToken`, `InvalidToken` | 401, the access token does not exist, has expired or is malformed (since 2.79.8) |
+| `EENVELOPE` | 400, a submission has an address that cannot be written into a message; `message` names it (since 2.99.0) |
+| `CustomHeadersSet` | 403, a restricted token changed the global webhook target while custom headers are set for it (since 2.99.0) |
 | `SMTPUnavailable` | 404, the account has no SMTP or OAuth2 configuration to send with |
 | `AccountAlreadyExists` | 400, the OAuth2 user is already bound to another account under the same OAuth2 application (re-registering an account ID is an update, not an error) |
 | `ReplyOnly` | 403, a reply-only token sent something other than a plain reply; `field` names what to drop (since 2.92.0) |
 | `SendRateLimited` | 429, the token's send limit is used up; nothing was queued, retry after `ttl` (since 2.92.0) |
-| `ScriptsNotAllowed`, `ScriptedRouteLocked`, `TargetHostNotAllowed`, `SelfTarget`, `RouteLimitReached`, `AccountMismatch` | 403, a restricted token's webhook route write was refused (since 2.92.0) |
+| `ScriptsNotAllowed`, `ScriptedRouteLocked`, `TargetHostNotAllowed`, `SelfTarget`, `RouteLimitReached`, `AccountMismatch` | 403, a restricted token's webhook route write was refused (since 2.92.0). `TargetHostNotAllowed` and `SelfTarget` also refuse a global webhook target (since 2.99.0) |
 | `FilterAccountMismatch` | 400, a bound webhook route's `filter.accounts` names another account (since 2.92.0) |
 | `MissingServerExtension` | 422, the IMAP server lacks an extension the request needs |
 | `NotFailed`, `NotDelayed`, `ContentGone` | 409, a queued email or webhook delivery is not in the state a retry or send-now needs, or a failed email's content is gone (resubmit it) |
@@ -928,7 +969,7 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `IMAPUnavailable` | 503, the account's IMAP connection is not up right now |
 | `Timeout` | 504, a worker thread did not answer in time |
 
-A missing account is a plain `404` with the message `Account record was not found for requested ID` and no `code`. Validation failures are a plain `400` with `message: "Invalid input"` and a `fields` array. `401` and most `403` responses carry no `code`; the exceptions are listed above.
+Validation failures are a `400` with `message: "Invalid input"`, a `fields` array and no `code`. A `401` without any token, and the `403` answers for a missing scope (`requestedScope`), permission (`requiredPermission`) or account binding, carry no `code` either.
 
 ## Decision Trees
 
@@ -996,7 +1037,9 @@ flowchart TD
 | `httpProxyEnabled` | boolean | Route outbound HTTP/HTTPS requests through proxy |
 | `httpProxyUrl` | string | HTTP/SOCKS proxy URL for outbound requests |
 | `pageBrandName` | string | Custom brand name displayed in page titles |
-| `notifyText` | boolean | Include plain text content in webhook payloads |
+| `notifyText` | boolean | Include text content in `messageNew` webhook payloads |
+| `notifyMarkdown` | boolean | Add a Markdown rendering of the body as `text.markdown`. Needs `notifyText` (since 2.97.0) |
+| `notifyNewContentOnly` | boolean | Leave quoted history, signatures and disclaimers out of the web-safe HTML and the Markdown, and report it in `text.removed`. Needs `notifyText` (since 2.97.0) |
 | `notifyTextSize` | number | Max text size in webhook payloads (bytes) |
 | `notifyAttachments` | boolean | Include attachments in webhook payloads |
 | `notifyAttachmentSize` | number | Max attachment size in webhook payloads (bytes) |
@@ -1081,7 +1124,7 @@ To send an email that already exists as a draft, use `POST /v1/account/{account}
 
 ## Search Parameters
 
-The `POST /v1/account/{account}/search` endpoint searches one folder, named by the required `path` query parameter (`\All` covers everything on Gmail and MS Graph accounts), and accepts these criteria in the `search` object of the body:
+The `POST /v1/account/{account}/search` endpoint searches one folder, named by the required `path` query parameter (`\All` covers the whole account on Gmail API and MS Graph accounts, and on IMAP accounts with an All Mail folder), and accepts these criteria in the `search` object of the body:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -1105,5 +1148,4 @@ The `POST /v1/account/{account}/search` endpoint searches one folder, named by t
 - [Webhook Events Reference](/docs/reference/webhook-events) - Complete webhook payload docs
 - [Quick Reference](/docs/reference/quick-reference) - Tables for common lookups
 - [MCP for AI Agents](/docs/mcp) - Tool set, access control and protocol details for agent access
-- [Resources for Coding Agents](/docs/reference/agent-skill) - The EmailEngine Agent Skill, `llms.txt` and the other files for coding agents
-- [Machine-Readable Capabilities](/capabilities.json) - JSON capabilities manifest
+- [Resources for Coding Agents](/docs/reference/agent-skill) - The EmailEngine Agent Skill, `llms.txt` and `capabilities.json`

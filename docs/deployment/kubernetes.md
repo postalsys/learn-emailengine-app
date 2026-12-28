@@ -1,160 +1,38 @@
 ---
 title: Kubernetes Deployment
-description: Deploy EmailEngine on Kubernetes with production configurations
+description: Run EmailEngine and Redis on Kubernetes as a single replica, with probes, Secrets, an Ingress and Prometheus scraping
 sidebar_position: 2
 ---
 
 # Kubernetes Deployment
 
-Deploy EmailEngine on Kubernetes for container orchestration and cloud-native deployments.
+These manifests run EmailEngine as a Deployment with one replica, next to a Redis StatefulSet, behind an Ingress.
 
-:::tip[Docker Basics]
-For Docker and Docker Compose setup, see the [Docker Installation Guide](/docs/installation/docker). This page covers Kubernetes-specific deployment.
+:::warning[Exactly one replica]
+EmailEngine does not scale horizontally. Two pods on the same Redis database both open connections for every account, deliver every webhook twice, and overwrite each other's sync state. Keep `replicas: 1` with the `Recreate` strategy, and do not attach a HorizontalPodAutoscaler. To handle more accounts, give the pod [more resources](#size-the-pod).
 :::
 
-:::warning[Single Instance Only]
-**EmailEngine does NOT support horizontal scaling.** You must run exactly **one replica** of EmailEngine per Redis database. Two instances on the same Redis database each open their own IMAP connections for every account, deliver every webhook twice, and overwrite each other's sync state. Scale vertically (more CPU/RAM) instead of horizontally (more replicas).
-:::
+You need a cluster with an Ingress controller, and `kubectl` configured for it.
 
-## Overview
-
-Kubernetes deployment provides:
-
-- **Self-healing** - Automatic pod replacement on failure
-- **Controlled updates** - A `Recreate` rollout that never overlaps two instances (see [Update Strategy](#update-strategy))
-- **Service discovery** - A stable in-cluster address for Redis and for EmailEngine
-- **Secret management** - Credentials mounted from Secrets rather than baked into images
-- **Resource management** - CPU and memory limits
-
-## Prerequisites
-
-- A Kubernetes cluster whose API serves `networking.k8s.io/v1` Ingress (1.19 or later)
-- `kubectl` configured
-- Redis accessible from cluster (or deploy Redis in cluster)
-
-## Basic Deployment
-
-### EmailEngine Deployment
-
-Create `emailengine-deployment.yaml`:
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: emailengine
-  labels:
-    app: emailengine
-spec:
-  replicas: 1  # IMPORTANT: Do not increase - EmailEngine doesn't support horizontal scaling
-  selector:
-    matchLabels:
-      app: emailengine
-  template:
-    metadata:
-      labels:
-        app: emailengine
-    spec:
-      containers:
-      - name: emailengine
-        image: postalsys/emailengine:v2
-        ports:
-        - containerPort: 3000
-          name: http
-        env:
-        - name: EENGINE_REDIS
-          valueFrom:
-            secretKeyRef:
-              name: emailengine-secrets
-              key: redis-url
-        - name: EENGINE_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: emailengine-secrets
-              key: secret
-        # The image already sets EENGINE_HOST=0.0.0.0 and EENGINE_API_PROXY=true.
-        # Name the peers allowed to set X-Forwarded-For (the ingress controller's pods):
-        - name: EENGINE_API_PROXY_ADDRESSES
-          value: "10.244.0.0/16"
-        resources:
-          requests:
-            memory: "1Gi"
-            cpu: "500m"
-          limits:
-            memory: "2Gi"
-            cpu: "2"
-        livenessProbe:
-          httpGet:
-            path: /health/live
-            port: 3000
-          initialDelaySeconds: 30
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /health/ready
-            port: 3000
-          initialDelaySeconds: 10
-          periodSeconds: 5
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: emailengine
-spec:
-  selector:
-    app: emailengine
-  ports:
-  - protocol: TCP
-    port: 80
-    targetPort: 3000
-  type: LoadBalancer
-```
-
-### Secrets Management
-
-Create `emailengine-secrets.yaml`:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: emailengine-secrets
-type: Opaque
-stringData:
-  redis-url: "redis://redis:6379/8"
-  secret: "your-secret-key-at-least-32-characters"
-```
-
-**Create from the command line:**
+## 1. Create the Namespace and Secret
 
 ```bash
-kubectl create secret generic emailengine-secrets \
+kubectl create namespace emailengine
+
+kubectl create secret generic emailengine-secrets -n emailengine \
   --from-literal=redis-url="redis://redis:6379/8" \
   --from-literal=secret="$(openssl rand -hex 32)"
 ```
 
-The keys of the Secret (`redis-url`, `secret`) are what the Deployment's `secretKeyRef` entries name; they do not have to match the environment variable names.
+Store a copy of `secret` outside the cluster. The credentials EmailEngine keeps in Redis can only be decrypted with it:
 
-**Prepared configuration** goes through the same Secret. Add the values as keys and map them to [`EENGINE_PREPARED_PASSWORD`](/docs/configuration/reset-password), [`EENGINE_PREPARED_TOKEN`](/docs/configuration/prepared-settings/tokens) and [`EENGINE_PREPARED_LICENSE`](/docs/configuration/prepared-settings/license) with `secretKeyRef`, or mount the Secret as files and point the `_FILE` variants at them:
-
-```yaml
-        - name: EENGINE_PREPARED_LICENSE_FILE
-          value: /run/secrets/emailengine/license
-        volumeMounts:
-        - name: prepared
-          mountPath: /run/secrets/emailengine
-          readOnly: true
-      volumes:
-      - name: prepared
-        secret:
-          secretName: emailengine-secrets
+```bash
+kubectl get secret emailengine-secrets -n emailengine -o jsonpath='{.data.secret}' | base64 -d
 ```
 
-Most `EENGINE_*` variables have a `_FILE` form; the exceptions are listed under [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files).
+## 2. Deploy Redis
 
-### Redis StatefulSet
-
-If running Redis in the cluster:
+Skip this step if you use a managed Redis; put its URL in the Secret instead, and check that it meets the [requirements](/docs/configuration/redis#required-redis-configuration). Save as `redis.yaml`:
 
 ```yaml
 apiVersion: apps/v1
@@ -175,7 +53,7 @@ spec:
       containers:
       - name: redis
         image: redis:7-alpine
-        command: ["redis-server", "--save", "60 10000", "--save", "300 10", "--save", "900 1", "--maxmemory-policy", "noeviction"]
+        args: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "900 1", "--save", "300 10", "--save", "60 10000"]
         ports:
         - containerPort: 6379
         volumeMounts:
@@ -185,7 +63,7 @@ spec:
   - metadata:
       name: redis-data
     spec:
-      accessModes: [ "ReadWriteOnce" ]
+      accessModes: ["ReadWriteOnce"]
       resources:
         requests:
           storage: 10Gi
@@ -195,64 +73,129 @@ kind: Service
 metadata:
   name: redis
 spec:
+  clusterIP: None
   selector:
     app: redis
   ports:
   - port: 6379
-  clusterIP: None
 ```
 
-## Deploy to Kubernetes
+## 3. Deploy EmailEngine
+
+Save as `emailengine.yaml`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: emailengine
+  labels:
+    app: emailengine
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: emailengine
+  template:
+    metadata:
+      labels:
+        app: emailengine
+    spec:
+      containers:
+      - name: emailengine
+        image: postalsys/emailengine:v2.99.0
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: EENGINE_REDIS
+          valueFrom:
+            secretKeyRef:
+              name: emailengine-secrets
+              key: redis-url
+        - name: EENGINE_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: emailengine-secrets
+              key: secret
+        - name: EENGINE_LOG_LEVEL
+          value: info
+        # The pods of the Ingress controller, allowed to set X-Forwarded-For.
+        # Use the pod network of your cluster
+        - name: EENGINE_API_PROXY_ADDRESSES
+          value: "10.244.0.0/16"
+        resources:
+          requests:
+            memory: 1Gi
+            cpu: 500m
+          limits:
+            memory: 2Gi
+        startupProbe:
+          httpGet:
+            path: /health/live
+            port: http
+          periodSeconds: 5
+          failureThreshold: 24
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: http
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: http
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 101
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: emailengine
+  labels:
+    app: emailengine
+spec:
+  selector:
+    app: emailengine
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+```
+
+- **`strategy: Recreate`** stops the old pod before it starts the new one. The default, `RollingUpdate`, runs both for a while
+- **The probes** use two different endpoints. `/health/live` only tells that the process answers, so a Redis outage does not restart the pod. `/health/ready` also checks the workers and Redis, and takes the pod out of the Service while one of them is missing. Both exist since v2.86.0; see [Health Check Endpoints](/docs/advanced/monitoring#health-check-endpoints)
+- **`runAsUser: 101`** is the unprivileged user of the image. Kubernetes needs the number to verify `runAsNonRoot`
+
+The image already sets `EENGINE_HOST=0.0.0.0` and `EENGINE_API_PROXY=true`. Add other [environment variables](/docs/configuration/environment-variables) to `env` as you need them.
 
 ```bash
-# Create namespace
-kubectl create namespace emailengine
+kubectl apply -n emailengine -f redis.yaml -f emailengine.yaml
 
-# Apply configurations
-kubectl apply -f emailengine-secrets.yaml -n emailengine
-kubectl apply -f redis-statefulset.yaml -n emailengine
-kubectl apply -f emailengine-deployment.yaml -n emailengine
-
-# Check status
 kubectl get pods -n emailengine
-kubectl get services -n emailengine
-
-# View logs
-kubectl logs -f deployment/emailengine -n emailengine
-
-# Note: Do NOT scale to multiple replicas - EmailEngine doesn't support horizontal scaling
-# kubectl scale deployment/emailengine --replicas=1 -n emailengine
+kubectl logs -n emailengine -f deployment/emailengine
 ```
 
-## Production Configuration
+To reach the admin interface before the Ingress exists, forward a local port and open `http://localhost:3000`:
 
-### Resource Tuning
+```bash
+kubectl port-forward -n emailengine service/emailengine 3000:80
+```
 
-Adjust resources based on account count. Since EmailEngine runs as a single instance, scale **vertically** by increasing CPU and memory:
+Set the admin password there first. Until it is set, anyone who can reach the Service gets the admin interface. [After Installation](/docs/installation#after-installation) lists the other steps, and [Provisioning](#provision-the-password-and-license) shows how to put the password and the license in the Secret instead.
 
-| Accounts | Memory | CPU | Notes |
-|----------|--------|-----|-------|
-| < 100 | 1Gi | 500m | Minimum for small deployments |
-| 100-1000 | 2Gi | 1 | Typical small business usage |
-| 1000-5000 | 4Gi | 2 | Medium deployments |
-| 5000+ | 8Gi | 4 | Large deployments, consider dedicated Redis |
+## 4. Expose It with an Ingress
 
-:::note[Vertical Scaling Only]
-EmailEngine does not support horizontal scaling. For very large deployments (10,000+ accounts), consider:
-- Running multiple EmailEngine instances with **separate Redis databases** (each handling different accounts)
-- Using a dedicated high-performance Redis instance
-- Optimizing worker count with `EENGINE_WORKERS` environment variable
-:::
-
-### Ingress Configuration
-
-Two of EmailEngine's endpoints stream responses: `/v1/changes` (the [change stream](/docs/api/get-v-1-changes), also used by the admin dashboard as `/admin/changes`) and `/mcp` when an agent subscribes. An ingress that buffers responses holds those events until the connection closes, so turn buffering off and allow long reads. With ingress-nginx:
+EmailEngine streams events on `/v1/changes`, `/admin/changes`, and `/mcp`. The Ingress must not buffer those responses or close them early. With ingress-nginx:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: emailengine-ingress
+  name: emailengine
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
@@ -274,41 +217,83 @@ spec:
           service:
             name: emailengine
             port:
-              number: 80
+              name: http
 ```
 
-### Update Strategy
+The `cert-manager.io` annotation assumes that [cert-manager](https://cert-manager.io/) is installed with an issuer of that name. `proxy-body-size` matches the largest request EmailEngine accepts by default (`EENGINE_MAX_BODY_SIZE`).
 
-Use the `Recreate` strategy so the old pod is fully terminated before the new one starts:
+Then set the **Service URL** under **Configuration** > **General** to `https://emailengine.example.com`.
+
+## Provision the Password and License
+
+An instance can start with its admin password, an access token, and a license already in place. Create each value as described on the linked pages, and add it to the Secret:
+
+| Variable | Value |
+|----------|-------|
+| [`EENGINE_PREPARED_PASSWORD`](/docs/configuration/environment-variables#prepared-admin-password) | Hash of the admin password |
+| [`EENGINE_PREPARED_TOKEN`](/docs/configuration/prepared-settings/tokens) | Exported access token |
+| [`EENGINE_PREPARED_LICENSE`](/docs/configuration/prepared-settings/license) | Encoded license key |
+| [`EENGINE_SETTINGS`](/docs/configuration/prepared-settings) | JSON object of settings, such as `{"serviceUrl":"https://emailengine.example.com"}` |
+
+Map them with `secretKeyRef`, like `EENGINE_SECRET` above, or mount the Secret and use the [`_FILE` form](/docs/configuration/environment-variables#loading-values-from-files) of the variable. For a license stored under the key `license`, the pod template gets:
 
 ```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: emailengine
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+    spec:
+      containers:
+      - name: emailengine
+        env:
+        - name: EENGINE_PREPARED_LICENSE_FILE
+          value: /run/secrets/emailengine/license
+        volumeMounts:
+        - name: secrets
+          mountPath: /run/secrets/emailengine
+          readOnly: true
+      volumes:
+      - name: secrets
+        secret:
+          secretName: emailengine-secrets
 ```
 
-Do not use `RollingUpdate` with `maxSurge` - that briefly runs two EmailEngine instances against the same Redis database, which EmailEngine does not support. The `Recreate` strategy means a short downtime during each deployment, but this is the safe trade-off for a single-instance application.
+## Size the Pod
 
-Roll out a new release by changing the image tag, for example `kubectl set image deployment/emailengine emailengine=postalsys/emailengine:v2.95.0`. A floating tag such as `v2` does not change the pod template, so nothing is rolled out.
+Memory grows with the number of accounts, and with how much you call the API. As a starting point:
 
-## Monitoring
+| Accounts | Memory limit | CPU request | `EENGINE_WORKERS` |
+|----------|--------------|-------------|-------------------|
+| Up to 100 | 2Gi | 500m | 4 (default) |
+| 100-1000 | 4Gi | 1 | 4 |
+| 1000-5000 | 8Gi | 4 | 8 |
 
-### Prometheus ServiceMonitor
+Watch the actual use with `kubectl top pod` and the [Prometheus metrics](/docs/advanced/monitoring#prometheus-metrics), and adjust. The memory limit is what bounds the process; when it is reached, Kubernetes kills the pod and starts it again. [Performance Tuning](/docs/advanced/performance-tuning) explains what uses the memory, and how to split a larger number of accounts over separate instances.
 
-The `/metrics` endpoint needs an access token with the `metrics` scope. Issue one with `emailengine tokens issue -s metrics` (see [Prepared Tokens](/docs/configuration/prepared-settings/tokens)) and store it in the Secret under `metrics-token`:
+## Update EmailEngine
+
+Change the image tag:
+
+```bash
+kubectl set image deployment/emailengine -n emailengine \
+  emailengine=postalsys/emailengine:v2.99.0
+```
+
+Use a full version. A tag such as `v2` stays the same when a new version comes out, so nothing would be rolled out. The API is unavailable while the pod is replaced.
+
+## Scrape Metrics
+
+With the Prometheus Operator, a ServiceMonitor finds the Service by its label. `/metrics` needs an access token with the `metrics` scope:
+
+```bash
+TOKEN=$(kubectl exec -n emailengine deployment/emailengine -- \
+  node bin/emailengine.js tokens issue -d "Prometheus" -s "metrics")
+
+kubectl create secret generic emailengine-metrics -n emailengine \
+  --from-literal=token="$TOKEN"
+```
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: emailengine
-  labels:
-    app: emailengine
 spec:
   selector:
     matchLabels:
@@ -317,62 +302,35 @@ spec:
   - port: http
     path: /metrics
     interval: 30s
-    bearerTokenSecret:
-      name: emailengine-secrets
-      key: metrics-token
+    authorization:
+      credentials:
+        name: emailengine-metrics
+        key: token
 ```
-
-### Health Check Endpoints
-
-Three endpoints answer without authentication. Nothing answers on the port until the API worker is up.
-
-| Endpoint | Checks | Use as |
-|----------|--------|--------|
-| `/health/live` | Only that the process runs. Returns `{"success": true}`, with `"draining": true` added while it shuts down. It does not touch Redis, so a Redis outage does not get the pod restarted | Liveness probe |
-| `/health/ready` | Every IMAP worker thread is running, an enabled SMTP server or IMAP proxy has bound its port, and a Redis write-read-delete round trip succeeds. A failure answers `503` with a `code`: `WorkersUnavailable`, `ListenersStarting`, `DatabaseCheckFailed`, `WorkerCheckFailed`, or `ShuttingDown` while the pod drains | Readiness probe |
-| `/health` | The same as `/health/ready`, kept for probes already pointed at it | Either, on releases before v2.92.0 |
-
-`/health/live` and `/health/ready` exist since v2.92.0. On earlier releases point both probes at `/health`; a liveness probe on `/health` restarts the pod whenever Redis is unreachable.
-
-The check says nothing about individual accounts: an instance whose accounts are all in `authenticationError` is still healthy. Watch the `imap_connections` metric or the account list for that.
 
 ## Troubleshooting
 
-### Check Pod Status
-
 ```bash
-# Get pod status
-kubectl get pods -n emailengine
+# Events: image pulls, failed probes, missing Secret keys
+kubectl describe pod -n emailengine -l app=emailengine
 
-# Describe pod for events
-kubectl describe pod <pod-name> -n emailengine
-
-# Get logs
-kubectl logs <pod-name> -n emailengine
-kubectl logs <pod-name> -n emailengine --previous  # Previous container
+# Output of the container that was restarted
+kubectl logs -n emailengine deployment/emailengine --previous
 ```
 
-### Common Issues
+| Symptom | Check |
+|---------|-------|
+| The pod runs but never becomes ready | `kubectl exec -n emailengine deployment/emailengine -- wget -qO- http://127.0.0.1:3000/health/ready`, and the log. The usual cause is a Redis that cannot be reached |
+| `Redis` connection errors in the log | The URL in the Secret, and `kubectl exec -n emailengine deployment/emailengine -- nc -zv redis 6379` |
+| Restarts with the reason `OOMKilled` | Raise the memory limit; see [Size the Pod](#size-the-pod) |
+| The admin interface shows the address of the Ingress controller instead of the client | `EENGINE_API_PROXY_ADDRESSES` has to contain the address the controller connects from |
 
-**Pods not starting:**
-- Check secrets are created: `kubectl get secrets -n emailengine`
-- Verify Redis connectivity from pod
-- Check resource limits
-
-**Redis connection errors:**
-- Verify Redis service is running
-- Check Redis URL in secret
-- Test connectivity: `kubectl exec -it <pod> -- nc -zv redis 6379`
-
-**High memory usage:**
-- Increase memory limits
-- Check account count vs resources
-- Review worker configuration
+The probes say nothing about individual accounts. An account that cannot sign in shows on the account list and in the `imap_connections` metric.
 
 ## See Also
 
-- [Docker Installation](/docs/installation/docker) - Docker and Docker Compose setup
-- [Nginx Reverse Proxy](/docs/deployment/nginx-proxy) - The same streaming and forwarded-header rules for a proxy outside the cluster
-- [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning settings, tokens, the license and the password from Secrets
-- [Performance Tuning](/docs/advanced/performance-tuning) - Optimize for large deployments
-- [Monitoring](/docs/advanced/monitoring) - Set up Prometheus and Grafana
+- [Docker Installation](/docs/installation/docker) - Image tags and what the image contains
+- [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning settings, tokens, the license, and the password
+- [Performance Tuning](/docs/advanced/performance-tuning) - Worker counts, memory, and very large deployments
+- [Monitoring](/docs/advanced/monitoring) - Metrics, dashboards, and alerts
+- [Security](/docs/deployment/security) - What else to lock down

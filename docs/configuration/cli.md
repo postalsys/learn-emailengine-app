@@ -1,387 +1,55 @@
 ---
 title: Command Line Interface (CLI)
-description: Complete guide to using the EmailEngine command line interface for administration and automation
+description: Reference of the emailengine command - tokens, licenses, passwords, account export, encryption, and the arguments that start the server
 sidebar_position: 10
 ---
 
 # EmailEngine CLI
 
-The EmailEngine command line interface manages tokens, licenses, passwords, accounts, and encryption. It talks to Redis directly, so it can run anywhere that can reach the database, whether or not the server is running.
-
-## Overview
-
-### Remote Administration
-
-The EmailEngine CLI does not need to run on the same server as EmailEngine. You can run CLI commands from any location as long as you can:
-
-1. **Access the Redis instance** used by EmailEngine
-2. **Know the encryption secret** (for some operations)
-
-This enables:
-
-- Remote administration
-- Automated deployment scripts
-- CI/CD pipeline integration
-- Backup and migration tools
-
-### Installation
-
-The EmailEngine CLI can be installed in several ways:
-
-#### Option 1: npm (Recommended)
-
-Install globally from npm:
-
-```bash
-npm install -g emailengine-app
-```
-
-After installation, the `emailengine` command is available system-wide:
-
-```bash
-emailengine --version
-emailengine help tokens
-```
-
-#### Option 2: Download Binary
-
-Download a pre-built binary from the [installation guide](/docs/installation):
-
-**Available formats:**
-
-- Compiled binaries (Linux, macOS on Apple Silicon, Windows)
-- Docker images
-- Source distribution
-
-The binary is the `emailengine` command and can be run directly:
-
-```bash
-./emailengine [command] [options]
-```
-
-#### Option 3: From Source
-
-If running from source code, install globally from the project directory:
-
-```bash
-# From the EmailEngine directory
-npm install -g .
-```
-
-### Getting Help
-
-EmailEngine provides a dynamic help system that adapts to your terminal width:
-
-```bash
-# Show all available commands
-emailengine --help
-emailengine -h
-emailengine help
-```
-
-View command-specific help:
-
-```bash
-emailengine help tokens
-emailengine help license
-emailengine help check-bounce
-```
-
-The `--help` flag is only recognized on its own. `emailengine tokens --help` runs the `tokens` command without a subcommand, so use the `help <command>` form. Help is printed on stderr. An unknown command is refused with `Unknown command` and exit status 1 rather than starting the server.
-
-One command is not listed by the help output: `emailengine webhooks` prints the webhook event table that the EmailEngine README carries, and exits with status 1. It is a maintenance helper and needs no Redis connection.
-
-### Version Information
-
-```bash
-emailengine --version
-emailengine -v
-emailengine version
-```
-
-**Output:**
-
-```text
-EmailEngine v2.95.0 (LICENSE_EMAILENGINE)
-```
-
-## Configuration Arguments
-
-### Essential Arguments
-
-#### Redis Connection
-
-**Required for most commands:**
-
-```bash
---dbs.redis="redis://host:port/db"
-```
-
-**Examples:**
-
-```bash
-# Local Redis, database 0
---dbs.redis="redis://127.0.0.1:6379/0"
-
-# Remote Redis with password
---dbs.redis="redis://:password@remote.example.com:6379/8"
-
-# Redis with username and password
---dbs.redis="redis://user:password@remote.example.com:6379/8"
-
-# TLS connection (Redis over TLS)
---dbs.redis="rediss://user:password@remote.example.com:6380/8"
-```
-
-**Important:** Use the same Redis database number as your EmailEngine instance. EmailEngine accepts only `redis://` and `rediss://` (TLS) connection strings - Redis Sentinel and Redis Cluster connection URLs are not supported.
-
-#### Encryption Secret
-
-**Required for encryption-related operations:**
-
-```bash
---service.secret="your-encryption-secret"
-```
-
-**When needed:**
-
-- Account export with encrypted fields
-- Encryption migration (`encrypt` command)
-
-**Not needed for:**
-
-- Token operations (tokens are stored as hashes, not encrypted)
-- License operations
-- Password operations
+The `emailengine` command starts the server and runs the administration commands on this page: tokens, licenses, the admin password, account export and encryption.
 
 ## Commands
 
-### Run EmailEngine Server
+| Command | Does |
+|---------|------|
+| `emailengine` | [Starts the server](#all-server-arguments) |
+| `emailengine tokens issue`, `export`, `import` | [Creates and moves access tokens](#token-management) |
+| `emailengine license`, `license export`, `license import` | [Prints the license terms, moves the license key](#license-management) |
+| `emailengine password` | [Sets the admin password](#password-management) |
+| `emailengine export` | [Prints an account with its credentials](#account-export) |
+| `emailengine encrypt` | [Encrypts, decrypts or re-encrypts the stored secrets](#encrypt-command) |
+| `emailengine scan` | [Counts Redis keys by pattern](#redis-keyspace-scan) |
+| `emailengine check-bounce` | [Analyzes a bounce email](#bounce-email-analysis) |
+| `emailengine help [command]` | Shows the options of a command, or everything. Also `--help` and `-h` |
+| `emailengine version` | Prints the version. Also `--version` and `-v` |
 
-Start the EmailEngine application:
+Help is printed on stderr. `--help` works only on its own: `emailengine tokens --help` runs the `tokens` command, so use `emailengine help tokens`. An unknown command exits with status 1.
 
-```bash
-emailengine
-```
+## Running the Commands
 
-**With custom configuration:**
+The administration commands talk to Redis directly. The server does not have to be running, and they can run on any machine that reaches the database.
 
-```bash
-emailengine \
-  --dbs.redis="redis://127.0.0.1:6379/8" \
-  --api.port=3000 \
-  --api.host="0.0.0.0" \
-  --workers.imap=8 \
-  --log.level="info"
-```
+Where to find the command:
 
-**Common options:**
+- **Prebuilt binary:** the [downloaded file](/docs/installation) is the `emailengine` command
+- **Docker:** run it inside the container, which already has the Redis URL and the encryption secret: `docker compose exec emailengine node bin/emailengine.js help`
+- **npm:** `npm install -g emailengine-app` installs the command
+- **Source:** `node bin/emailengine.js` in the application directory
 
-| Option               | Environment Variable       | Description          | Default     |
-| -------------------- | -------------------------- | -------------------- | ----------- |
-| `--dbs.redis`        | `EENGINE_REDIS`            | Redis connection URL | `redis://127.0.0.1:6379/8` |
-| `--api.host`         | `EENGINE_HOST`             | API server host      | `127.0.0.1` |
-| `--api.port`         | `EENGINE_PORT`             | API server port      | `3000`      |
-| `--workers.imap`     | `EENGINE_WORKERS`          | Account worker count | `4`         |
-| `--workers.webhooks` | `EENGINE_WORKERS_WEBHOOKS` | Webhook worker count | `1`         |
-| `--log.level`        | `EENGINE_LOG_LEVEL`        | Log level            | `trace`     |
-| `--service.secret`   | `EENGINE_SECRET`           | Encryption secret    | None        |
+### Common Options
 
-### All Server Arguments
+| Option | Environment variable | Needed by |
+|--------|----------------------|-----------|
+| `--dbs.redis` | `EENGINE_REDIS` | Every command except `help`, `version` and `check-bounce`. Use the database number of the instance too; the default is `redis://127.0.0.1:6379/8` |
+| `--service.secret` | `EENGINE_SECRET` | `export` and `encrypt`, when the instance encrypts its credentials. Tokens are stored as hashes, and licenses and passwords do not involve the secret |
 
-`emailengine --help` lists the options below, in the groups the help output uses. The worker, queue, API body and TLS options joined the listing in v2.79.8; before that `--help` showed a subset of what the code reads.
+The [Redis page](/docs/configuration/redis#connection-string-format) describes the URL format. Only `redis://` and `rediss://` (TLS) URLs to a single server work, not Redis Sentinel or Redis Cluster.
 
-**General**
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--dbs.redis` | Redis connection URL | `redis://127.0.0.1:6379/8` |
-| `--workers.imap` | Account worker threads. `cpus` uses one per CPU core | `4` |
-| `--settings` | Pre-configured settings as a JSON string | None |
-| `--service.secret` | Key for encrypting stored credentials | None |
-| `--service.commandTimeout` | Maximum time for an IMAP command | `10s` |
-| `--service.setupDelay` | Delay between assigning connections to workers | `0ms` |
-| `--log.level` | Logging level | `trace` |
-| `--log.raw` | Log raw IMAP traffic, including message content and unmasked OAuth2 token exchanges. See [Raw Protocol Logging](/docs/configuration/environment-variables#raw-protocol-logging) | `false` |
-| `--workers.webhooks` | Webhook worker threads | `1` |
-| `--workers.submit` | Submission worker threads | `1` |
-| `--workers.export` | Export worker threads. `EENGINE_WORKERS_EXPORT` since v2.82.1 | `1` |
-| `--workers.api` | API worker threads. Anything above 1 needs `SO_REUSEPORT`, so it falls back to 1 off Linux. `cpus` is accepted | `1` |
-
-**API server**
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--api.host` | Bind address | `127.0.0.1` |
-| `--api.port` | Port | `3000` |
-| `--api.maxSize` | Maximum attachment size when submitting or uploading | `5M` |
-| `--api.maxBodySize` | Maximum request body for message uploads | `50M` |
-| `--api.maxPayloadTimeout` | Time allowed to receive a request body | `10s` |
-| `--api.proxy` | Trust `X-Forwarded-For` from the reverse proxy in front of the API. Seeds the Behind Reverse Proxy setting on first start; when the argument, the config key and `EENGINE_API_PROXY` are all absent, the setting starts out enabled | Unset |
-| `--api.tls.certPath` | Path to the TLS certificate. Setting it serves the API and admin interface over HTTPS | None |
-| `--api.tls.keyPath` | Path to the TLS private key | None |
-
-**Background tasks**
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--queues.notify` | Concurrent webhook deliveries | `1` |
-| `--queues.submit` | Concurrent email submissions | `1` |
-| `--queues.export` | Concurrent exports per export worker | `1` |
-
-**SMTP server**
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--smtp.enabled` | Enable the [SMTP submission server](/docs/sending/smtp-interface) | `false` |
-| `--smtp.secret` | Shared SMTP password accepted for all accounts | None |
-| `--smtp.host` | Bind address | `127.0.0.1` |
-| `--smtp.port` | Port | `2525` |
-| `--smtp.proxy` | Accept the HAProxy PROXY protocol | `false` |
-| `--smtp.maxMessageSize` | Maximum accepted email size | `25M` |
-
-`--smtp.enabled`, `--smtp.secret`, `--smtp.host`, `--smtp.port` and `--smtp.proxy` only seed the SMTP server settings on a first start. They are deprecated since v2.86.0 and will be removed after 2027-01-01, together with the matching `[smtp]` configuration-file keys and `EENGINE_SMTP_*` variables; configure the SMTP server under **Configuration** > **SMTP server** instead.
-
-**MCP**
-
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--mcp.enabled` | Register the [MCP endpoint](/docs/mcp) routes. A deployment gate, not the on switch: the `mcpEnabled` setting still has to be turned on | `true` |
-
-Every configuration key follows the same `--section.key=value` form, including keys that `--help` does not list. The ones EmailEngine reads that are not shown above:
-
-| Option | Environment Variable | Description | Default |
-|--------|----------------------|-------------|---------|
-| `--submitDelay` | `EENGINE_SUBMIT_DELAY` | Pause between submissions | None |
-| `--service.fetchBatchSize` | `EENGINE_FETCH_BATCH_SIZE` | Messages per fetch batch during sync | `1000` |
-| `--licensePath` | none | Path to a license key file to load and verify at startup. A file that fails verification stops EmailEngine with exit status 13 | None |
-| `--preparedLicense`, `--preparedToken`, `--preparedPassword` | `EENGINE_PREPARED_LICENSE`, `EENGINE_PREPARED_TOKEN`, `EENGINE_PREPARED_PASSWORD` | The [prepared settings](/docs/configuration/prepared-settings) in argument form | None |
-| `--api.cspMode` | `EENGINE_CSP_MODE` | How the Content-Security-Policy is delivered: `enforce`, `report-only` or `off`. Since v2.79.9 | `enforce` |
-| `--cors.origin` | `EENGINE_CORS_ORIGIN` | Allowed CORS origins | None |
-| `--cors.maxAge` | `EENGINE_CORS_MAX_AGE` | CORS preflight cache time | `60s` |
-| `--smtp.maxClients` | `EENGINE_SMTP_MAX_CLIENTS` | Concurrent connections the SMTP server accepts. Since v2.79.9 | `100` |
-| `--imap.maxClients` | `EENGINE_IMAPPROXY_MAX_CLIENTS` | Concurrent connections the IMAP proxy accepts. The section is `imap`, not `imap-proxy`. Since v2.79.9 | `1000` |
-| `--calendarContacts.enabled` | `EENGINE_CALENDAR_CONTACTS_ENABLED` | Register the [calendars, contacts and tasks](/docs/calendars-contacts) feature. `false` leaves its routes, fields, admin pages, webhook events and MCP tools out. Since v2.93.0 | `true` |
-| `--imap-proxy.enabled`, `--imap-proxy.host`, `--imap-proxy.port`, `--imap-proxy.secret`, `--imap-proxy.proxy` | `EENGINE_IMAP_PROXY_ENABLED`, `EENGINE_IMAP_PROXY_HOST`, `EENGINE_IMAP_PROXY_PORT`, `EENGINE_IMAP_PROXY_SECRET`, `EENGINE_IMAP_PROXY_PROXY` | The [IMAP proxy](/docs/receiving/imap-proxy-server) listener, with the same meaning as the SMTP server options | `false`, `127.0.0.1`, `2993`, none, `false` |
-
-The IMAP proxy runs as a single worker started by the `imapProxyServerEnabled` setting; there is no worker count for it.
-
-:::tip[Environment Variables]
-The [Environment Variables reference](/docs/configuration/environment-variables) lists every variable with its default and the config-file equivalent, including the ones that have no CLI form.
+:::note[Give files as absolute paths]
+Since v2.84.2, npm, source and Docker installs run in the application directory, wherever the command was started. A relative path, such as the one given to `check-bounce` or `--config`, is resolved against that directory, and so is a [`.env` file](/docs/configuration/environment-variables#env-file). The prebuilt binaries use the directory they are started in.
 :::
 
----
-
-## Configuration Files
-
-EmailEngine supports TOML configuration files for persistent settings.
-
-### Using Configuration Files
-
-**Create a TOML file:**
-
-```toml
-# /etc/emailengine/config.toml
-
-[dbs]
-redis = "redis://localhost:6379/8"
-
-[api]
-host = "0.0.0.0"
-port = 3000
-
-[log]
-level = "info"
-
-[service]
-secret = "your-encryption-secret"
-
-[workers]
-imap = 8
-webhooks = 2
-submit = 2
-```
-
-**Load the configuration:**
-
-```bash
-emailengine --config=/etc/emailengine/config.toml
-```
-
-### Complete Configuration Example
-
-```toml
-# /etc/emailengine/production.toml
-
-# Database configuration
-[dbs]
-redis = "redis://redis.example.com:6379"
-
-# API server configuration
-[api]
-host = "0.0.0.0"
-port = 3000
-proxy = true
-maxSize = "20M"
-
-# Worker configuration
-[workers]
-imap = 8
-webhooks = 4
-submit = 2
-
-# Logging
-[log]
-level = "info"
-
-# Service settings
-[service]
-secret = "your-encryption-secret-32-chars-min"
-commandTimeout = "30s"
-
-# IMAP Proxy (optional). These keys only seed the IMAP proxy settings on a first start
-[imap-proxy]
-enabled = true
-host = "0.0.0.0"
-port = 2993
-secret = "imap-proxy-secret"
-
-# SMTP Server (optional). These keys only seed the SMTP server settings on a first start,
-# and are deprecated: they will be removed after 2027-01-01
-[smtp]
-enabled = true
-host = "0.0.0.0"
-port = 2525
-secret = "smtp-server-secret"
-```
-
-**Run with config file:**
-
-```bash
-emailengine --config=/etc/emailengine/production.toml
-```
-
-### Configuration Precedence
-
-A CLI argument loses to the matching `EENGINE_*` environment variable and wins over everything else, so a flag has no effect when the variable is set as well. [Configuration Precedence](/docs/configuration#configuration-precedence) lists all five layers in order.
-
-**Example:**
-
-```bash
-# Configuration file has: port = 3000
-# CLI argument: --api.port=4000
-# Environment variable: EENGINE_PORT=5000
-
-emailengine --config=config.toml --api.port=4000
-
-# Result: Port 5000 (environment variable wins)
-```
-
----
-
 ## Token Management
-
-Manage API access tokens for authentication.
 
 ### Issue Token
 
@@ -399,8 +67,6 @@ emailengine tokens issue [options]
 | `--scope`       | `-s`  | One of `*`, `api`, `metrics`, `smtp`, `imap-proxy`, `mcp-manage:<level>`, `mcp:<level>`. Repeat the flag for several | `*` |
 | `--account`     | `-a`  | Bind the token to one account | None |
 | `--dbs.redis`   |       | Redis connection      | `redis://127.0.0.1:6379/8` |
-
-An unknown scope is refused with the allowed list, rather than issuing a token that cannot be used.
 
 **Examples:**
 
@@ -491,12 +157,6 @@ The token record, msgpack-encoded and base64url-encoded, on stdout:
 hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4OWZjNjgzN
 ```
 
-**Use cases:**
-
-- Backup tokens before migration
-- Transfer tokens between instances
-- Pre-configure tokens via environment variables
-
 ### Import Token
 
 Import previously exported token data:
@@ -528,11 +188,7 @@ Token was imported
 
 **Important:** Use the exported data, not the original token. The same exported value is what `EENGINE_PREPARED_TOKEN` accepts.
 
----
-
 ## License Management
-
-Manage EmailEngine licenses.
 
 ### Show the License Text
 
@@ -591,23 +247,11 @@ License key was imported
 
 A key that fails verification is reported as `Failed to import license information` and the command exits with status 1. Both success and failure messages go to stderr.
 
-**Use cases:**
-
-- Automated license deployment
-- License updates
-- Migration to new instance
-
 A Developer plan or Starter key works on one server at a time. Before importing one on a different server, release it with **Release from this server** on the [License keys](https://postalsys.com/licenses) page; otherwise the new server is answered `LicenseBoundElsewhere` and pauses. A server restored with its own Redis database keeps its server ID and needs no release. See [One server per key](/docs/licensing#one-server-per-key).
 
 See [Prepared License](/docs/configuration/prepared-settings/license) for automated setup.
 
----
-
 ## Password Management
-
-Manage the admin password for the web interface.
-
-### Set Password
 
 Set or reset the admin password:
 
@@ -664,11 +308,7 @@ JHBia2RmMi1zaGEyNTYkaT02MDAwMDAkMEwwRUVtSkZPNC8vSmtDWlZDTTRTUSRiNCt3QURwWVhOL0ZD
 
 See [Reset Password](/docs/configuration/reset-password) for details.
 
----
-
-## Account Management
-
-### Export Account
+## Account Export
 
 Export account data including credentials:
 
@@ -695,26 +335,13 @@ emailengine export \
 
 **Output:** the account record as JSON, on stdout.
 
-**Use cases:**
-
-- Backup specific accounts
-- Migrate accounts between instances
-- Disaster recovery
-- Account auditing
-
 :::danger[The export is decrypted]
 Passing `--service.secret` is what lets the command read the stored values, and what it writes is the decrypted result: the IMAP password or the OAuth2 refresh token in cleartext. Redirect it to a file only where that file is protected the way a credential store would be, and delete it when the migration is done.
 :::
 
----
+## Encryption Management {#encrypt-command}
 
-## Encryption Management
-
-Manage field-level encryption for stored secrets. One run rewrites every encrypted value the instance holds: the encrypted settings values, account credentials, SMTP gateway passwords, OAuth2 application secrets, the target URL and custom headers of webhook routes, the Let's Encrypt account and domain keys, and the private keys of an uploaded or self-signed TLS certificate.
-
-### Encrypt Command
-
-Migrate encryption settings. This command can be run from any machine with network access to the Redis database - it does not need to run on the EmailEngine server itself.
+Turn encryption of the stored secrets on or off, or change the encryption secret. One run rewrites the encrypted values the instance holds: the encrypted settings values, account credentials (except CalDAV and CardDAV passwords, as of v2.99.0), SMTP gateway passwords, OAuth2 application secrets, the target URL and custom headers of webhook routes, the Let's Encrypt account and domain keys, and the private keys of an uploaded or self-signed TLS certificate.
 
 ```bash
 emailengine encrypt [options]
@@ -728,17 +355,7 @@ emailengine encrypt [options]
 | `--decrypt`        | Old secret for decrypting. Repeat the flag if values were encrypted with different secrets |
 | `--dbs.redis`      | Redis connection (required)                               |
 
-Running it with neither option prints the usage text and changes nothing.
-
-**Use cases:**
-
-1. **Enable encryption** (no encryption to encrypted)
-2. **Disable encryption** (encrypted to plain text)
-3. **Re-encrypt** (change encryption key)
-4. **Migrate from multiple old keys**
-5. **Rewrite values under the current key derivation** (same key, values written by an earlier release)
-
-**Examples:**
+Running it with neither option prints the usage text and changes nothing. An `EENGINE_SECRET` in the environment wins over `--service.secret`, so clear or change the variable where it is set, for example in the environment of a container. [Changing the encryption secret](/docs/deployment/encryption#changing-encryption-secret) walks through a rotation and names what the command does not cover.
 
 **Enable encryption:**
 
@@ -791,16 +408,10 @@ The command reports each updated record as it goes (`<account>: updated`, `Gatew
 **Important:**
 
 - Back up your data before encryption changes
-- All EmailEngine instances must use the same secret
+- Stop EmailEngine first, and start it with the new secret afterwards
 - Changing keys requires access to the old key or keys
 
-See [Field Encryption](/docs/deployment/encryption) for details.
-
----
-
 ## Redis Keyspace Scan
-
-### Scan Command
 
 Scan Redis and count keys by pattern:
 
@@ -820,17 +431,7 @@ KEY,COUNT
 "bull:submit:*",42
 ```
 
-**Use cases:**
-
-- Audit keyspace structure
-- Capacity planning
-- Debugging
-
----
-
 ## Bounce Email Analysis
-
-### Check Bounce Command
 
 Analyze an EML file to detect bounce information:
 
@@ -868,6 +469,7 @@ emailengine check-bounce -f /path/to/bounce.eml
 - `mta` - The mail server that reported the failure
 - `queueId` - Queue ID from the sending MTA, when present
 - `messageId` - Message-ID of the original message
+- `messageHeaders` - The headers of the original message, when the report includes them
 
 Fields that could not be determined are left out. A file that is not a bounce produces `{}`.
 
@@ -889,73 +491,157 @@ Fields that could not be determined are left out. A file that is not a bounce pr
 }
 ```
 
-**Use cases:**
-
-- Debug delivery issues
-- Classify bounce types
-- Test bounce detection against a saved message
-
 :::tip
 This command uses the same bounce detection and classification as EmailEngine's automatic bounce handling, so its output matches what a [`messageBounce`](/docs/webhooks/messagebounce) webhook would carry for the same message.
 :::
 
----
+## Starting the Server {#all-server-arguments}
 
-## Remote Administration Examples
-
-### Scenario 1: Automated Deployment
-
-Deploy EmailEngine with a pre-configured token:
+`emailengine` with no command starts the server:
 
 ```bash
-#!/bin/bash
-
-# Generate token on admin workstation
-TOKEN=$(emailengine tokens issue \
-  -d "Production API token" \
-  -s "api" \
-  --dbs.redis="redis://prod-redis.example.com:6379/0")
-
-# Export for prepared settings
-PREPARED=$(emailengine tokens export \
-  -t "$TOKEN" \
-  --dbs.redis="redis://prod-redis.example.com:6379/0")
-
-# Deploy to production server
-ssh prod-server "export EENGINE_PREPARED_TOKEN='$PREPARED' && emailengine"
+emailengine \
+  --dbs.redis="redis://127.0.0.1:6379/8" \
+  --api.host="0.0.0.0" \
+  --api.port=3000 \
+  --workers.imap=8 \
+  --log.level="info"
 ```
 
-### Scenario 2: CI/CD Pipeline
+Every configuration key can be given as `--section.key=value`. An `EENGINE_*` environment variable for the same key wins over the argument; the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) pairs them up.
 
-```yaml
-# .github/workflows/deploy.yml
-steps:
-  - name: Create deployment token
-    id: create-token
-    run: |
-      TOKEN=$(emailengine tokens issue \
-        -d "CI deployment token" \
-        -s "api" \
-        --dbs.redis="${REDIS_URL}")
-      echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+### Arguments Listed by `--help`
 
-  - name: Check the account list
-    env:
-      EMAILENGINE_TOKEN: ${{ steps.create-token.outputs.token }}
-    run: |
-      curl -fsS -H "Authorization: Bearer $EMAILENGINE_TOKEN" \
-        https://emailengine.example.com/v1/accounts
+**General**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--dbs.redis` | Redis connection URL | `redis://127.0.0.1:6379/8` |
+| `--workers.imap` | Account worker threads. `cpus` uses one per CPU core | `4` |
+| `--settings` | Pre-configured settings as a JSON string | None |
+| `--service.secret` | Key for encrypting stored credentials | None |
+| `--service.commandTimeout` | Maximum time for an IMAP command | `10s` |
+| `--service.setupDelay` | Delay between assigning connections to workers | `0ms` |
+| `--log.level` | Logging level | `trace` |
+| `--log.raw` | Log raw IMAP traffic, including message content. See [Raw Protocol Logging](/docs/configuration/environment-variables#raw-protocol-logging) | `false` |
+| `--workers.webhooks` | Webhook worker threads | `1` |
+| `--workers.submit` | Submission worker threads | `1` |
+| `--workers.export` | Export worker threads. `EENGINE_WORKERS_EXPORT` since v2.82.1 | `1` |
+| `--workers.api` | API worker threads. Anything above 1 needs `SO_REUSEPORT`, so it falls back to 1 off Linux. `cpus` is accepted | `1` |
+
+**API server**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--api.host` | Bind address | `127.0.0.1` |
+| `--api.port` | Port | `3000` |
+| `--api.maxSize` | Maximum attachment size when submitting or uploading | `5M` |
+| `--api.maxBodySize` | Maximum request body for message uploads | `50M` |
+| `--api.maxPayloadTimeout` | Time allowed to receive a request body | `10s` |
+| `--api.proxy` | Trust `X-Forwarded-For` from the reverse proxy in front of the API. Seeds the **Behind reverse proxy** setting on first start; when the argument, the config key and `EENGINE_API_PROXY` are all absent, the setting starts out enabled | Unset |
+| `--api.tls.certPath` | Path to the TLS certificate. Setting it serves the API and admin interface over HTTPS | None |
+| `--api.tls.keyPath` | Path to the TLS private key | None |
+
+**Background tasks**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--queues.notify` | Concurrent webhook deliveries | `1` |
+| `--queues.submit` | Concurrent email submissions | `1` |
+| `--queues.export` | Concurrent exports per export worker | `1` |
+
+**SMTP server**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--smtp.enabled` | Enable the [SMTP submission server](/docs/sending/smtp-interface) | `false` |
+| `--smtp.secret` | Shared SMTP password accepted for all accounts | None |
+| `--smtp.host` | Bind address | `127.0.0.1` |
+| `--smtp.port` | Port | `2525` |
+| `--smtp.proxy` | Accept the HAProxy PROXY protocol | `false` |
+| `--smtp.maxMessageSize` | Maximum accepted email size | `25M` |
+
+`--smtp.enabled`, `--smtp.secret`, `--smtp.host`, `--smtp.port` and `--smtp.proxy` only seed the SMTP server settings on a first start. They are deprecated since v2.86.0 and will be removed after 2027-01-01, together with the matching `[smtp]` configuration-file keys and `EENGINE_SMTP_*` variables; configure the SMTP server under **Configuration** > **SMTP server** instead.
+
+**MCP**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--mcp.enabled` | Register the [MCP endpoint](/docs/mcp) routes. A deployment gate, not the on switch: the `mcpEnabled` setting still has to be turned on | `true` |
+
+### Other Arguments
+
+EmailEngine also reads these, which `--help` does not list:
+
+| Option | Environment Variable | Description | Default |
+|--------|----------------------|-------------|---------|
+| `--submitDelay` | `EENGINE_SUBMIT_DELAY` | Minimum time between two sends across the instance | None |
+| `--service.fetchBatchSize` | `EENGINE_FETCH_BATCH_SIZE` | Messages per fetch batch during sync | `1000` |
+| `--licensePath` | none | Path to a license key file to load and verify at startup. A file that fails verification stops EmailEngine with exit status 13 | None |
+| `--preparedLicense`, `--preparedToken`, `--preparedPassword` | `EENGINE_PREPARED_LICENSE`, `EENGINE_PREPARED_TOKEN`, `EENGINE_PREPARED_PASSWORD` | The [prepared settings](/docs/configuration/prepared-settings) in argument form | None |
+| `--api.cspMode` | `EENGINE_CSP_MODE` | How the Content-Security-Policy is delivered: `enforce`, `report-only` or `off`. Since v2.79.9 | `enforce` |
+| `--cors.origin` | `EENGINE_CORS_ORIGIN` | Allowed CORS origins | None |
+| `--cors.maxAge` | `EENGINE_CORS_MAX_AGE` | CORS preflight cache time | `60s` |
+| `--smtp.maxClients` | `EENGINE_SMTP_MAX_CLIENTS` | Concurrent connections the SMTP server accepts. Since v2.79.9 | `100` |
+| `--imap.maxClients` | `EENGINE_IMAPPROXY_MAX_CLIENTS` | Concurrent connections the IMAP proxy accepts. The section is `imap`, not `imap-proxy`. Since v2.79.9 | `1000` |
+| `--calendarContacts.enabled` | `EENGINE_CALENDAR_CONTACTS_ENABLED` | Register the [calendars, contacts and tasks](/docs/calendars-contacts) feature. `false` leaves its routes, fields, admin pages, webhook events and MCP tools out. Since v2.93.0 | `true` |
+| `--imap-proxy.enabled`, `--imap-proxy.host`, `--imap-proxy.port`, `--imap-proxy.secret`, `--imap-proxy.proxy` | `EENGINE_IMAP_PROXY_ENABLED`, `EENGINE_IMAP_PROXY_HOST`, `EENGINE_IMAP_PROXY_PORT`, `EENGINE_IMAP_PROXY_SECRET`, `EENGINE_IMAP_PROXY_PROXY` | The [IMAP proxy](/docs/receiving/imap-proxy-server) listener, with the same meaning as the SMTP server options | `false`, `127.0.0.1`, `2993`, none, `false` |
+
+The IMAP proxy runs as a single worker started by the `imapProxyServerEnabled` setting; there is no worker count for it.
+
+## Configuration Files
+
+A TOML file holds the same keys as the arguments: `--api.port=3000` is `port = 3000` under `[api]`.
+
+```toml
+# /etc/emailengine/config.toml
+
+# Database configuration
+[dbs]
+redis = "redis://redis.example.com:6379/8"
+
+# API server configuration
+[api]
+host = "0.0.0.0"
+port = 3000
+proxy = true
+maxSize = "20M"
+
+# Worker configuration
+[workers]
+imap = 8
+webhooks = 4
+submit = 2
+
+# Logging
+[log]
+level = "info"
+
+# Service settings
+[service]
+secret = "your-generated-secret"
+commandTimeout = "30s"
 ```
 
-### Scenario 3: Backup Automation
+Load it with `--config`, or name it in the `NODE_CONFIG_PATH` environment variable. Use an absolute path:
 
-The CLI has no command that lists tokens or accounts, so the script needs the token values and account IDs as input. Account IDs can come from `GET /v1/accounts`.
+```bash
+emailengine --config=/etc/emailengine/config.toml
+```
+
+An argument wins over the file, and an environment variable wins over both. [Configuration Precedence](/docs/configuration#configuration-precedence) lists every layer in order. The file is read by the CLI commands as well, so a command run with the same `--config` finds the Redis database of the instance.
+
+## Script Examples
+
+### Back Up a License, Tokens and Accounts
+
+A copy of the Redis database is the complete [backup](/docs/configuration/redis#backups) of an instance. To save or move single items instead, export them one by one. The CLI has no command that lists tokens or accounts, so the script needs the token values and account IDs as input. Account IDs can come from `GET /v1/accounts`.
 
 ```bash
 #!/bin/bash
 # backup-emailengine.sh
 
-REDIS_URL="redis://backup-source.example.com:6379/0"
+REDIS_URL="redis://redis.example.com:6379/8"
 BACKUP_DIR="/backups/emailengine/$(date +%Y%m%d)"
 
 mkdir -p "$BACKUP_DIR"
@@ -984,58 +670,13 @@ while read -r ACCOUNT; do
 done < accounts.txt
 ```
 
-### Scenario 4: Multi-Instance Management
-
-Issue a token on several EmailEngine instances:
-
-```bash
-#!/bin/bash
-
-INSTANCES=(
-  "redis://instance1.example.com:6379/0"
-  "redis://instance2.example.com:6379/0"
-  "redis://instance3.example.com:6379/0"
-)
-
-# Each instance gets its own token value
-for REDIS_URL in "${INSTANCES[@]}"; do
-  echo "Creating token on $REDIS_URL"
-  emailengine tokens issue \
-    -d "Monitoring token" \
-    -s "metrics" \
-    --dbs.redis="$REDIS_URL"
-  echo
-done
-```
-
-## Common Patterns
-
-### Pattern 1: Environment-Based Configuration
-
-```bash
-# dev.env
-REDIS_URL=redis://localhost:6379/8
-ENCRYPTION_SECRET=dev-secret
-
-# prod.env
-REDIS_URL=redis://prod-redis:6379/0
-ENCRYPTION_SECRET=prod-secret-key
-
-# Usage
-source dev.env
-emailengine tokens issue -d "Dev token" --dbs.redis="$REDIS_URL"
-
-source prod.env
-emailengine tokens issue -d "Prod token" --dbs.redis="$REDIS_URL"
-```
-
-### Pattern 2: Token Rotation Script
+### Rotate a Token
 
 The CLI can issue tokens but not delete them, so revoke the old one with [`DELETE /v1/tokens/{token}`](/docs/api/delete-v-1-tokens-token) once the new one is in place.
 
 ```bash
 #!/bin/bash
-# rotate-tokens.sh
+# rotate-token.sh <old-token> <redis-url>
 
 OLD_TOKEN="$1"
 REDIS_URL="$2"
@@ -1053,25 +694,6 @@ curl -fsS -X DELETE \
   -H "Authorization: Bearer $NEW_TOKEN" \
   "https://emailengine.example.com/v1/tokens/$OLD_TOKEN"
 ```
-
-### Pattern 3: Health Check
-
-`/health` needs no token, and it checks the things a token would not: that every IMAP worker is up and that Redis answers a write and a read.
-
-```bash
-#!/bin/bash
-# check-emailengine.sh
-
-if curl -fsS https://emailengine.example.com/health > /dev/null; then
-  echo "EmailEngine is healthy"
-  exit 0
-else
-  echo "EmailEngine is unhealthy"
-  exit 1
-fi
-```
-
-Minting a token per check would work too, and would leave one behind on every run.
 
 ## See Also
 

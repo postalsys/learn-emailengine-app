@@ -1,54 +1,26 @@
 ---
 title: Configuration Overview
-description: Configure EmailEngine with environment variables, command-line arguments, and runtime settings
+description: How EmailEngine is configured - startup configuration from environment variables, arguments or a file, and runtime settings stored in Redis
 sidebar_position: 1
 ---
 
 # EmailEngine Configuration
 
-EmailEngine provides flexible configuration options to adapt to various deployment scenarios. This guide covers the configuration methods, precedence, and best practices.
+EmailEngine has two kinds of configuration, and most of the time the question is which of the two a value belongs to:
 
-## Configuration Types
+| | Startup configuration | Runtime settings |
+|---|---|---|
+| **What** | Ports, worker counts, the Redis URL, the encryption secret, log level, TLS files | Webhooks, service URL, proxies, tracking, the built-in SMTP server and IMAP proxy, branding |
+| **Set with** | [Environment variables](/docs/configuration/environment-variables), [command-line arguments](/docs/configuration/cli) or a [configuration file](/docs/configuration/cli#configuration-files) | The **Configuration** pages of the admin interface, the [Settings API](/docs/api/post-v-1-settings), or [`EENGINE_SETTINGS`](/docs/configuration/prepared-settings) |
+| **Stored in** | The process environment | Redis |
+| **Applies** | After a restart | At once, with a few exceptions that say so |
+| **Reference** | [Environment Variables](/docs/configuration/environment-variables) | [Settings Reference](/docs/configuration/settings) |
 
-EmailEngine uses two distinct types of configuration:
+Email accounts, [OAuth2 applications](/docs/accounts/oauth2-setup), [webhook routes](/docs/webhooks/webhook-routing), [gateways](/docs/sending/smtp-gateways) and [access tokens](/docs/api-reference/access-tokens) are not configuration in this sense. Each has API endpoints and admin pages of its own.
 
-### 1. Application Configuration
+## Startup Configuration
 
-**Loaded at startup** and cannot be changed without restarting the application.
-
-**Examples:**
-
-- HTTP server port
-- Redis connection URL
-- Encryption secrets
-- Log levels
-
-**Configure via:**
-
-- [Environment variables](/docs/configuration/environment-variables) (recommended)
-- [Command-line arguments](/docs/configuration/cli)
-- [Configuration files](/docs/configuration/cli) (TOML)
-
-### 2. Runtime Configuration
-
-**Can be updated** at any time via the Settings API or web interface.
-
-**Examples:**
-
-- Webhook URLs
-- Webhook event filters
-- OAuth2 application credentials
-- Email templates
-
-**Configure via:**
-
-- Web interface (the Configuration section of the admin dashboard)
-- [Settings API endpoint](/docs/api/post-v-1-settings)
-- [Prepared settings](/docs/configuration/prepared-settings) (environment variable)
-
-Every runtime setting, with its type and default, is listed on the [Settings Reference](/docs/configuration/settings).
-
-## Configuration Methods
+A new instance needs a Redis database, an encryption secret and an address to listen on. The same configuration in each of the three forms:
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
@@ -56,100 +28,79 @@ import TabItem from '@theme/TabItem';
 <Tabs groupId="config-method">
 <TabItem value="env" label="Environment Variables">
 
-**Recommended for production deployments.**
-
-Create a `.env` file in the working directory:
-
 ```bash
-# .env file
-EENGINE_HOST=0.0.0.0
+EENGINE_REDIS=redis://localhost:6379/8
+EENGINE_SECRET=your-generated-secret
+EENGINE_HOST=127.0.0.1
 EENGINE_PORT=3000
-EENGINE_REDIS=redis://localhost:6379
-EENGINE_SECRET=your-secret-at-least-32-chars
+EENGINE_LOG_LEVEL=info
 ```
 
-EmailEngine automatically loads environment variables from `.env` file in the current working directory:
-
-```bash
-emailengine
-```
-
-**Docker Compose:**
-
-```yaml
-services:
-  emailengine:
-    image: postalsys/emailengine:v2
-    environment:
-      - EENGINE_HOST=0.0.0.0
-      - EENGINE_PORT=3000
-      - EENGINE_REDIS=redis://redis:6379
-```
-
-`REDIS_URL` is accepted as a fallback when `EENGINE_REDIS` is unset, and `PORT` as a fallback for `EENGINE_PORT`, which is what makes EmailEngine work unchanged on platforms that inject those variables. Any `EENGINE_*` variable, and `REDIS_URL`, can also be supplied as a file path by appending `_FILE` to the name, the usual way to mount secrets in containers; a file that cannot be read stops EmailEngine at startup. See [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files).
-
-:::tip[Interchangeable Configuration]
-Environment variables and CLI arguments can be used together. Environment variables take precedence over CLI arguments. See the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) for equivalents.
-:::
-
-[Complete environment variables reference →](./environment-variables.md)
+Set them in the service manager or container definition, or in a [`.env` file](/docs/configuration/environment-variables#env-file). Appending `_FILE` to a name [reads the value from a file](/docs/configuration/environment-variables#loading-values-from-files), which is how mounted secrets are passed.
 
 </TabItem>
 <TabItem value="cli" label="Command-Line Arguments">
 
-**Useful for development and testing.**
-
 ```bash
 emailengine \
-  --dbs.redis="redis://localhost:6379" \
+  --dbs.redis="redis://localhost:6379/8" \
+  --service.secret="your-generated-secret" \
+  --api.host="127.0.0.1" \
   --api.port=3000 \
-  --api.host="0.0.0.0" \
-  --log.level="trace"
+  --log.level="info"
 ```
 
-:::tip[Interchangeable Configuration]
-Environment variables and CLI arguments can be used together. Environment variables take precedence over CLI arguments. See the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) for equivalents.
-:::
-
-[Complete CLI reference →](/docs/configuration/cli)
+Arguments are visible to every user of the host in the process list, so pass the secret through the environment on a shared machine.
 
 </TabItem>
-<TabItem value="toml" label="Configuration Files">
-
-**TOML configuration files for persistent settings.**
-
-Create a TOML configuration file with your settings:
+<TabItem value="toml" label="Configuration File">
 
 ```toml
-# config.toml
+# /etc/emailengine/config.toml
 [dbs]
-redis = "redis://localhost:6379"
+redis = "redis://localhost:6379/8"
+
+[service]
+secret = "your-generated-secret"
 
 [api]
-host = "0.0.0.0"
+host = "127.0.0.1"
 port = 3000
 
 [log]
 level = "info"
-
-[service]
-secret = "your-encryption-secret"
 ```
-
-**Load configuration file:**
 
 ```bash
-emailengine --config=/path/to/config.toml
+emailengine --config=/etc/emailengine/config.toml
 ```
-
-[TOML configuration guide →](/docs/configuration/cli#configuration-files)
 
 </TabItem>
 </Tabs>
 
-### Settings API
+Generate the secret with `openssl rand -hex 32` and store it outside Redis. It encrypts every credential EmailEngine holds, and has to stay the same for the lifetime of the data; [Encryption](/docs/deployment/encryption) covers setting and changing it.
 
-**For runtime configuration.** (See: [Settings API](/docs/api/post-v-1-settings))
+`127.0.0.1` is the default address. It is the right one when a [reverse proxy](/docs/deployment/nginx-proxy) on the same host is what the outside world reaches. `0.0.0.0` makes EmailEngine listen on every interface; the Docker image sets that itself.
+
+### Find a Startup Variable
+
+| Topic | Section |
+|-------|---------|
+| Host, port and reverse proxy handling | [Server and Connection](/docs/configuration/environment-variables#server--connection) |
+| Redis URL, key prefix, certificate checks | [Redis variables](/docs/configuration/environment-variables#redis), [Redis Configuration](/docs/configuration/redis) |
+| Size limits, timeouts and polling intervals | [Email Protocol Settings](/docs/configuration/environment-variables#email-protocol-settings) |
+| Worker counts and queue concurrency | [Worker Threads](/docs/configuration/environment-variables#worker-threads), [Queue Management](/docs/configuration/environment-variables#queue-management) |
+| Webhook timeout and egress policy | [Webhook Delivery](/docs/configuration/environment-variables#webhook-delivery) |
+| Encryption secret, admin allowlist, API authentication | [Security and Access Control](/docs/configuration/environment-variables#security--access-control) |
+| Certificates for the built-in listeners | [TLS Configuration](/docs/configuration/environment-variables#tls-configuration) |
+| Sign-in through OpenID Connect or Okta | [Single Sign-On](/docs/configuration/environment-variables#single-sign-on-sso) |
+| CORS, feature switches, update check | [Advanced Settings](/docs/configuration/environment-variables#advanced-settings) |
+| Log level and Sentry | [Logging and Monitoring](/docs/configuration/environment-variables#logging--monitoring) |
+| Settings, token, password and license at first start | [Prepared Configuration](/docs/configuration/environment-variables#prepared-configuration) |
+
+## Runtime Settings
+
+In the admin interface, open **Configuration** in the menu, pick the page (**General**, **Webhooks** and so on), change the value and click **Save changes**. Over the API, send the keys to change:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
@@ -157,358 +108,54 @@ curl -X POST https://emailengine.example.com/v1/settings \
   -H "Content-Type: application/json" \
   -d '{
     "webhooks": "https://your-app.com/webhook",
-    "webhookEvents": ["messageNew", "messageSent"]
+    "webhookEvents": ["messageNew", "messageSent"],
+    "webhooksEnabled": true
   }'
 ```
 
-The response lists the keys that were written, as `{"updated": ["webhooks", "webhookEvents"]}`.
+```json
+{
+  "updated": ["webhooks", "webhookEvents", "webhooksEnabled"]
+}
+```
 
-### Web Interface
-
-Runtime settings are also editable in the admin interface:
-
-1. Open the admin interface at your service URL and log in
-2. Open **Configuration** in the menu and pick the page for the setting (General, Webhooks, and so on)
-3. Change the value and click **Save changes**
+To have an instance start with its settings in place, put the same JSON in [`EENGINE_SETTINGS`](/docs/configuration/prepared-settings). A token, an admin password and a license key can be provisioned the same way.
 
 ## Configuration Precedence
 
-When multiple configuration methods are used, they follow this precedence (highest to lowest):
+When the same startup key is set in several places, the first of these wins:
 
-1. **`EENGINE_*` environment variables** (highest priority)
+1. **`EENGINE_*` environment variables**
 2. **Command-line arguments**
-3. **`APPCONF_*` environment variables**, a generic form the configuration loader accepts for any key: `APPCONF_workers_imap=8` is `--workers.imap=8`. Underscores become dots, so a key that itself contains an underscore cannot be set this way
-4. **Configuration file**, given with `--config` or the `NODE_CONFIG_PATH` environment variable
-5. **Default values** (lowest priority, from the bundled `config/default.toml`)
-
-The configuration file and the command line can set any key; environment variables cover the keys listed in the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping) and the other `EENGINE_*` variables on the environment variables page. A key with no environment variable, such as `api.tls.certPath`, is set on the command line or in the file.
-
-Runtime settings are not part of this order. They live in Redis and are read from there, so an environment variable that seeds one has an effect only on the first start, before a stored value exists. Two exceptions: `EENGINE_SETTINGS` writes its keys on every start, and a few limits, such as the failed-job retention and the token audit log size, are settings that an environment variable overrides for as long as it is set (see [Settings an Environment Variable Overrides](/docs/configuration/settings#settings-an-environment-variable-overrides)). See the [Settings Reference](/docs/configuration/settings) for those.
-
-**Example:**
+3. **`APPCONF_*` environment variables**, a generic form for the other keys: `APPCONF_workers_imap=8` is `--workers.imap=8`. Underscores stand for the dots, so the `imap-proxy` keys, which contain a dash, cannot be set this way
+4. **The configuration file** given with `--config` or the `NODE_CONFIG_PATH` environment variable
+5. **Default values**, from the bundled `config/default.toml`
 
 ```bash
-# config.toml has: port = 3000
-# CLI argument: --api.port=4000
-# Environment variable: EENGINE_PORT=5000
-
-emailengine --config=config.toml --api.port=4000
-
-# Result: Port 5000 (environment variable wins)
+# config.toml contains port = 3000
+EENGINE_PORT=5000 emailengine --config=/etc/emailengine/config.toml --api.port=4000
+# Listens on 5000. Without the variable: 4000. Without the argument too: 3000
 ```
 
-**Another example:**
+The configuration file and the command line can set any key; environment variables cover the keys in the [mapping table](/docs/configuration/environment-variables#environment-variable-to-cli-mapping).
 
-```bash
-# config.toml has: port = 3000
-# CLI argument: --api.port=4000
+Runtime settings are not part of this order: they are read from Redis. Environment variables reach them in three ways, and the reference pages say which one applies:
 
-emailengine --config=config.toml --api.port=4000
+- **Seed.** Most variables with a matching setting, such as `EENGINE_API_PROXY` and `EENGINE_IMAP_PROXY_ENABLED`, write it only while it has never been saved. Afterwards the variable has no effect
+- **Rewrite on every start.** The keys in `EENGINE_SETTINGS`. A change made elsewhere reverts at the next restart
+- **Override.** A few limits and the HTTP proxy variables win over the setting for as long as they are set. See [Settings an Environment Variable Overrides](/docs/configuration/settings#settings-an-environment-variable-overrides)
 
-# Result: Port 4000 (CLI argument wins over config file)
-```
+## Check What Is in Effect
 
-## Configuration Best Practices
+- **Startup configuration:** the first log line, `EmailEngine starting up`, records the version and the worker counts, and **System** > **Workers** in the admin interface shows the count and the variable behind each worker pool
+- **Runtime settings:** [`GET /v1/settings`](/docs/api/get-v-1-settings) returns the keys named in the query, for example `?webhooks=true&webhooksEnabled=true`. On the settings pages, a field that `EENGINE_SETTINGS` or an environment variable controls is marked as such
 
-### Production Deployments
-
-**Use environment variables:**
-
-```yaml
-environment:
-  - EENGINE_HOST=0.0.0.0
-  - EENGINE_PORT=3000
-  - EENGINE_REDIS=redis://redis:6379
-  - EENGINE_PREPARED_PASSWORD=${ADMIN_PASSWORD_HASH}
-  - EENGINE_PREPARED_LICENSE=${LICENSE_KEY}
-```
-
-:::warning[Password Hash Required]
-`EENGINE_PREPARED_PASSWORD` requires a **password hash**, not a plain password. Generate it with:
-```bash
-emailengine password -p "your-password" --hash --dbs.redis="redis://127.0.0.1:6379/8"
-```
-
-The command writes the password to the Redis database it is pointed at as well as printing the hash, so run it against the instance's own database or a scratch one. See [Reset Password](/docs/configuration/reset-password).
-:::
-
-**Keep secrets secure:**
-
-- Never commit secrets to version control
-- Use secret management systems (AWS Secrets Manager, HashiCorp Vault)
-- Use `.env` files only for development
-- Rotate secrets regularly
-
-**Document your configuration:**
-
-```bash
-# .env.example (commit this)
-EENGINE_HOST=0.0.0.0
-EENGINE_PORT=3000
-EENGINE_REDIS=redis://localhost:6379
-# Generate hash: emailengine password -p "your-password" --hash
-EENGINE_PREPARED_PASSWORD=JHBia2RmMi1zaGEyNTYkaT02MDAwMDAk...
-```
-
-### Development Setup
-
-**Use command-line arguments for flexibility:**
-
-```bash
-emailengine \
-  --dbs.redis="redis://localhost:6379/8" \
-  --api.port=3001 \
-  --log.level="trace"
-```
-
-**Or local `.env` file:**
-
-```bash
-# .env (don't commit)
-EENGINE_PORT=3001
-EENGINE_REDIS=redis://localhost:6379/8
-EENGINE_LOG_LEVEL=trace
-```
-
-### Docker Deployments
-
-**Use Docker Compose environment variables:**
-
-```yaml
-services:
-  emailengine:
-    image: postalsys/emailengine:v2
-    env_file:
-      - .env.production
-    environment:
-      - EENGINE_REDIS=redis://redis:6379
-```
-
-**Multi-environment setup:**
-
-```
-.env.development
-.env.staging
-.env.production
-```
-
-### Kubernetes Deployments
-
-**Use ConfigMaps and Secrets:**
-
-```yaml
-# ConfigMap
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: emailengine-config
-data:
-  EENGINE_HOST: "0.0.0.0"
-  EENGINE_PORT: "3000"
-  EENGINE_REDIS: "redis://redis-service:6379"
-
----
-# Secret
-apiVersion: v1
-kind: Secret
-metadata:
-  name: emailengine-secrets
-type: Opaque
-stringData:
-  EENGINE_PREPARED_PASSWORD: "JHBia2RmMi1zaGEyNTYkaT02MDAwMDAk..."
-  EENGINE_PREPARED_LICENSE: "your-license-key"
-
----
-# Deployment
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: emailengine
-spec:
-  template:
-    spec:
-      containers:
-        - name: emailengine
-          image: postalsys/emailengine:v2
-          envFrom:
-            - configMapRef:
-                name: emailengine-config
-            - secretRef:
-                name: emailengine-secrets
-```
-
-## Quick Reference
-
-### Essential Configuration
-
-**Minimal production setup:**
-
-| Setting     | Environment Variable | Description              |
-| ----------- | -------------------- | ------------------------ |
-| Redis URL   | `EENGINE_REDIS`      | Redis connection string  |
-| Server Host | `EENGINE_HOST`       | Listen address (default: 127.0.0.1) |
-| Server Port | `EENGINE_PORT`       | HTTP port (default 3000) |
-
-**Example:**
-
-```bash
-EENGINE_REDIS=redis://localhost:6379
-EENGINE_HOST=0.0.0.0
-EENGINE_PORT=3000
-```
-
-### Common Configuration Scenarios
-
-**Behind Reverse Proxy:**
-
-```bash
-EENGINE_HOST=127.0.0.1
-EENGINE_PORT=3000
-```
-
-**With Redis Key Prefix:**
-
-```bash
-EENGINE_REDIS=redis://localhost:6379/8
-EENGINE_REDIS_PREFIX=ee-prod
-```
-
-**Verbose logging:**
-
-```bash
-EENGINE_LOG_LEVEL=trace
-```
-
-## Configuration Categories
-
-### Server & Connection
-
-Configure HTTP server, base URL, and proxy settings.
-
-[View details →](./environment-variables.md#server--connection)
-
-### Redis
-
-Redis connection, key prefix, persistence and memory.
-
-[View details →](./redis.md)
-
-### Email Protocol Settings
-
-Email handling, attachment size limits, timeouts.
-
-[View details →](./environment-variables.md#email-protocol-settings)
-
-### Worker Threads
-
-Worker thread configuration for processing workload.
-
-[View details →](./environment-variables.md#worker-threads)
-
-### Queue Management
-
-Job queue retention and cleanup configuration.
-
-[View details →](./environment-variables.md#queue-management)
-
-### OAuth2
-
-OAuth2 provider credentials and configuration.
-
-[View details →](/docs/accounts/oauth2-setup)
-
-### TLS Configuration
-
-TLS/SSL settings for secure connections.
-
-[View details →](./environment-variables.md#tls-configuration)
-
-### Logging & Monitoring
-
-Log levels, metrics endpoints, monitoring.
-
-[View details →](/docs/advanced/monitoring)
-
-### Prepared Configuration
-
-Pre-configured settings, tokens, and licenses.
-
-[View details →](/docs/configuration/prepared-settings)
-
-## Validation
-
-### Check Configuration
-
-**View current settings via API:** (See: [Get Settings](/docs/api/get-v-1-settings))
-
-```bash
-curl https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-The startup configuration (ports, worker counts, Redis URL) is not part of that response. The **Workers** page in the admin menu shows the configured worker counts, and the first log line at startup, `EmailEngine starting up`, records the version and Node.js runtime.
-
-**Check application config:**
-
-```bash
-# View logs for configuration issues
-docker logs emailengine | grep -i config
-```
-
-### Common Issues
-
-**Port already in use:**
-
-```
-Error: listen EADDRINUSE: address already in use :::3000
-```
-
-**Solution:** Change `EENGINE_PORT` to unused port.
-
-**Redis connection failed:**
-
-```
-Error: connect ECONNREFUSED 127.0.0.1:6379
-```
-
-**Solution:** Verify `EENGINE_REDIS` is correct and Redis is running.
-
-**Encrypted data cannot be decrypted:**
-
-EmailEngine does not enforce a minimum length for `EENGINE_SECRET`, but the secret must stay the same across restarts. If the secret changes, previously encrypted values (OAuth2 tokens, passwords) can no longer be decrypted.
-
-**Solution:** Use a single, stable secret for the lifetime of the deployment (a 32-byte random value such as `openssl rand -hex 32` is recommended) and store it securely.
-
-### Generate Secrets
-
-**Random secret key:**
-
-```bash
-# OpenSSL
-openssl rand -hex 32
-
-# /dev/urandom
-head -c 32 /dev/urandom | base64
-
-# Python
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-## Migration & Updates
-
-When upgrading EmailEngine:
-
-1. **Review the [changelog](https://github.com/postalsys/emailengine/blob/master/CHANGELOG.md)** for upgrade notes
-2. **Back up Redis** (see [Redis](/docs/configuration/redis#backups))
-3. **Test in staging** with the same prepared configuration
-4. **Deploy to production**
-
-Runtime settings that a release retires are dropped from `EENGINE_SETTINGS` with an error log line naming the ignored keys (since v2.79.1); the instance still starts.
+EmailEngine stops at startup, with the reason in the log, when it cannot connect to Redis, when a `_FILE` path cannot be read, and when `EENGINE_SETTINGS`, a prepared token, password or license does not validate.
 
 ## See Also
 
-- [Environment variables](/docs/configuration/environment-variables) - Every startup variable and its CLI equivalent
-- [CLI reference](/docs/configuration/cli) - Commands, arguments, and TOML files
-- [Prepared settings](/docs/configuration/prepared-settings) - Provisioning runtime settings at first start
-- [Redis](/docs/configuration/redis) - Connection URLs, persistence, and memory policy
-- [Settings API](/docs/api/post-v-1-settings) - Changing runtime settings on a live instance
+- [Environment Variables](/docs/configuration/environment-variables) - Every startup variable and its command-line equivalent
+- [Settings Reference](/docs/configuration/settings) - Every runtime setting, with its type and default
+- [CLI Reference](/docs/configuration/cli) - Commands, arguments and TOML files
+- [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning an instance without manual setup
+- [Deployment](/docs/deployment) - Docker, Kubernetes and systemd setups that use this configuration

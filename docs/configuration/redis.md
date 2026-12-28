@@ -1,6 +1,6 @@
 ---
 title: Redis Configuration
-description: Redis configuration requirements, connection settings, and performance tuning
+description: The Redis connection URL, the server settings EmailEngine requires, memory sizing, backups, and managed Redis services
 sidebar_position: 4
 ---
 
@@ -9,36 +9,42 @@ import TabItem from '@theme/TabItem';
 
 # Redis Configuration
 
-EmailEngine requires Redis as its primary data store for mailbox indexes, OAuth credentials, job queues, and webhook events. This guide covers how to configure Redis for EmailEngine and optimize its performance.
+Redis is EmailEngine's only database: accounts, credentials, mailbox indexes, settings and job queues all live there. That makes it different from a Redis used as a cache, and four things matter:
+
+- **`maxmemory-policy noeviction`**, so Redis never deletes data to make room
+- **Persistence**, with RDB snapshots, so a Redis restart does not lose the instance
+- **Memory** of 1-2 MiB per account, provisioned twice over
+- **A short network path**, on the same host or in the same availability zone
 
 ## Connecting EmailEngine to Redis
 
 ### Connection String Format
 
-EmailEngine connects to Redis using a connection string specified via the `EENGINE_REDIS` environment variable or `--dbs.redis` command-line argument.
+Set the URL in the `EENGINE_REDIS` environment variable or the `--dbs.redis` argument:
 
-**Format:**
+```text
+redis://[[username]:password@]host[:port][/database]
 ```
-redis://[[username:]password@]host[:port][/database]
-```
-
-**Examples:**
 
 ```bash
-# Local Redis (default port 6379, default database 8)
+# Local Redis, database 8
 EENGINE_REDIS="redis://localhost:6379/8"
 
-# Remote Redis with password
-EENGINE_REDIS="redis://:mypassword@redis.example.com:6379"
+# A password and no username
+EENGINE_REDIS="redis://:mypassword@redis.example.com:6379/8"
 
-# Redis with username and password (Redis 6+)
-EENGINE_REDIS="redis://admin:mypassword@redis.example.com:6379"
+# Username and password (Redis 6 and newer)
+EENGINE_REDIS="redis://emailengine:mypassword@redis.example.com:6379/8"
 
-# Redis over TLS
-EENGINE_REDIS="rediss://redis.example.com:6380"
+# TLS
+EENGINE_REDIS="rediss://:mypassword@redis.example.com:6380/8"
 ```
 
-The URL is parsed by EmailEngine itself before it reaches the Redis client: the `rediss:` scheme turns TLS on, the path selects the database, and a username is passed along only when it is not `default` (add `?allowUsernameInURI=true` to force it through). `EENGINE_REDIS` and `--dbs.redis` accept a single host; Redis Sentinel and Redis Cluster addresses are not supported.
+Percent-encode characters that have a meaning in a URL, such as `/`, `#`, `@` and `%`, when they are part of the password.
+
+Database 8 is the default only when no URL is given at all. A URL without a database number selects database 0, so use the same number everywhere the instance's URL appears, the [CLI](/docs/configuration/cli) included.
+
+The URL names a single host; Redis Sentinel and Redis Cluster addresses are not supported. A username is passed to Redis only when it is not `default` (add `?allowUsernameInURI=true` to force it through).
 
 ### Deployment Examples
 
@@ -52,18 +58,15 @@ services:
     command: redis-server --save 900 1 --save 300 10 --save 60 10000 --maxmemory-policy noeviction --tcp-keepalive 300
     volumes:
       - redis-data:/data
-    ports:
-      - "6379:6379"
     restart: unless-stopped
 
   emailengine:
     image: postalsys/emailengine:v2
     environment:
-      - EENGINE_REDIS=redis://redis:6379
-      - EENGINE_HOST=0.0.0.0
-      - EENGINE_PORT=3000
+      - EENGINE_REDIS=redis://redis:6379/8
+      - EENGINE_SECRET=${EENGINE_SECRET}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - redis
     restart: unless-stopped
@@ -81,7 +84,7 @@ kind: ConfigMap
 metadata:
   name: emailengine-config
 data:
-  EENGINE_REDIS: "redis://redis-service:6379"
+  EENGINE_REDIS: "redis://redis-service:6379/8"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -108,29 +111,6 @@ spec:
 ```
 
 </TabItem>
-<TabItem value="env" label="Environment Variable">
-
-```bash
-# .env file
-EENGINE_REDIS="redis://localhost:6379/8"
-
-# Or command line
-export EENGINE_REDIS="redis://localhost:6379/8"
-emailengine
-```
-
-</TabItem>
-<TabItem value="cli" label="CLI Argument">
-
-```bash
-# Start with CLI argument
-emailengine --dbs.redis="redis://localhost:6379/8"
-
-# With password
-emailengine --dbs.redis="redis://:mypassword@redis.example.com:6379"
-```
-
-</TabItem>
 </Tabs>
 
 ### Connection Options
@@ -138,12 +118,9 @@ emailengine --dbs.redis="redis://:mypassword@redis.example.com:6379"
 A few options can be passed as query parameters:
 
 ```bash
-# Connect with TLS
-EENGINE_REDIS="rediss://redis.example.com:6380"
-
 # Specify IPv4 or IPv6
-EENGINE_REDIS="redis://redis.example.com:6379?family=4"  # Force IPv4
-EENGINE_REDIS="redis://redis.example.com:6379?family=6"  # Force IPv6
+EENGINE_REDIS="redis://redis.example.com:6379/8?family=4"  # Force IPv4
+EENGINE_REDIS="redis://redis.example.com:6379/8?family=6"  # Force IPv6
 
 # Password and database as parameters instead of URL parts
 EENGINE_REDIS="redis://redis.example.com:6379?password=secret&db=8"
@@ -154,7 +131,7 @@ EENGINE_REDIS="redis://redis.example.com:6379?password=secret&db=8"
 Some managed services, the Heroku Redis add-on among them, present a TLS certificate that no CA signed. For those, set `EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED=false`, which turns certificate verification off for a `rediss://` Redis connection only and leaves every other TLS connection verified. Since v2.88.0; before that, the Heroku manifest set `NODE_TLS_REJECT_UNAUTHORIZED=0`, which switched certificate checks off for every outbound connection of the instance.
 
 ```bash
-EENGINE_REDIS="rediss://:mypassword@redis.example.com:6380"
+EENGINE_REDIS="rediss://:mypassword@redis.example.com:6380/8"
 EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED=false
 ```
 
@@ -174,7 +151,7 @@ EmailEngine requires that all keys remain in memory. Set the eviction policy to 
 maxmemory-policy noeviction
 ```
 
-**Why this matters:** If Redis evicts mailbox indexes or OAuth tokens, EmailEngine must resynchronize entire mailboxes, which is expensive and time-consuming.
+**Why this matters:** Every other policy lets Redis delete keys when it runs out of memory, and any key can be an account, a credential or a mailbox index. An evicted index makes messages that were already synced look new, so their webhooks are sent again.
 
 **Verification:**
 ```bash
@@ -186,7 +163,9 @@ redis-cli CONFIG GET maxmemory-policy
 redis-cli CONFIG SET maxmemory-policy noeviction
 ```
 
-**No alternatives:** `noeviction` is the only supported policy. The dashboard shows an "Unsafe Redis eviction policy" banner when any other `maxmemory-policy` is configured (danger-level when `maxmemory` is set, warning-level when it is not), and a "Redis eviction detected" danger banner with the evicted key count once Redis has actually evicted keys. The same count is exported as `redis_evicted_keys_total` on the metrics endpoint.
+`noeviction` is the only supported policy. The dashboard shows an "Unsafe Redis eviction policy" banner when any other `maxmemory-policy` is configured (danger-level when `maxmemory` is set, warning-level when it is not), and a "Redis eviction detected" danger banner with the evicted key count once Redis has actually evicted keys. The same count is exported as `redis_evicted_keys_total` on the metrics endpoint.
+
+With `noeviction`, a Redis that reaches its `maxmemory` limit refuses every write, and syncing, sending and webhook delivery stop until memory is freed. The dashboard warns ahead of that with a "Redis is close to its memory limit" banner, from 80% of `maxmemory` and in red from 95% (since v2.86.0).
 
 ### Persistence Configuration (Recommended)
 
@@ -237,35 +216,9 @@ redis-cli INFO persistence | grep aof_rewrite_in_progress
 ```
 
 </TabItem>
-<TabItem value="both" label="Both (Not Recommended)">
-
-```ini
-# RDB snapshots
-save 900 1
-save 300 10
-save 60 10000
-
-# AOF
-appendonly yes
-appendfsync everysec
-```
-
-:::warning[Performance Impact]
-Using both RDB and AOF provides maximum durability but doubles the I/O overhead.
-
-**Not recommended for EmailEngine** due to the extremely high write volume. The AOF overhead will likely cause performance issues.
-
-Use RDB only unless you have enterprise-grade storage (NVMe SSDs with 20,000+ IOPS).
-:::
-
-**Verification:**
-```bash
-redis-cli CONFIG GET save
-redis-cli CONFIG GET appendonly
-```
-
-</TabItem>
 </Tabs>
+
+Running both modes at once adds the cost of each. It is not needed for EmailEngine.
 
 ### TCP Keep-Alive (Recommended)
 
@@ -279,11 +232,12 @@ tcp-keepalive 300
 
 ## Redis Configuration File Example
 
-Create a `redis.conf` file with EmailEngine-optimized settings:
+A `redis.conf` with the settings from this page:
 
 ```ini
-# Bind to all interfaces (adjust for security)
-bind 0.0.0.0
+# Listen on this host only. For a Redis on another machine, bind to its private address
+# and set a password with requirepass
+bind 127.0.0.1
 
 # Port
 port 6379
@@ -300,8 +254,6 @@ save 300 10
 save 60 10000
 
 # Persistence - AOF (NOT RECOMMENDED for EmailEngine)
-# Only enable if you have high-performance storage (20,000+ IOPS)
-# and understand the performance impact
 appendonly no
 
 # TCP keep-alive
@@ -338,8 +290,8 @@ EmailEngine uses JSON logging (pino). Log levels: `60`=FATAL, `50`=ERROR, `40`=W
 
 **Successful connection:**
 ```text
-{"level":30,"time":1762176419767,"pid":93728,"msg":"EmailEngine starting up","version":"2.95.0"}
-{"level":30,"time":1762176421071,"pid":93728,"msg":"Started API server thread","port":3000,"host":"127.0.0.1","maxSize":5242880,"maxBodySize":52428800,"version":"2.95.0"}
+{"level":30,"time":1762176419767,"pid":93728,"msg":"EmailEngine starting up","version":"2.99.0"}
+{"level":30,"time":1762176421071,"pid":93728,"msg":"Started API server thread","port":3000,"host":"127.0.0.1","maxSize":5242880,"maxBodySize":52428800,"version":"2.99.0"}
 ```
 
 There is no "Redis connected" message. If "Started API server thread" appears (at info level), the API worker has its Redis connection.
@@ -358,12 +310,7 @@ To run EmailEngine provide valid Redis configuration
 
 Other errors before the first connection (an unresolvable hostname, for example) end the same way when EmailEngine runs in a terminal; run as a service, they are logged at warning level while the client keeps retrying. The retry cadence is visible at trace level as `Connection retry` entries, with the delay doubling from 1 second up to 15 seconds between attempts.
 
-After a connection has been established, a dropped connection is not fatal: the client reconnects on its own, logging `Redis connection error` at warning level in the meantime.
-
-**Pretty format (development):**
-```bash
-emailengine | pino-pretty
-```
+After a connection has been established, a dropped connection is not fatal: the client reconnects on its own, logging `Redis connection error` at warning level in the meantime. Once Redis is back, the account workers restart to read their state afresh, so every account goes through a reconnect.
 
 ## Data Stored in Redis
 
@@ -510,7 +457,6 @@ An ElastiCache node with no replica does not reload its snapshot when AWS replac
 
 Cluster mode is not supported, and the ElastiCache durability option is only available with cluster mode enabled, so it cannot be used either. Amazon MemoryDB always runs in cluster mode and is not supported for the same reason.
 
-
 </TabItem>
 <TabItem value="azure" label="Azure Cache for Redis">
 
@@ -560,31 +506,13 @@ EENGINE_REDIS="redis://:YOUR_PASSWORD@redis-12345.c1.region.cloud.redislabs.com:
 
 ## Monitoring
 
-### Key Metrics
-
-**Memory:**
-```bash
-redis-cli INFO memory | grep used_memory_human
-```
-
-**Latency:**
-```bash
-redis-cli --latency-history -i 1
-```
-
-**Persistence:**
-```bash
-redis-cli INFO persistence | grep rdb_last_save_time
-```
-
-### Alert Thresholds
-
-| Metric | Warning | Critical |
+| Figure | Command | Act when |
 |--------|---------|----------|
-| Memory usage | > 70% | > 85% |
-| Memory fragmentation | > 1.5 | > 2.0 |
-| Latency (p99) | > 10ms | > 50ms |
-| Persistence lag | > 60s | > 300s |
+| Memory in use against `maxmemory` | `redis-cli INFO memory` | Above 80%. At 100% Redis refuses writes |
+| Evicted keys | `redis-cli INFO stats` | `evicted_keys` is above 0: data has been lost |
+| Latency | `redis-cli --latency-history -i 1` | It stays above 5 ms |
+| Age of the last snapshot | `redis-cli LASTSAVE` | It is older than your longest `save` interval, or `rdb_last_bgsave_status` in `INFO persistence` is not `ok` |
+| Fragmentation | `redis-cli INFO memory` | `mem_fragmentation_ratio` stays above 1.5 |
 
 ### EmailEngine Prometheus Metrics
 
@@ -593,10 +521,9 @@ curl https://emailengine.example.com/metrics \
   -H "Authorization: Bearer YOUR_METRICS_TOKEN" | grep redis
 ```
 
-The endpoint needs a token with the `metrics` scope.
+The endpoint needs a token with the `metrics` scope. The figures it reports about Redis include:
 
-Example output:
-```
+```text
 redis_version{version="v7.2.7"} 1
 redis_uptime_in_seconds 369345
 redis_latency 103542
@@ -608,27 +535,7 @@ redis_instantaneous_ops_per_sec 597
 redis_last_save_time 1762178720
 ```
 
-## Quick Reference
-
-Deploy Redis in the same data center as EmailEngine, allocate sufficient memory, enable RDB persistence, and set eviction policy to `noeviction`.
-
-**Essential checklist:**
-- Set `maxmemory-policy noeviction`
-- Enable RDB persistence (`save 60 10000 300 10 900 1`)
-- Set `tcp-keepalive 300`
-- Provision 2× base memory (1-2 MiB per account)
-- Keep usage < 80%
-- Target latency < 5ms
-- Avoid AOF (too high I/O overhead)
-- Avoid Redis Cluster (not supported)
-
-**Connection strings:**
-```bash
-redis://localhost:6379              # Local
-redis://:password@host:6379         # With password
-rediss://:password@host:6380        # With TLS
-redis://host:6379/8                 # Specific database
-```
+[Monitoring](/docs/advanced/monitoring#redis-metrics) lists all of them, with alert rules.
 
 ## See Also
 

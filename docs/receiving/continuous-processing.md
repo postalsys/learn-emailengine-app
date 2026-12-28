@@ -1,7 +1,7 @@
 ---
 title: Continuous Email Processing
 sidebar_position: 10
-description: "Build real-time email processing pipelines with EmailEngine for continuous analysis, archival, and automation"
+description: "Build a pipeline that analyzes, archives or acts on every message as it arrives: the settings that shape the messageNew feed, a consumer that loses nothing, history, and duplicates"
 keywords:
   - continuous processing
   - email pipeline
@@ -13,138 +13,32 @@ keywords:
 
 # Continuous Email Processing
 
-Continuous email processing means a pipeline that analyzes, archives or acts on messages as they arrive, rather than a one-time [export](/docs/receiving/exporting). EmailEngine's part of it is the `messageNew` webhook: every message it sees for the first time is delivered to your endpoint as a JSON document, and the rest of the pipeline is yours. This page covers the settings that shape that feed, patterns for consuming it, and the cases where a message can be reported more than once.
-
-## Why Continuous Processing?
-
-**Real-Time Analysis**
-- Feed emails to AI/ML models as they arrive
-- Generate summaries and insights instantly
-- Detect patterns and anomalies in real-time
-
-**Always Up-to-Date**
-- No manual export/import cycles
-- Latest emails always available
-- Automatic synchronization
-
-**Scalable Automation**
-- Process thousands of emails automatically
-- Trigger workflows based on content
-- Integrate with downstream systems
-
-**Use Cases**
-- Vector embeddings for semantic search
-- Customer support automation
-- Compliance monitoring
-- Business intelligence
-- Email analytics
-
-## Architecture Overview
+Continuous email processing means a pipeline that analyzes, archives or acts on messages as they arrive, rather than a one-time [export](/docs/receiving/exporting). EmailEngine's part of it is the [`messageNew`](/docs/webhooks/messagenew) webhook: every message it sees for the first time is delivered to your endpoint as a JSON document, and the rest of the pipeline is yours.
 
 ```mermaid
 graph LR
-    Email[IMAP / SMTP<br/>Gmail API /<br/>MS Graph API]
-    EmailEngine[EmailEngine<br/>fetch, parse, send<br/>webhooks on new<br/>+ existing mail]
-    Processing[Analyzing Service /<br/>Vector Database /<br/>Custom Processing]
+    Email[IMAP<br/>Gmail API<br/>MS Graph API]
+    EmailEngine[EmailEngine<br/>detect, fetch, parse]
+    Endpoint[Your endpoint<br/>store in a queue]
+    Processing[Your worker<br/>analyze, index, archive]
 
     Email --> EmailEngine
-    EmailEngine --> Processing
+    EmailEngine -- messageNew webhook --> Endpoint
+    Endpoint --> Processing
 
-    style Email fill:#e1f5ff
-    style EmailEngine fill:#e8f5e9
-    style Processing fill:#f3e5f5
+    style Email fill:#e1f5ff,color:#1c1e21
+    style EmailEngine fill:#e8f5e9,color:#1c1e21
+    style Endpoint fill:#f3e5f5,color:#1c1e21
+    style Processing fill:#f3e5f5,color:#1c1e21
 ```
 
-**EmailEngine acts as the bridge:**
-1. Connects to email providers (IMAP, Gmail API, MS Graph)
-2. Monitors for new and existing messages
-3. Parses and normalizes email data
-4. Sends webhooks to your processing service
-5. Provides API for additional operations
+If summaries, sentiment, events and a risk score of each new Inbox message are all you need, you do not have to build a pipeline for them: [AI Processing](/docs/receiving/ai-processing) adds them to the webhook.
 
-## Setting Up Continuous Processing
+## Setting Up the Feed
 
-### Step 1: Configure notifyFrom for Historical Emails
+### Step 1: Configure Webhooks
 
-For IMAP accounts, EmailEngine can treat existing emails as "new" by setting `notifyFrom` to a past date using the [Register Account API endpoint](/docs/api/post-v-1-account):
-
-```javascript
-async function addAccountWithHistoricalProcessing(accountId, credentials) {
-  const response = await fetch(
-    'https://emailengine.example.com/v1/account',
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        account: accountId,
-        name: credentials.name,
-        email: credentials.email,
-        // Process all emails since 1970 (effectively all emails)
-        notifyFrom: '1970-01-01T00:00:00.000Z',
-        imap: {
-          auth: {
-            user: credentials.username,
-            pass: credentials.password
-          },
-          host: credentials.host,
-          port: 993,
-          secure: true
-        }
-      })
-    }
-  );
-
-  return await response.json();
-}
-
-// Add account and process all historical emails
-await addAccountWithHistoricalProcessing('example', {
-  name: 'John Doe',
-  email: 'john@example.com',
-  username: 'john@example.com',
-  password: 'password',
-  host: 'imap.example.com'
-});
-```
-
-### Step 2: Use Hosted Authentication (Alternative)
-
-The [hosted authentication form](/docs/accounts/hosted-authentication) takes the same `notifyFrom` value, so an account the user connects themselves can start with history too. `redirectUrl` is the only required field; `type: "imap"` fixes the form to the account type `notifyFrom` applies to:
-
-```javascript
-async function generateAuthLink(accountId, redirectUrl) {
-  const response = await fetch(
-    'https://emailengine.example.com/v1/authentication/form',
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        account: accountId,
-        type: 'imap',
-        notifyFrom: '1970-01-01T00:00:00.000Z',
-        redirectUrl: redirectUrl
-      })
-    }
-  );
-
-  const data = await response.json();
-  return data.url; // Send this URL to the user
-}
-
-// Generate link
-const authUrl = await generateAuthLink('example', 'https://myapp.com/callback');
-console.log('User authentication URL:', authUrl);
-```
-
-### Step 3: Configure Webhooks
-
-Enable webhooks and choose what each `messageNew` payload carries, using the [Update Settings API endpoint](/docs/api/post-v-1-settings). `webhookEvents` is an allowlist with no default, so it has to name `messageNew` (or `*`) or nothing is delivered. `notifyText` is what puts the message body into the payload; without it a pipeline has to fetch every body separately:
+Enable webhooks and choose what each `messageNew` payload carries, using the [Update Settings API endpoint](/docs/api/post-v-1-settings). `webhookEvents` is an allowlist with no default, so it has to name `messageNew` (or `*`) or nothing is delivered:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -156,24 +50,70 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
     "webhookEvents": ["messageNew"],
     "notifyText": true,
     "notifyTextSize": 2097152,
-    "notifyWebSafeHtml": true,
-    "notifyHeaders": ["*"],
-    "notifyCalendarEvents": true
+    "notifyMarkdown": true,
+    "notifyNewContentOnly": true
   }'
 ```
 
+These settings decide what the payload carries:
+
 | Setting | Effect on the payload |
 |---------|-----------------------|
-| `notifyText` | Include `text.plain` and `text.html` |
+| `notifyText` | Include `text.plain` and `text.html`. Without it a pipeline has to fetch every body separately |
 | `notifyTextSize` | Cap each text part at this many bytes |
-| `notifyWebSafeHtml` | Replace `text.html` with the sanitized [web-safe rendering](/docs/receiving/web-safe-html) |
-| `notifyHeaders` | Header names to include under `headers`; `["*"]` includes all of them. `["*"]`, or a list naming `otp-token`, also adds the parsed one-time passcode as `otp` (since v2.87.0), which every receiver of the webhook then sees; list the headers by name to leave it out |
-| `notifyCalendarEvents` | Parse iCalendar attachments into `calendarEvent` |
+| `notifyMarkdown` | Add `text.markdown`, a [Markdown rendering](/docs/receiving/web-safe-html#requesting-markdown) of the body, which suits an index or a language model better than HTML does (since v2.97.0) |
+| `notifyWebSafeHtml` | Replace `text.html` with the sanitized [web-safe rendering](/docs/receiving/web-safe-html), for showing the message in a web page |
+| `notifyNewContentOnly` | Remove quoted history, signatures and disclaimers from the Markdown and the web-safe HTML, so a thread is not processed again with every reply (since v2.97.0) |
+| `notifyHeaders` | Header names to include under `headers`; `["*"]` includes all of them. `["*"]`, or a list naming `otp-token`, also adds the parsed one-time passcode as `otp` (since v2.87.0), which every receiver of the webhook then sees |
+| `notifyCalendarEvents` | Parse iCalendar attachments into `calendarEvents` |
 | `notifyAttachments`, `notifyAttachmentSize` | Include attachment content as base64, see [Working with Attachments](/docs/receiving/attachments#attachments-in-webhook-payloads) |
 
-The full payload is documented on the [messageNew reference](/docs/webhooks/messagenew).
+### Step 2: Include Mail That Is Already There
 
-### Step 4: Optimize for Processing Speed
+By default only mail that arrives after the account was added is reported. For an IMAP account, set `notifyFrom` to a date in the past when you [register it](/docs/api/post-v-1-account), and the existing messages since that date are reported with `messageNew` as well:
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "example",
+    "name": "John Doe",
+    "email": "john@example.com",
+    "notifyFrom": "2020-01-01T00:00:00.000Z",
+    "imap": {
+      "auth": { "user": "john@example.com", "pass": "secret-password" },
+      "host": "imap.example.com",
+      "port": 993,
+      "secure": true
+    }
+  }'
+```
+
+The [hosted authentication form](/docs/accounts/hosted-authentication) takes the same `notifyFrom` value, for an account the user connects themselves.
+
+How far back an account can go depends on the backend.
+
+**IMAP accounts:**
+
+- `notifyFrom` is the date from which existing messages count as new. It defaults to the time the account was added, so by default only mail that arrives afterwards is reported
+- On the first sync of each folder EmailEngine starts from the first message received on or after that date and reports each one with `messageNew`. Earlier messages are not indexed and never reported
+- A message that turns up later with a date before `notifyFrom`, for example an old message moved into the folder, is indexed but produces no webhook
+- To run history through an account that already exists, [flush it](/docs/api/put-v-1-account-account-flush): `PUT /v1/account/{account}/flush` clears the cached index and re-syncs from scratch, and takes its own `notifyFrom` for that re-sync (default `now`, meaning nothing already in the mailbox is reported)
+
+**Gmail API accounts:**
+
+- `notifyFrom` is ignored. The account follows Gmail's own change history from the moment it first connects, so only messages that arrive after that produce `messageNew`
+- To process history, run an [export](/docs/receiving/exporting) for the date range and feed its file through the same processing function
+
+**Microsoft Graph accounts:**
+
+- `notifyFrom` is ignored when the account is added. The account follows Graph change notifications from the moment it first connects
+- A [flush](/docs/api/put-v-1-account-account-flush) with a `notifyFrom` in the past announces the messages received since then again, at most 30 days back (since v2.86.0)
+- [`PUT /v1/account/{account}/sync`](/docs/api/put-v-1-account-account-sync) with `since` (at most 30 days back, since v2.82.1) announces messages received since that time that were never announced. Messages announced more than about six hours earlier are no longer remembered and are announced again
+- For anything older, run an [export](/docs/receiving/exporting)
+
+### Step 3: Choose the IMAP Indexer
 
 A pipeline that only consumes new messages does not need EmailEngine to track flag changes and deletions. The `fast` IMAP indexer keeps one UID per folder instead of a record per message, still delivers `messageNew`, and skips `messageUpdated` and `messageDeleted`:
 
@@ -186,73 +126,80 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-The setting (**Configuration** > **Email processing** in the admin UI) is copied onto each IMAP account when the account is added, so it applies to accounts added after the change. An account can name its own `imapIndexer` when it is [registered](/docs/api/post-v-1-account), and an existing account switches indexer through a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer`. [IMAP indexers](/docs/accounts/imap-indexers) compares the two indexers in detail.
+The setting (**Configuration** > **Email processing** in the admin interface) is copied onto each IMAP account when the account is added, so it applies to accounts added after the change. An account can name its own `imapIndexer` when it is [registered](/docs/api/post-v-1-account), and an existing account switches indexer through a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer`. [IMAP indexers](/docs/accounts/imap-indexers) compares the two indexers in detail.
 
-## Processing Pipeline Implementations
+## Consuming the Feed
 
-### Basic Processing Pipeline
+EmailEngine retries a delivery your endpoint did not answer with a 2xx status, see [Webhook delivery](/docs/webhooks/overview#delivery-and-retries). So store the event first, answer after that, and do the work outside the request. An endpoint that answers first and works later loses the message when the work fails; one that works first keeps the delivery waiting, and runs into the timeout.
 
-Simple webhook handler that processes all messages:
+This example stores the events in a [BullMQ](https://docs.bullmq.io/) queue:
 
 ```javascript
 const express = require('express');
-const app = express();
+const { Queue, Worker } = require('bullmq');
 
-app.use(express.json());
+const connection = { host: 'localhost', port: 6379 };
+const queue = new Queue('email-processing', { connection });
+
+const app = express();
+app.use(express.json({ limit: '50mb' }));
 
 app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
+  const { event, account, data } = req.body;
 
-  // Acknowledge immediately
-  res.status(200).json({ success: true });
-
-  // Process asynchronously
-  if (event.event === 'messageNew') {
-    await processMessage(event);
+  if (event === 'messageNew') {
+    try {
+      await queue.add('message', { account, data }, {
+        // The same event keeps its ID when a delivery is retried, so it is queued once
+        jobId: req.get('X-EE-Wh-Event-Id'),
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 2000 },
+        removeOnComplete: { age: 24 * 3600 }
+      });
+    } catch (err) {
+      // Not stored, so let EmailEngine deliver it again
+      return res.status(500).json({ success: false });
+    }
   }
+
+  res.json({ success: true });
 });
 
-async function processMessage(event) {
-  const { account, data } = event;
+app.listen(3000);
 
-  console.log(`Processing message from ${account}:`);
-  console.log(`- Subject: ${data.subject}`);
-  console.log(`- From: ${data.from.address}`);
-  console.log(`- Date: ${data.date}`);
+const worker = new Worker(
+  'email-processing',
+  async job => {
+    const { account, data } = job.data;
 
-  try {
-    // Extract text content
-    const content = data.text?.plain || (data.text?.html ? stripHtml(data.text.html) : '');
-
-    // Process the email
-    await processEmailContent({
-      accountId: account,
-      messageId: data.id,
-      subject: data.subject,
-      from: data.from.address,
+    await processMessage({
+      account,
+      id: data.id,
+      messageKey: data.emailId || data.messageId || data.id,
+      subject: data.subject || '',
+      from: data.from?.address,
       date: data.date,
-      content: content,
-      hasAttachments: data.attachments && data.attachments.length > 0
+      content: data.text?.markdown || data.text?.plain || ''
     });
-
-    console.log('SUCCESS: Processed successfully');
-  } catch (err) {
-    console.error('FAIL: Processing failed:', err.message);
+  },
+  {
+    connection,
+    concurrency: 5,
+    // At most 10 messages a second, for a downstream service with a rate limit
+    limiter: { max: 10, duration: 1000 }
   }
-}
+);
 
-function stripHtml(html) {
-  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-app.listen(3000, () => {
-  console.log('Processing pipeline running on port 3000');
+worker.on('failed', (job, err) => {
+  console.error(`Job ${job?.id} failed:`, err.message);
 });
 ```
 
-### Vector Database Integration
+The body limit has to fit your payloads: Express accepts 100 KB by default, and answers a larger webhook with an error.
 
-Feed emails to a vector database for semantic search:
+### Example: Semantic Search
+
+`processMessage` is where your own work goes. This version creates an embedding of each message and stores it in a vector database:
 
 ```javascript
 const { OpenAI } = require('openai');
@@ -262,545 +209,67 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const pinecone = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
 const index = pinecone.index('emails');
 
-async function processEmailContent(email) {
-  // Generate embedding
-  const text = `${email.subject} ${email.content}`;
-
-  const embeddingResponse = await openai.embeddings.create({
+async function processMessage(message) {
+  const response = await openai.embeddings.create({
     model: 'text-embedding-3-small',
-    input: text.substring(0, 8000) // Token limit
+    // The model has an input limit, so cut long messages
+    input: `${message.subject}\n\n${message.content}`.slice(0, 8000)
   });
 
-  const embedding = embeddingResponse.data[0].embedding;
-
-  // Store in Pinecone
   await index.upsert([
     {
-      id: email.messageId,
-      values: embedding,
+      id: `${message.account}:${message.messageKey}`,
+      values: response.data[0].embedding,
       metadata: {
-        accountId: email.accountId,
-        subject: email.subject,
-        from: email.from,
-        date: email.date,
-        hasAttachments: email.hasAttachments
+        account: message.account,
+        messageId: message.id,
+        subject: message.subject,
+        from: message.from || '',
+        date: message.date || ''
       }
     }
   ]);
-
-  console.log(`Added to vector database: ${email.subject}`);
 }
 ```
 
-Message ids change when a message moves between folders, so key long-lived records on `emailId` or `messageId` where you can; see [Duplicate Detection](#duplicate-detection).
+The record is keyed on the message rather than on `id`, because the `id` of an IMAP message changes when the message moves, see [Handling Duplicates](#handling-duplicates).
 
-### AI Analysis Pipeline
+### Selecting Messages
 
-Analyze emails with AI and store results:
+Events that a pipeline never wants do not have to leave EmailEngine:
 
-```javascript
-const { OpenAI } = require('openai');
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+- The `inboxNewOnly` setting limits `messageNew` on the main webhook to messages arriving in the Inbox
+- A [webhook route](/docs/webhooks/webhook-routing) selects events by type, account, folder and conditions on the payload, without any code (since v2.92.0)
 
-async function processEmailContent(email) {
-  const text = `${email.subject}\n\n${email.content}`;
+What these cannot express, such as a size or an age limit, is left to a check at the start of your worker.
 
-  // Generate summary
-  const summary = await generateSummary(text);
-
-  // Extract entities
-  const entities = await extractEntities(text);
-
-  // Classify sentiment
-  const sentiment = await analyzeSentiment(text);
-
-  // Store analysis
-  await storeAnalysis({
-    messageId: email.messageId,
-    accountId: email.accountId,
-    subject: email.subject,
-    from: email.from,
-    date: email.date,
-    summary: summary,
-    entities: entities,
-    sentiment: sentiment,
-    processedAt: new Date()
-  });
-
-  console.log(`Analyzed: ${email.subject}`);
-  console.log(`- Sentiment: ${sentiment}`);
-  console.log(`- Entities: ${entities.join(', ')}`);
-  console.log(`- Summary: ${summary.substring(0, 100)}...`);
-}
-
-async function generateSummary(text) {
-  const response = await openai.chat.completions.create({
-    model: 'gpt-4',
-    messages: [
-      {
-        role: 'system',
-        content: 'Summarize the following email in 2-3 sentences.'
-      },
-      {
-        role: 'user',
-        content: text.substring(0, 4000)
-      }
-    ],
-    max_tokens: 150
-  });
-
-  return response.choices[0].message.content.trim();
-}
-
-async function extractEntities(text) {
-  const response = await openai.chat.completions.create({
-    model: 'gpt-4',
-    messages: [
-      {
-        role: 'system',
-        content: 'Extract key entities (people, companies, products) from this email. Return as comma-separated list.'
-      },
-      {
-        role: 'user',
-        content: text.substring(0, 4000)
-      }
-    ],
-    max_tokens: 100
-  });
-
-  const entitiesStr = response.choices[0].message.content.trim();
-  return entitiesStr.split(',').map(e => e.trim()).filter(e => e);
-}
-
-async function analyzeSentiment(text) {
-  const response = await openai.chat.completions.create({
-    model: 'gpt-4',
-    messages: [
-      {
-        role: 'system',
-        content: 'Analyze the sentiment of this email. Respond with only: positive, negative, or neutral.'
-      },
-      {
-        role: 'user',
-        content: text.substring(0, 4000)
-      }
-    ],
-    max_tokens: 10
-  });
-
-  return response.choices[0].message.content.trim().toLowerCase();
-}
-
-async function storeAnalysis(analysis) {
-  // Store in database
-  await db.collection('email_analysis').insertOne(analysis);
-}
-```
-
-### Queue-Based Processing
-
-Use a message queue for reliable processing:
-
-```javascript
-const Bull = require('bull');
-const processingQueue = new Bull('email-processing', {
-  redis: {
-    host: 'localhost',
-    port: 6379
-  }
-});
-
-// Webhook handler adds jobs to queue
-app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
-
-  res.status(200).json({ success: true });
-
-  if (event.event === 'messageNew') {
-    // Add to queue
-    await processingQueue.add('process-email', {
-      account: event.account,
-      data: event.data
-    }, {
-      attempts: 3,
-      backoff: {
-        type: 'exponential',
-        delay: 2000
-      }
-    });
-  }
-});
-
-// Process jobs from queue
-processingQueue.process('process-email', async (job) => {
-  const { account, data } = job.data;
-
-  console.log(`Processing queued message: ${data.subject}`);
-
-  // Update progress
-  job.progress(25);
-
-  // Process email
-  const content = data.text?.plain || stripHtml(data.text?.html || '');
-
-  job.progress(50);
-
-  await processEmailContent({
-    accountId: account,
-    messageId: data.id,
-    subject: data.subject,
-    from: data.from.address,
-    content: content
-  });
-
-  job.progress(100);
-
-  return { success: true, messageId: data.id };
-});
-
-// Monitor queue
-processingQueue.on('completed', (job, result) => {
-  console.log(`SUCCESS: Job ${job.id} completed: ${result.messageId}`);
-});
-
-processingQueue.on('failed', (job, err) => {
-  console.error(`FAIL: Job ${job.id} failed:`, err.message);
-});
-```
-
-## Handling Large Volumes
-
-### Batch Processing
-
-Process messages in batches for efficiency:
-
-```javascript
-const messageBatch = [];
-const BATCH_SIZE = 50;
-const BATCH_TIMEOUT = 5000; // 5 seconds
-
-let batchTimer = null;
-
-app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
-
-  res.status(200).json({ success: true });
-
-  if (event.event === 'messageNew') {
-    messageBatch.push(event);
-
-    // Process when batch is full or timeout
-    if (messageBatch.length >= BATCH_SIZE) {
-      clearTimeout(batchTimer);
-      await processBatch();
-    } else if (!batchTimer) {
-      batchTimer = setTimeout(processBatch, BATCH_TIMEOUT);
-    }
-  }
-});
-
-async function processBatch() {
-  if (messageBatch.length === 0) return;
-
-  const batch = messageBatch.splice(0, messageBatch.length);
-  batchTimer = null;
-
-  console.log(`Processing batch of ${batch.length} messages`);
-
-  try {
-    // Process in parallel with concurrency limit
-    const concurrency = 10;
-
-    for (let i = 0; i < batch.length; i += concurrency) {
-      const chunk = batch.slice(i, i + concurrency);
-
-      await Promise.all(
-        chunk.map(event => processMessage(event))
-      );
-    }
-
-    console.log(`SUCCESS: Batch processed successfully`);
-  } catch (err) {
-    console.error(`FAIL: Batch processing failed:`, err);
-  }
-}
-```
-
-### Rate Limiting
-
-Respect API rate limits for downstream services:
-
-```javascript
-const Bottleneck = require('bottleneck');
-
-// Create rate limiter: 10 requests per second
-const limiter = new Bottleneck({
-  minTime: 100, // Min 100ms between requests
-  maxConcurrent: 5 // Max 5 concurrent
-});
-
-async function processEmailContent(email) {
-  // Wrap API calls with rate limiter
-  return await limiter.schedule(async () => {
-    const embedding = await generateEmbedding(email.content);
-    await storeInDatabase(email, embedding);
-  });
-}
-```
-
-### Selective Processing
-
-Events that a pipeline never wants do not have to leave EmailEngine. The `inboxNewOnly` setting limits `messageNew` on the main webhook to messages arriving in the Inbox, and a [webhook route](/docs/webhooks/webhook-routing) selects events by type, account, folder and payload conditions without any code (since v2.92.0). What is left can be filtered in the handler:
-
-```javascript
-async function processMessage(event) {
-  const { data } = event;
-
-  // Filter criteria
-  if (!shouldProcess(data)) {
-    console.log(`Skipping: ${data.subject}`);
-    return;
-  }
-
-  await processEmailContent({
-    accountId: event.account,
-    messageId: data.id,
-    subject: data.subject,
-    from: data.from.address,
-    content: data.text?.plain
-  });
-}
-
-function shouldProcess(message) {
-  // Skip spam
-  if (message.labels && message.labels.includes('\\Junk')) {
-    return false;
-  }
-
-  // Skip if no content
-  if (!message.text?.plain && !message.text?.html) {
-    return false;
-  }
-
-  // Process only recent messages
-  const messageDate = new Date(message.date);
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-  if (messageDate < thirtyDaysAgo) {
-    return false;
-  }
-
-  // Process only messages from specific domains
-  const allowedDomains = ['example.com', 'company.com'];
-  const fromDomain = message.from.address.split('@')[1];
-
-  if (!allowedDomains.includes(fromDomain)) {
-    return false;
-  }
-
-  return true;
-}
-```
-
-## Monitoring and Observability
-
-### Track Processing Metrics
-
-```javascript
-const metrics = {
-  received: 0,
-  processed: 0,
-  failed: 0,
-  skipped: 0,
-  processingTime: []
-};
-
-async function processMessage(event) {
-  metrics.received++;
-
-  const startTime = Date.now();
-
-  try {
-    if (!shouldProcess(event.data)) {
-      metrics.skipped++;
-      return;
-    }
-
-    await processEmailContent({
-      accountId: event.account,
-      messageId: event.data.id,
-      subject: event.data.subject,
-      from: event.data.from.address,
-      content: event.data.text?.plain
-    });
-
-    metrics.processed++;
-
-    const duration = Date.now() - startTime;
-    metrics.processingTime.push(duration);
-
-    // Keep only last 1000 timings
-    if (metrics.processingTime.length > 1000) {
-      metrics.processingTime.shift();
-    }
-  } catch (err) {
-    metrics.failed++;
-    console.error('Processing error:', err);
-  }
-}
-
-// Metrics endpoint
-app.get('/metrics', (req, res) => {
-  const avgTime = metrics.processingTime.length > 0
-    ? metrics.processingTime.reduce((a, b) => a + b) / metrics.processingTime.length
-    : 0;
-
-  res.json({
-    received: metrics.received,
-    processed: metrics.processed,
-    failed: metrics.failed,
-    skipped: metrics.skipped,
-    averageProcessingTime: Math.round(avgTime) + 'ms',
-    successRate: ((metrics.processed / metrics.received) * 100).toFixed(2) + '%'
-  });
-});
-```
-
-### Health Checks
-
-```javascript
-let lastMessageReceived = Date.now();
-
-app.post('/webhooks/emailengine', async (req, res) => {
-  lastMessageReceived = Date.now();
-  res.status(200).json({ success: true });
-
-  if (req.body.event === 'messageNew') {
-    await processMessage(req.body);
-  }
-});
-
-app.get('/health', (req, res) => {
-  const timeSinceLastMessage = Date.now() - lastMessageReceived;
-  const fifteenMinutes = 15 * 60 * 1000;
-
-  if (timeSinceLastMessage > fifteenMinutes) {
-    return res.status(503).json({
-      status: 'unhealthy',
-      reason: 'No messages received in 15 minutes',
-      lastMessageAt: new Date(lastMessageReceived).toISOString()
-    });
-  }
-
-  res.json({
-    status: 'healthy',
-    lastMessageAt: new Date(lastMessageReceived).toISOString(),
-    uptime: process.uptime()
-  });
-});
-```
-
-## Important Notes
-
-### notifyFrom Behavior
-
-**IMAP accounts:**
-- `notifyFrom` is the date from which existing messages count as new. It defaults to the time the account was added, so by default only mail that arrives afterwards is reported
-- On the first sync of each folder EmailEngine starts from the first message received on or after that date and reports each one with `messageNew`. Earlier messages are not indexed and never reported
-- A message that turns up later with a date before `notifyFrom`, for example an old message moved into the folder, is indexed but produces no webhook
-- To run history through an account that already exists, [flush it](/docs/api/put-v-1-account-account-flush): `PUT /v1/account/{account}/flush` clears the cached index and re-syncs from scratch, and takes its own `notifyFrom` for that re-sync (default `now`, meaning nothing already in the mailbox is reported)
-
-**Gmail API accounts:**
-- `notifyFrom` is ignored. The account follows Gmail's own change history from the moment it first connects, so only messages that arrive after that produce `messageNew`
-- To process history, run an [export](/docs/receiving/exporting) for the date range and feed its file through the same processing function
-
-**Microsoft Graph accounts:**
-- `notifyFrom` is ignored when the account is added. The account follows Graph change notifications from the moment it first connects
-- A [flush](/docs/api/put-v-1-account-account-flush) with a `notifyFrom` in the past announces the messages received since then again, at most 30 days back (since v2.86.0)
-- [`PUT /v1/account/{account}/sync`](/docs/api/put-v-1-account-account-sync) with `since` (at most 30 days back, since v2.82.1) announces messages received since that time that were never announced. Messages announced more than about six hours earlier are no longer remembered and are announced again
-- For anything older, run an [export](/docs/receiving/exporting)
-
-### Missed changes
-
-Each backend has a safety net for a change the server never reported:
-
-- **IMAP.** Every folder is compared with the server on the resync cycle (`imap.resyncDelay` on the account, default 900 seconds). Some servers keep a session alive while its view of the selected folder stops moving; setting `EENGINE_IMAP_STALE_CHECK_INTERVAL` (a duration such as `1h`, disabled by default) makes EmailEngine check the main folder over a second connection after that long without new mail, and reconnect when the server holds messages the primary connection has not seen
-- **Gmail API.** When no Pub/Sub notification arrives, the account polls Gmail for changes every `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` (default `10m`)
-- **Microsoft Graph.** Every `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` (default `10m`, `0` disables, never below 10 seconds) each account runs a recovery pass that announces new messages whose change notification Graph dropped. It recovers new messages only, not updates or deletions
-
-See [Environment variables](/docs/configuration/environment-variables) for the format of these values.
-
-### Watching account state, and polling
-
-Webhooks report messages. Whether an account is still connected and able to produce them is a separate feed: `GET /v1/changes` streams every account state transition, and the sync warnings an API account raises when it had to skip messages, as Server-Sent Events. The event types, the message format and the polling fallback for an application that cannot receive either are documented under [Streaming Account State Changes](/docs/api-reference/accounts-api#streaming-account-state-changes).
-
-### Duplicate Detection
+## Handling Duplicates {#handling-duplicates}
 
 The same message can be reported more than once:
 
-- **Retries.** A delivery that your endpoint did not acknowledge is retried with the same body. The `X-EE-Wh-Event-Id` request header is stable across retries of one event, so it is the key for exactly-once handling.
+- **Retries.** A delivery that your endpoint did not acknowledge is retried with the same body. The `X-EE-Wh-Event-Id` request header is stable across retries of one event, so use it to recognize a retry, as the queue example above does.
 - **Moves.** Moving a message into a monitored folder makes it a new message there, with a new `id`, and it is reported again. The payload's `seemsLikeNew` is `false` when the message is in the Sent folder (or carries the Sent label), and on IMAP and Microsoft Graph accounts also when EmailEngine has already seen the message's `emailId` or Message-ID in this account; it is `true` otherwise. Gmail API accounts do not check for earlier sightings, so they report `true` for every message that is not in Sent.
 - **Gmail over IMAP.** Gmail exposes every label as an IMAP folder, but EmailEngine syncs only `[Gmail]/All Mail`, `[Gmail]/Spam` and `[Gmail]/Trash` on such an account, so a message that carries several labels is reported once, from All Mail, with its labels in `labels`. Moving it to Spam or Trash removes it from All Mail and reports it again in the destination. Over the Gmail API the same message is one object and is reported once.
 
 To collapse those into one record, key on the message rather than on its location: `emailId` where the server provides one (Gmail, and IMAP servers with the `OBJECTID` extension), and the `Message-ID` header in `messageId` otherwise.
 
-```javascript
-const processedEvents = new Set();
-const processedMessages = new Set();
+## Missed Changes
 
-app.post('/webhooks/emailengine', async (req, res) => {
-  const eventId = req.get('X-EE-Wh-Event-Id');
-  res.status(200).json({ success: true });
+Each backend has a safety net for a change the server never reported:
 
-  if (processedEvents.has(eventId)) {
-    return;
-  }
-  processedEvents.add(eventId);
+- **IMAP.** Every folder is compared with the server on the resync cycle (`imap.resyncDelay` on the account, default 900 seconds). Some servers keep a session alive while its view of the selected folder stops moving. For these, EmailEngine checks the main folder over a second connection after a period without new mail, and reconnects when the server holds messages the primary connection has not seen. The check runs by default, after 5 minutes, for Feishu Mail and Lark Mail (since v2.96.0) and for Coremail servers without IDLE, such as 126.com and 163.com (since v2.99.0). `EENGINE_IMAP_STALE_CHECK_INTERVAL` (a duration such as `1h`) sets the period for every server, and `0` turns the check off everywhere
+- **Gmail API.** When no Pub/Sub notification arrives, the account polls Gmail for changes every `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` (default `10m`)
+- **Microsoft Graph.** Every `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` (default `10m`, `0` disables, never below 10 seconds) each account runs a recovery pass that announces new messages whose change notification Graph dropped. It recovers new messages only, not updates or deletions
 
-  if (req.body.event === 'messageNew') {
-    await processMessage(req.body);
-  }
-});
+See [Environment variables](/docs/configuration/environment-variables) for the format of these values.
 
-async function processMessage(event) {
-  const { data } = event;
+### Account State
 
-  if (data.seemsLikeNew === false) {
-    console.log('Moved or copied, already seen elsewhere');
-    return;
-  }
+Webhooks report messages. Whether an account is still connected and able to produce them is a separate feed: `GET /v1/changes` streams every account state transition, and the sync warnings an API account raises when it had to skip messages, as Server-Sent Events. The event types, the message format and the polling fallback for an application that cannot receive either are documented under [Streaming Account State Changes](/docs/api-reference/accounts-api#streaming-account-state-changes).
 
-  const messageKey = data.emailId || data.messageId;
-  if (messageKey && processedMessages.has(messageKey)) {
-    console.log('Already processed this message');
-    return;
-  }
-  if (messageKey) {
-    processedMessages.add(messageKey);
-  }
+### Following a Backlog
 
-  await processEmailContent({
-    accountId: event.account,
-    messageId: data.id,
-    emailId: data.emailId,
-    subject: data.subject,
-    from: data.from.address,
-    content: data.text?.plain || ''
-  });
-
-  // Keep the in-memory sets bounded
-  for (const set of [processedEvents, processedMessages]) {
-    if (set.size > 10000) {
-      for (const key of Array.from(set).slice(0, 5000)) {
-        set.delete(key);
-      }
-    }
-  }
-}
-```
-
-In-memory sets are lost on restart; a production pipeline keeps the same keys in its database.
+When messages reach your pipeline late, look at both queues. On EmailEngine's side, [`GET /v1/webhooks/queued`](/docs/api/get-v-1-webhooks-queued) (since v2.99.0) lists the deliveries that have not been made yet, with the reason a retried one failed the last time, and [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists the ones that were given up on. A receiver that needs a pause can answer `429` or `503` with a `Retry-After` header (since v2.97.0). See [Webhooks overview](/docs/webhooks/overview) for both.
 
 ## See Also
 

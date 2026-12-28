@@ -1,6 +1,6 @@
 ---
 title: SMTP Gateways
-sidebar_position: 10
+sidebar_position: 9
 description: Named SMTP relays that a submission can be delivered through instead of the account's own SMTP server or provider API, the gateway record and its API, and what changes for a message routed through one
 ---
 
@@ -31,27 +31,28 @@ Three read-only fields record how the gateway has been used:
 |-------|-------------|
 | `deliveries` | Number of messages the gateway has accepted |
 | `lastUse` | Time of the last delivery attempt, successful or not |
-| `lastError` | The last failed attempt, or `null` after a successful delivery. Carries `created`, `status` (`error`), `response` and `responseCode` from the server, the nodemailer `code` and `command`, a `description`, and the `networkRouting` (local address, proxy, EHLO name) of the attempt. Recorded for the failures EmailEngine can describe: connection, DNS, timeout, TLS, protocol, envelope, message and authentication errors |
+| `lastError` | The last failed attempt, or `null` after a successful delivery. Carries `created`, `status` (`error`), `response` and `responseCode` from the server, the nodemailer `code` and `command`, a `description`, and the `networkRouting` (local address, proxy, EHLO name) of the attempt. Recorded for every failed attempt since v2.82.1; earlier versions left the previous value in place for some errors |
 
 ## Managing Gateways over the API
 
 | Operation | Permission | Description |
 |-----------|------------|-------------|
-| [`GET /v1/gateways`](/docs/api/get-v-1-gateways) | `read` on `gateway` | Lists gateways, paged with `page` (zero-based) and `pageSize` (default 20, maximum 1000). Each entry carries `gateway`, `name`, `deliveries`, `lastUse` and `lastError`; the connection settings are not listed |
+| [`GET /v1/gateways`](/docs/api/get-v-1-gateways) | `read` on `gateway` | Lists gateways, paged with `page` (zero-based) and `pageSize` (default 20, maximum 1000). `query` searches the ID, name, host and username (since v2.86.0). Each entry carries `gateway`, `name`, `deliveries`, `lastUse` and `lastError`; the connection settings are not listed |
 | [`GET /v1/gateway/{gateway}`](/docs/api/get-v-1-gateway-gateway) | `read` on `gateway` | Returns the full record. `pass` reads back as `******` when a password is stored |
 | [`POST /v1/gateway`](/docs/api/post-v-1-gateway) | `write` on `provisioning` | Registers a gateway. Send `gateway: null` to have a unique ID generated (since v2.82.1); the field cannot be left out. The response carries `gateway` and `state`: `new`, or `existing` when the ID was already registered, in which case the connection settings are overwritten and the usage fields kept |
 | [`PUT /v1/gateway/edit/{gateway}`](/docs/api/put-v-1-gateway-edit-gateway) | `write` on `provisioning` | Updates the fields in the payload and keeps the rest. `user: null` and `pass: null` remove the stored credentials |
 | [`DELETE /v1/gateway/{gateway}`](/docs/api/delete-v-1-gateway-gateway) | `destructive` on `gateway` | Removes the gateway. Messages already queued for it fail when their delivery runs, see [below](#a-gateway-that-no-longer-exists) |
+| [`POST /v1/gateway/{gateway}/verify`](/docs/api/post-v-1-gateway-gateway-verify) | `read` on `gateway` | Connects and logs in with the stored settings, without sending anything. Answers `{"success": true}`, or `success: false` with `error`, `code` and the server's `responseText`. Since v2.86.0 |
 
-Creating and editing a gateway are in the `provisioning` [permission group](/docs/api-reference/access-tokens#permissions) rather than `gateway`, because a changed `host` receives the stored password on the next delivery. A token narrowed with a `permissions` record has to name `provisioning` to register or edit a gateway, and `gateway` to read or delete one. Before EmailEngine 2.80.1 registering and editing were in the never-grantable `admin` group, so only an instance-wide token could do either.
+Creating and editing a gateway are in the `provisioning` [permission group](/docs/api-reference/access-tokens#permissions) rather than `gateway`, because a changed `host` receives the stored password on the next delivery. A token narrowed with a `permissions` record has to name `provisioning` to register or edit a gateway, and `gateway` to read, check or delete one. Before EmailEngine 2.80.1 registering and editing were in the never-grantable `admin` group, so only an instance-wide token could do either.
 
-The same five operations are available to AI agents as the `list_gateways`, `get_gateway`, `create_gateway`, `update_gateway` and `delete_gateway` [MCP tools](/docs/mcp/tools) of the `mcp-manage` scope.
+The same operations are available to AI agents as the `list_gateways`, `get_gateway`, `create_gateway`, `update_gateway`, `delete_gateway` and `verify_gateway` [MCP tools](/docs/mcp/tools) of the `mcp-manage` scope.
 
 Register a gateway:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/gateway" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "gateway": "transactional-relay",
@@ -75,7 +76,7 @@ Read it back:
 
 ```bash
 curl "https://emailengine.example.com/v1/gateway/transactional-relay" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -96,7 +97,7 @@ Rotate the password without touching the other fields:
 
 ```bash
 curl -XPUT "https://emailengine.example.com/v1/gateway/edit/transactional-relay" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"pass": "new-relay-password"}'
 ```
@@ -105,7 +106,24 @@ Do not write a masked `pass` back: `******` is not the stored password, and the 
 
 ## Managing Gateways in the Admin Interface
 
-Gateways are listed under **Gateways** in the **Email** section of the side menu, with their ID, status, the number of emails sent and the last activity. **Add gateway** opens a form with **Gateway ID** (optional, generated when left empty), **Display Name**, **Server Address**, **Port**, **Username**, **Password**, **Use direct TLS**, which is the `secure` field, and **Require STARTTLS**, which is the `requireTLS` field. **Test connection** opens an SMTP connection with the settings in the form and logs in before anything is saved, and reports the failure in plain words (an unknown hostname, a refused login, a TLS error, a timeout). The gateway page shows the stored settings with the password masked, the delivery count and the last error, with **Edit gateway** and the delete action in the actions menu.
+1. Open **Gateways** in the side menu and click **Add gateway**.
+2. Fill in the form. Typing the name of a known provider into **Name** offers to fill in its server settings.
+
+   | Field | Gateway record |
+   |-------|----------------|
+   | **Name** | `name` |
+   | **Gateway ID** | `gateway`. Generated when left empty, and cannot be changed later |
+   | **Hostname**, **Port** | `host`, `port` |
+   | **Use direct TLS** | `secure` |
+   | **Require STARTTLS** | `requireTLS` |
+   | **Username**, **Password** | `user`, `pass`. Leave both empty for a relay that needs no login |
+
+3. Click **Test connection**. EmailEngine connects with the settings in the form and logs in, without saving anything, and explains a failure in plain words.
+4. Click **Create gateway**.
+
+![The New gateway form filled in for an SMTP relay on port 587 with Require STARTTLS selected](/img/screenshots/gateway-form.png)
+
+The list shows how many emails each gateway has sent, when it was last used, and whether its last delivery failed. The page of a gateway shows its settings with the password masked, and the last error with the server's response.
 
 ## Routing a Message through a Gateway
 
@@ -113,11 +131,11 @@ A submission names a gateway in one of three ways:
 
 - The `gateway` field of [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit), and of the [draft submission](/docs/api/post-v-1-account-account-message-message-submit) endpoint
 - The `X-EE-Gateway` header of a message handed to the [SMTP server](/docs/sending/smtp-interface#emailengine-options-as-headers), or carried in a `raw` submission or a submitted draft. The header is removed before delivery
-- The `gateway` field of a [delivery test](/docs/sending/deliverability/inbox-placement-testing), which sends the test message through the gateway
+- The `gateway` field of a [delivery test](/docs/sending/deliverability/email-authentication-testing#using-a-gateway), which sends the test message through the gateway
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [{ "address": "recipient@example.com" }],

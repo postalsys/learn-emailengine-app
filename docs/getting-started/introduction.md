@@ -1,5 +1,6 @@
 ---
 title: What is EmailEngine? | Email API Introduction
+sidebar_label: What is EmailEngine?
 description: EmailEngine is a self-hosted email API gateway. Learn how it provides unified REST API access to IMAP, SMTP, Gmail, and Microsoft 365 email accounts.
 sidebar_position: 0
 keywords:
@@ -14,124 +15,65 @@ import Price from '@site/src/components/Price';
 
 # What is EmailEngine?
 
-**EmailEngine** is a self-hosted email gateway that allows you to access email accounts over REST API. It provides a unified interface to interact with IMAP and SMTP protocols, as well as native integrations with Gmail API and Microsoft Graph API.
+**EmailEngine** is self-hosted software that gives an application access to email accounts over one REST API. You run it on your own server, register the mailboxes your application works with, and use HTTP requests and webhooks instead of IMAP, SMTP, the Gmail API and Microsoft Graph.
 
-One REST API covers every account type it supports:
+## How It Fits Together
 
-- **IMAP** - Standard email protocol
-- **SMTP** - Standard email sending protocol
-- **Gmail API** - Native Gmail integration
-- **Microsoft Graph API** - Native Microsoft 365/Outlook integration
+![Diagram: your application calls the EmailEngine REST API and receives webhooks, EmailEngine keeps its state in Redis and talks to the email providers](/img/diagrams/architecture.svg)
 
-## What EmailEngine is NOT
+- **Your application** calls the REST API and receives webhooks when something changes in a mailbox
+- **EmailEngine** keeps a connection or a subscription open to every registered account, sends queued mail, and delivers webhooks
+- **Redis** holds what EmailEngine has to remember: account settings and credentials, the message index, and the queues for outgoing mail and webhooks
+- **The email provider** remains the only place where the mailbox itself is stored
 
-Understanding what EmailEngine does not do is as important as knowing what it does:
+EmailEngine does not copy mailboxes. A request for a message list or a message body is answered by reading the mail server at that moment, so the answer always shows the current state, and takes a round trip to the server. The Redis index holds message IDs and flags, which is what EmailEngine compares to notice new, changed and deleted messages. Message content passes through Redis only inside a queued outgoing message or a pending webhook; the [security FAQ](/docs/support/security-faq#is-email-content-stored) has the details.
 
-### Not a Mail Server
+## Supported Accounts
 
-EmailEngine is **not a mail server** like Postfix, Sendmail, or Microsoft Exchange. You cannot create new email accounts with EmailEngine. It does not host mailboxes, manage email domains, or provide MX records for receiving mail directly.
+Every account is used through the same endpoints, whichever backend it is connected with:
 
-Instead, EmailEngine connects to **existing email accounts** that you already have with providers like Gmail, Outlook, or any IMAP-compatible email service. Think of it as a bridge between your application and email providers, not as a replacement for those providers.
+| Backend | Accounts | Authentication |
+| --- | --- | --- |
+| [IMAP and SMTP](/docs/accounts/imap-smtp) | Any provider or mail server with IMAP and SMTP, including Gmail and Microsoft 365 | Password, app password or OAuth2 |
+| [Gmail API](/docs/accounts/gmail/gmail-api) | Gmail and Google Workspace | OAuth2, or a [Google service account](/docs/accounts/gmail/google-service-accounts) |
+| [Microsoft Graph API](/docs/accounts/microsoft-365/outlook-365) | Microsoft 365 and Outlook.com | OAuth2, delegated or application access |
 
-### Not a Managed Service
+[Account management](/docs/accounts) compares the backends and helps to choose one.
 
-EmailEngine is **self-hosted software**, not a cloud service. There is no EmailEngine-hosted API endpoint you can call. You must deploy and run EmailEngine on your own infrastructure, whether that's:
+## What It Does
 
-- A cloud server (AWS, DigitalOcean, Render, etc.)
-- An on-premise server
-- A Docker container
-- Your local development machine
+| Task | Read |
+| --- | --- |
+| Send, reply, schedule, use templates and mail merge, retry failed deliveries | [Sending emails](/docs/sending) |
+| List, search, read, move, flag and delete messages, download attachments | [Receiving emails](/docs/receiving) |
+| Get notified of new, changed and deleted messages, bounces, and account problems | [Webhooks](/docs/webhooks/overview) |
+| Connect accounts of your users through a hosted form, with OAuth2 token renewal | [Hosted authentication](/docs/accounts/hosted-authentication) |
+| Read and change calendars, contacts and tasks (since v2.93.0) | [Calendars and contacts](/docs/calendars-contacts) |
+| Give AI agents limited access to the mailboxes over the Model Context Protocol | [MCP](/docs/mcp) |
+| Summarize and analyze incoming mail with an AI model | [AI processing](/docs/receiving/ai-processing) |
 
-This gives you complete control over your data and privacy, but also means you're responsible for hosting, maintenance, and scaling.
+The same instance serves an admin interface, where accounts, access tokens, queues and settings are managed in a browser:
 
-### Summary
+![EmailEngine dashboard with account, activity and queue counters, and the admin menu on the left](/img/screenshots/dashboard.png)
+_The dashboard shows the state of the accounts, recent activity and the queues_
 
-| EmailEngine IS                | EmailEngine is NOT                    |
-| ----------------------------- | ------------------------------------- |
-| An email API gateway          | A mail server                         |
-| A bridge to existing accounts | A service that creates email accounts |
-| Self-hosted software          | A managed cloud service               |
-| A unified REST API            | A replacement for your email provider |
+## What EmailEngine Is Not
 
-## Key Features
+- **Not a mail server.** It does not host mailboxes or domains, and has no MX records. It connects to mailboxes that already exist at a provider or on a mail server
+- **Not a cloud service.** There is no EmailEngine-hosted API to call. You run it on your own server, in a container or on your computer, and look after its updates, backups and capacity
+- **Not a mail archive.** When a message is deleted from the mailbox, it is gone from EmailEngine too
+- **Not open source.** The source code is [published on GitHub](https://github.com/postalsys/emailengine) for inspection, under a commercial license
 
-### Unified REST API
+## What You Need To Run It
 
-Access all email accounts through a single, consistent REST API regardless of the underlying protocol (IMAP, Gmail API, or Microsoft Graph).
-
-### Real-time Webhooks
-
-Receive notifications about new emails, email updates, and account changes through webhooks.
-
-### OAuth2 Support
-
-Built-in support for OAuth2 authentication for Gmail, Google Workspace, Microsoft 365, and Outlook.com accounts.
-
-### Email Sending
-
-Send emails through SMTP or native APIs with support for attachments, HTML content, and templates.
-
-### Account Management
-
-Register and manage multiple email accounts with automatic connection handling and reconnection.
-
-### Message Management
-
-- List, search, and filter messages
-- Mark messages as read/unread
-- Move messages between folders
-- Delete messages
-- Download attachments
-
-### Calendars, Contacts and Tasks
-
-Read and change the calendars, contacts and tasks of a registered account through the same API, with webhooks when they change. Microsoft 365 and Outlook accounts use Microsoft Graph, Google accounts use the Google APIs, and other accounts use CalDAV and CardDAV. The feature is on by default; see [Calendars and Contacts](/docs/calendars-contacts).
-
-### AI Agent Access (MCP)
-
-Serve the [Model Context Protocol](/docs/mcp) so AI assistants can search, read, organize and send mail through a curated tool set, using narrowed access tokens rather than mailbox credentials. The endpoint is off until an administrator enables it.
-
-### Self-hosted
-
-Run EmailEngine on your own infrastructure for complete control over your email data and privacy.
-
-## Use Cases
-
-- **Email Integration** - Add email functionality to your SaaS application
-- **Email Automation** - Automate email workflows and responses
-- **Customer Support** - Integrate customer email communications into your CRM
-- **Email Analytics** - Track and analyze email communications
-- **Email Backup** - Create backups of email accounts
-
-## Quick Start
-
-Getting started takes five steps:
-
-1. **[Install EmailEngine](/docs/installation)** - Download and set up EmailEngine on your server
-2. **[Configure Redis](/docs/configuration/redis)** - Set up Redis for data storage
-3. **[Register an Account](/docs/api/post-v-1-account)** - Add your first email account via API
-4. **[Set up Webhooks](/docs/webhooks/overview)** - Configure webhooks to receive notifications
-5. **[Start Building](/docs/api-reference)** - Explore the API reference and build your integration
-
-## System Requirements
-
-- **Node.js** 22.19 or newer (20 up to v2.88.0), and only when running from source. The packaged builds carry their own runtime
-- **Redis** 6.2 or newer, or a Redis-compatible service such as Upstash; see [Redis version](/docs/configuration/redis#redis-version)
-- **Memory** 2 GB to evaluate, 4 to 8 GB for production
-- **OS** Linux, macOS (Apple Silicon), or Windows
-
-See [Installation](/docs/installation) for the per-platform figures and what drives them.
-
-## License
-
-EmailEngine needs a license key to sync accounts and serve the API. Every instance can run a **14-day free trial** with full functionality and no limitations. No credit card is required: the trial is activated from the dashboard or the **License** page in the admin interface, as described under [Free Trial](/docs/licensing#free-trial).
-
-After the trial, [get a license key](https://postalsys.com/plans) from postalsys.com: the free [Developer plan](/docs/licensing#developer-plan) for development and testing, [Starter](/docs/licensing#starter)<Price tier="starter" monthly /> for production on up to 6 servers with 25 email accounts each, or [Business](/docs/licensing#business)<Price monthly /> with no limits. [Licensing](/docs/licensing) compares them.
+- **Redis** 6.2 or newer, or a compatible service; see [Redis](/docs/configuration/redis#redis-version)
+- **Linux, macOS on Apple Silicon, Windows or Docker.** Running from source or npm needs a [supported Node.js release](/docs/installation/source#required-software), the packaged builds bring their own. [Installation](/docs/installation#system-requirements) has the memory and CPU figures
+- **A license.** Every instance can run a 14-day trial with no limits, started from the dashboard without an account. After it, the [Developer plan](/docs/licensing#developer-plan) is free for development and testing, and [Starter](/docs/licensing#starter)<Price tier="starter" monthly /> and [Business](/docs/licensing#business)<Price monthly /> cover production. [Licensing](/docs/licensing#plans) compares them
 
 ## See Also
 
-- [Quick Start](/docs/getting-started/quick-start) - Install, connect an account, send a message
+- [Quick Start](/docs/getting-started/quick-start) - Install EmailEngine, connect a test mailbox, send and receive a message
 - [Installation](/docs/installation) - Every supported way to run EmailEngine
 - [API Reference](/docs/api-reference) - Authentication, conventions, and error handling
-- [Comparison with Nylas](/docs/comparison/emailengine-vs-nylas) - How a self-hosted gateway differs from a managed service
-- [Licensing and privacy](/docs/licensing) - Trial terms, license options, and what leaves your server
+- [EmailEngine vs Nylas](/docs/comparison/emailengine-vs-nylas) - How a self-hosted gateway differs from a managed service
+- [Compliance and data handling](/docs/deployment/compliance) - What is stored, and what leaves your server

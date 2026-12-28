@@ -1,5 +1,6 @@
 ---
-title: Reset Password
+title: Reset the Admin Password
+sidebar_label: Reset Password
 description: Reset the EmailEngine admin password from the command line, including recovery when 2FA or a passkey is lost
 sidebar_position: 11
 ---
@@ -14,7 +15,7 @@ emailengine password -p secretvalue --dbs.redis="redis://127.0.0.1:6379/8"
 
 The command prints the password it stored, without a trailing newline:
 
-```
+```text
 secretvalue
 ```
 
@@ -32,14 +33,14 @@ Omit `-p` and a random password (32 hexadecimal characters) is generated and pri
 
 With `--hash` the output looks like this (it decodes to a string starting with `$pbkdf2-sha256$`):
 
-```
+```text
 JHBia2RmMi1zaGEyNTYkaT02MDAwMDAkdEFDUkVCaUJjT1lHTUJQdGpVaUZMUSRNRG1PS01LZHU2VzRqWDI3RkVSTGZ1d0s5U2VOSVJhMWd6Nm1xa1ozL3FN
 ```
 
 Set it as `EENGINE_PREPARED_PASSWORD` and EmailEngine compares it with the stored hash at every startup and writes it whenever the two differ, so the password stays what the deployment says it is even after someone changes it in the interface. A hash that already matches is left alone: since v2.79.8 a restart with an unchanged `EENGINE_PREPARED_PASSWORD` keeps every admin session, where earlier releases rewrote the hash on every boot and logged every admin out. A value that does not decode to a `$pbkdf2` hash is fatal at startup (`Invalid password hash provided`, exit status 1).
 
 :::info[Run it from anywhere with Redis access]
-The `emailengine` binary only needs to reach the Redis server, so you can run this from the EmailEngine host or from your own machine. Point `--dbs.redis` at the Redis database that instance uses.
+The `emailengine` binary only needs to reach the Redis server, so you can run this from the EmailEngine host or from your own machine. Point `--dbs.redis` at the Redis database that instance uses. On a Docker installation, run it inside the container, which already has the right Redis URL: `docker compose exec emailengine node bin/emailengine.js password`.
 :::
 
 ## Recovering From a Lost Second Factor
@@ -50,7 +51,7 @@ Resetting the password is also the way back in when the second factor is gone, b
 - Every registered passkey for the account is deleted
 - Every admin session is ended, so anyone signed in has to sign in again
 
-Both happen unconditionally, even when you already know the password. If you only want to rotate the password and keep 2FA, change it from the admin interface instead.
+All three happen unconditionally, even when you already know the password. If you only want to rotate the password and keep 2FA, change it from the admin interface instead.
 
 The account name is left as it was, defaulting to `admin` if none was set.
 
@@ -59,4 +60,4 @@ The account name is left as it was, defaulting to `admin` if none was set.
 - [CLI Reference](/docs/configuration/cli#password-management) - Every command-line option, including `password`
 - [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning an instance with a password already set
 - [Environment Variables](/docs/configuration/environment-variables#prepared-configuration) - `EENGINE_PREPARED_PASSWORD` next to the other prepared values
-- [Security Hardening](/docs/deployment/security) - Admin access controls and authentication options
+- [Admin Authentication](/docs/deployment/admin-authentication) - Two-factor authentication, passkeys and single sign-on

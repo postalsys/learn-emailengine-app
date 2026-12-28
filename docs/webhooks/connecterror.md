@@ -19,13 +19,24 @@ For an IMAP account, the `connectError` event fires when a connection attempt fa
 - The server answers the login with a `NO` that is its own problem rather than the credential's: one carrying the RFC 5530 code `UNAVAILABLE`, `SERVERBUG`, `INUSE` or `LIMIT`, or Exchange Online's `User is authenticated but not connected.`, which its front end sends when the mailbox's backend cannot be reached and also, permanently, when IMAP is disabled for the mailbox. Before EmailEngine 2.80.1 these were reported as `authenticationError`
 - The credential service the account depends on could not be reached, or answered 408, 429 or a 5xx status: the OAuth2 token endpoint for an account that authenticates with OAuth2, or the [external authentication server](/docs/accounts/authentication-server). Before 2.80.0 these were reported as `authenticationError`
 
-For a Microsoft Graph account, since 2.80.0, it fires when the account's change subscription cannot be created or renewed after the retries are spent, with `serverResponseCode: "SubscriptionSetupError"`. Since 2.82.2 EmailEngine first checks whether the mailbox can still be read: when it can and the periodic recovery pass is on (`EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`, every 10 minutes by default), the account stays `connected`, new messages are found by that pass, changes to and deletions of existing messages go unreported, and no `connectError` is sent. The failure is then visible only on the account's change subscription state. When the mailbox cannot be read either, or the periodic pass is switched off with `0`, the account sees no new mail at all and this event is sent; a tenant that disables the Exchange Online service principal hits this while every token refresh keeps succeeding. The account stays in the `connectError` state, and its own API operations answer 503, until the mailbox can be read again; EmailEngine checks once an hour, and an account moves between the two outcomes as the tenant changes. In 2.80.0 to 2.82.1 every subscription failure was reported this way.
+For a Microsoft Graph account it fires, with `serverResponseCode: "SubscriptionSetupError"`, when the account's change subscription cannot be created or renewed after the retries are spent and new mail cannot be found without it. See [Microsoft Graph Subscription Failures](#microsoft-graph-subscription-failures).
 
 Gmail API accounts do not send `connectError`. A transport failure against the Gmail API is retried, and a rejected token is [`authenticationError`](/docs/webhooks/authenticationerror).
 
 EmailEngine reports the **first occurrence** of a failure and suppresses repeats until the error changes or the account connects. See [Webhook Deduplication](#webhook-deduplication).
 
 A connection attempt that EmailEngine itself interrupted, because the account was paused, deleted or reconfigured while it was connecting, does not fire the event.
+
+### Microsoft Graph Subscription Failures
+
+What a failed change subscription means depends on whether EmailEngine can still read the mailbox (since v2.82.2):
+
+| Mailbox | Outcome |
+|---------|---------|
+| Can be read, and the periodic check is on (`EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`, every 10 minutes by default) | No event. The account stays `connected` and the periodic check finds new messages. Changes to existing messages and deletions go unreported, and the failure shows only in the account's change subscription state |
+| Cannot be read, or the periodic check is switched off with `0` | This event. The account goes to the `connectError` state and its API operations answer 503 |
+
+A tenant that disables the Exchange Online service principal is a typical cause of the second case, and every token refresh keeps succeeding while it lasts. EmailEngine tries again once an hour, so an account can move between the two as the tenant changes. Releases 2.80.0 to 2.82.1 reported every subscription failure with this event, and earlier ones none.
 
 ## Payload Schema
 
@@ -56,7 +67,9 @@ Most connection failures carry a Node.js system error code as `serverResponseCod
 |------|-------------|
 | `ECONNREFUSED` | Connection refused: nothing is accepting connections on the host and port |
 | `ECONNRESET` | Connection reset: the server closed the connection unexpectedly |
-| `ETIMEDOUT` | Connection timed out: no response from the server |
+| `CONNECT_TIMEOUT` | The IMAP connection timed out: no response from the server |
+| `GREETING_TIMEOUT` | The connection opened, but the IMAP server sent no greeting. Often a `secure` value that does not match the port |
+| `ETIMEDOUT` | A connection to an API or an authentication server timed out |
 | `ENOTFOUND` | DNS lookup failed: the hostname could not be resolved |
 | `EHOSTUNREACH` | Host unreachable: no route to the server |
 | `ECONNABORTED` | Connection aborted |
@@ -80,7 +93,7 @@ Codes EmailEngine sets itself:
 
 | Code | Account type | Description |
 |------|--------------|-------------|
-| `ETokenRefresh` | IMAP with OAuth2 | The OAuth2 token endpoint answered 408, 429 or a 5xx status, so the access token could not be renewed. A refusal is `authenticationError` instead. A token endpoint that could not be reached at all reports the transport error, such as `fetch failed`, with no code |
+| `ETokenRefresh` | IMAP with OAuth2 | The OAuth2 token endpoint answered 408, 429 or a 5xx status, so the access token could not be renewed. A refusal is `authenticationError` instead. A token endpoint that could not be reached at all reports the network error code, such as `ENOTFOUND`, and `response` names the endpoint: `Token request to https://oauth2.googleapis.com/token failed [ENOTFOUND]: ...` (since v2.82.1; earlier releases sent `fetch failed` and no code) |
 | `HTTPRequestError` | IMAP, with an authentication server | The [authentication server](/docs/accounts/authentication-server) answered 408, 429 or a 5xx status. A refusal is `authenticationError` instead. A server that could not be reached at all reports the transport error, with no code |
 | `SubscriptionSetupError` | Microsoft Graph | The change subscription could not be created or renewed. `response` carries the last error Microsoft Graph returned, or `MS Graph subscription creation failed` / `MS Graph subscription renewal failed` when none was recorded |
 
@@ -90,41 +103,11 @@ Codes EmailEngine sets itself:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:30:00.000Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "connectError",
   "data": {
-    "response": "connect ECONNREFUSED 192.168.1.100:993",
+    "response": "connect ECONNREFUSED 192.0.2.10:993",
     "serverResponseCode": "ECONNREFUSED"
-  }
-}
-```
-
-## Example Payload (DNS Failure)
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "remote-user",
-  "date": "2025-10-17T16:20:00.000Z",
-  "event": "connectError",
-  "data": {
-    "response": "getaddrinfo ENOTFOUND mail.invalid-domain.example",
-    "serverResponseCode": "ENOTFOUND"
-  }
-}
-```
-
-## Example Payload (TLS Certificate Error)
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "secure-account",
-  "date": "2025-10-17T17:00:00.000Z",
-  "event": "connectError",
-  "data": {
-    "response": "certificate has expired",
-    "serverResponseCode": "CERT_HAS_EXPIRED"
   }
 }
 ```
@@ -137,10 +120,10 @@ An Exchange Online mailbox whose backend was unreachable at login:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "office-account",
-  "date": "2025-10-17T15:45:00.000Z",
+  "date": "2026-12-15T11:45:00.000Z",
   "event": "connectError",
   "data": {
-    "response": "User is authenticated but not connected."
+    "response": "3 NO User is authenticated but not connected."
   }
 }
 ```
@@ -151,7 +134,7 @@ An Exchange Online mailbox whose backend was unreachable at login:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user789",
-  "date": "2025-10-17T18:10:00.000Z",
+  "date": "2026-12-15T12:10:00.000Z",
   "event": "connectError",
   "data": {
     "response": "MS Graph subscription creation failed",
@@ -216,7 +199,7 @@ async function handleConnectError(event) {
 
 EmailEngine stores the last error for each account and compares each new failure against it:
 
-1. **First occurrence** - Reported at once, and the stored error is set
+1. **First occurrence** - Reported at once, and the stored error is set. By the time the webhook arrives, the account's `state` and `lastError` already hold it
 2. **Same code** - A failure with the same `serverResponseCode` as the stored error is treated as a repeat and not reported, even if `response` differs
 3. **Different code** - A different `serverResponseCode` is a new failure and is reported. A server that goes from `ETIMEDOUT` to `ECONNREFUSED` while it is being restarted therefore produces two webhooks
 4. **No code** - When neither error carries a code, the whole `data` object is compared, and any difference is reported

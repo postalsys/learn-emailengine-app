@@ -125,7 +125,7 @@ A recurring series is one item. A new or changed series is reported once, as `ty
 | `title` | Title, up to 200 characters, when known |
 | `start` | Start, when known |
 
-`uid`, `title` and `start` come from the sync index, so they are present only for an event the index held. A deletion made through the API of an event the index did not hold (an occurrence, for example) carries `calendar` and `id` alone.
+`uid`, `title` and `start` come from the sync index, so they are present only for an event the index held. For a cancelled occurrence the index did not hold, they are what the provider reports with the cancellation. A deletion made through the API of an event the index did not hold (an occurrence, for example) carries `calendar` and `id` alone.
 
 ### calendarNew, calendarDeleted and calendarReset
 

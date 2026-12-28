@@ -61,17 +61,17 @@ Follow [Google Cloud Console Setup](./google-cloud-setup), with these values:
    - **Accept only Google Workspace accounts** shows only Workspace accounts in Google's account chooser (`hd=*`) and, since v2.82.1, refuses an account whose ID token carries no hosted domain, which is every personal Gmail account. The refused grant is revoked and the user is offered a retry. Before v2.82.1 the option only filtered the chooser.
 7. Select **Register app**.
 
-![The Gmail app form with the IMAP and SMTP connection selected, the Access card listing https://mail.google.com/ and the sign-in scopes, and the Credentials and Sign-in cards](/img/screenshots/providers/gmail-imap-app-form.png)
+![The Gmail app form: the Connection card with IMAP and SMTP selected, the Access card listing https://mail.google.com/ and the sign-in scopes, and the Credentials card](/img/screenshots/providers/gmail-imap-app-form.png)
 
 The application's page shows the **Provider ID** your API calls use, and the same scope list under **Access and scopes**:
 
-![A registered Gmail IMAP and SMTP app in EmailEngine with its provider ID, Access and scopes, Credentials and Sign-in cards](/img/screenshots/providers/gmail-app-page.png)
+![A registered Gmail IMAP and SMTP app in EmailEngine with its provider ID and the Access and scopes card](/img/screenshots/providers/gmail-app-page.png)
 
 ### Option B: API
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Gmail",
@@ -105,7 +105,7 @@ Generate an authentication link:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/authentication/form" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user-gmail-account",
@@ -115,13 +115,13 @@ curl -X POST "https://emailengine.example.com/v1/authentication/form" \
   }'
 ```
 
-`type` preselects the application, so the user goes straight to Google without choosing an account type; leave it out to let the user choose. An application migrated from the legacy single-app settings keeps the ID `gmail`, and that value works too. `email` becomes Google's `login_hint`.
+`type` preselects the application, so the user goes straight to Google without choosing an account type; leave it out to let the user choose. It is ignored for an application that is not enabled. An application migrated from the legacy single-app settings keeps the ID `gmail`, and that value works too. `email` becomes Google's `login_hint`.
 
 **Response:**
 
 ```json
 {
-  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlci1nbWFpbC1hY2NvdW50In0.k3Qb"
+  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlci1nbWFpbC1hY2NvdW50In0&sig=k3Qb8nWc&type=AAABkQwXd2kAAAAC"
 }
 ```
 
@@ -143,7 +143,7 @@ To send users to Google from your own interface, ask EmailEngine for the authori
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "gmail-user",
@@ -173,7 +173,7 @@ If your application runs the OAuth2 flow itself, with the same Google client, re
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "gmail-user",
@@ -199,7 +199,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 ```bash
 curl "https://emailengine.example.com/v1/account/gmail-user" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened):
@@ -226,7 +226,7 @@ EmailEngine renews the access token from the stored refresh token whenever a con
 
 ```bash
 curl "https://emailengine.example.com/v1/account/gmail-user/oauth-token" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 token access via API"), otherwise it answers 403. See [`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken) and [OAuth2 token management](/docs/accounts/oauth2-token-management).
@@ -237,7 +237,7 @@ Deleting a Gmail account with `revoke=true` or `revoke=required` revokes its gra
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/account/gmail-user?revoke=required" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 EmailEngine sends the refresh token (the access token when there is none) to Google's revocation endpoint. `revocation.revoked` is `true` when Google confirmed it. A token Google no longer knows, because the user already removed the application or the grant expired, is reported as `reason: "TokenInvalid"`, and `revoke=required` deletes the account in that case too. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts) for every outcome.
@@ -269,4 +269,3 @@ For any other failure, read the account's state with [`GET /v1/account/{account}
 - [Gmail API Scopes Reference](./gmail-api-scopes) - what each scope set allows and how Google classifies it
 - [Google Service Accounts](./google-service-accounts) - Workspace mailboxes without per-user consent
 - [OAuth2 Setup Guide](/docs/accounts/oauth2-setup) - OAuth2 applications in EmailEngine, for every provider
-- [Managing Accounts](/docs/accounts/managing-accounts) - deleting accounts and revoking their grants

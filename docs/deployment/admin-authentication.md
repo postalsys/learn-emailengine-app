@@ -1,158 +1,160 @@
 ---
 title: Admin Authentication
 sidebar_position: 8
-description: How admins sign in to the EmailEngine admin interface - the admin password, TOTP two-factor authentication, passkeys, single sign-on through OpenID Connect or Okta, the login rate limits, and the audit log
+description: How admins sign in to the EmailEngine admin interface - the admin password, TOTP two-factor authentication, passkeys, single sign-on through OpenID Connect or Okta, device-bound sessions, the login rate limits, and the audit log
 ---
 
 # Admin Authentication
 
-How an administrator signs in to the admin interface at `/admin`, and what EmailEngine records about it. Network-level controls, such as the address allowlist for `/admin` and the reverse proxy in front of it, are on [Security Best Practices](/docs/deployment/security#admin-interface-access-control); API access tokens are on [Access Tokens](/docs/api-reference/access-tokens).
+How an administrator signs in to the admin interface at `/admin`, and what EmailEngine records about it. An instance has one local admin user, named `admin` by default. It can sign in with:
+
+- [A password](#admin-password), optionally followed by a [TOTP code](#two-factor-authentication-totp)
+- [A passkey](#passkey-authentication-webauthn)
+- [Single sign-on](#single-sign-on-sso) through OpenID Connect or Okta, which also admits more than one person
+
+To restrict where an admin can sign in from, see [Admin Interface Access Control](/docs/deployment/security#admin-interface-access-control). Requests to the REST API are authenticated separately, with [access tokens](/docs/api-reference/access-tokens).
+
+Most of the settings on this page are on the **Account Security** page, `/admin/account/security`. Open it from the user menu in the top right corner, under **Account security**:
+
+![The Sign-in methods card: a configured password, with buttons to set up two-factor authentication, passkeys and single sign-on](/img/screenshots/admin-account-security.png)
 
 ## Admin Password
 
-A fresh instance has no admin password. Until one is set, the admin interface opens without a login for anyone who can reach the port, and it refuses to issue access tokens because there is no session to tie them to. Set the password before the instance faces a network, by one of:
+A new instance has no admin password. Until one is set, anyone who can reach the port gets the admin interface without a login, and EmailEngine refuses to issue access tokens. Set it before the instance faces a network, in one of these ways:
 
-- **Account** > **Security** in the admin interface (the username menu in the top-right corner)
-- `emailengine password` on the host, which prints a generated password or takes one with `-p`; see [Password Management](/docs/configuration/cli#password-management)
-- `EENGINE_PREPARED_PASSWORD`, carrying a hash from `emailengine password --hash`, for provisioned deployments; see [Prepared Admin Password](/docs/configuration/environment-variables#prepared-admin-password)
+- **In the admin interface**, with **Enable authentication** on the warning card, or **Create password** on the **Account Security** page. The minimum is 8 characters
+- **On the command line**, with [`emailengine password`](/docs/configuration/cli#password-management). It works on a running instance as well
+- **When you provision the instance**, with a password hash in [`EENGINE_PREPARED_PASSWORD`](/docs/configuration/environment-variables#prepared-admin-password)
 
-Changing the password ends every existing admin session and deletes every registered passkey (see [Passkey Authentication](#passkey-authentication-webauthn) below). **Sign out everywhere** on the Security page ends every session without changing the password. A lost password, authenticator or passkey is recovered from the host with the CLI; see [Reset Password](/docs/configuration/reset-password).
+Changing the password ends every other admin session and deletes every registered [passkey](#passkey-authentication-webauthn). If you have lost the password, the authenticator, or the passkey, see [Reset Password](/docs/configuration/reset-password).
 
-The login form is rate limited per client address (30 attempts per minute) and per username (10 attempts per minute); a request over the limit is refused and logged as `Rate limited`.
+A sign-in lasts up to 30 days. **Sign out everywhere** on the **Account Security** page ends all sessions at once, single sign-on sessions included.
+
+### Login Rate Limits
+
+| Limit | Applies to |
+|-------|------------|
+| 30 login attempts per minute | Each client address |
+| 10 failed logins per minute | Each username |
+| 10 passkey sign-ins per minute | Each client address |
+
+A request over the limit is refused, even with the right password. Client addresses are only reliable if EmailEngine knows your [reverse proxy](/docs/configuration/environment-variables#trusted-proxy-addresses).
 
 ## Two-Factor Authentication (TOTP)
 
-A time-based one-time password (RFC 6238: SHA-1, six digits, 30-second period) can be required after the password. It is set up under **Account** > **Security** > **Two-Factor Authentication (2FA)** > **Enable 2FA**: scan the QR code with an authenticator app such as Google Authenticator or Authy, then enter the six-digit code it shows and your current password. **Disable 2FA** on the same page asks for the current password.
+With two-factor authentication on, a login with the password also asks for a six-digit code from an authenticator app.
 
-The code is checked against the current 30-second step and one step either side. Each code is accepted once: a code presented again within twelve minutes is refused and logged as `TOTP code recently used`. Failed codes are budgeted to 10 per minute, 20 per hour and 60 per day per user, and a session that fails five codes is ended and has to log in again.
+1. On the **Account Security** page, click **Enable 2FA**
+2. Scan the QR code with an authenticator app, such as Google Authenticator or Authy
+3. Enter the code the app shows and your current password
 
-TOTP applies to password logins only. A passkey sign-in and an SSO sign-in skip it, because the authenticator or the identity provider already supplied a second factor.
+This ends every other admin session. **Disable 2FA** on the same page turns it off again and asks for the current password.
+
+The codes follow RFC 6238 (SHA-1, six digits, 30-second period). EmailEngine accepts the current code and the ones right before and after it, each only once. It counts attempts per user:
+
+- 10 attempts per minute
+- 20 failed codes per hour and 60 per day. After that, no code is accepted until the hour or the day has passed
+- After 5 failed codes in one session, you have to enter the password again
+
+A passkey or single sign-on login does not ask for a code, because the passkey or the identity provider takes the place of the second factor.
 
 ## Passkey Authentication (WebAuthn)
 
-EmailEngine supports passkey (WebAuthn) authentication for the admin interface. Passkeys provide passwordless login using biometric sensors, hardware security keys, or platform authenticators like Touch ID and Windows Hello.
+A passkey signs you in with Touch ID, Windows Hello, a phone, or a hardware security key instead of the password and the TOTP code. It works only on the hostname it was registered for, so it cannot be phished.
 
-**Benefits over password authentication:**
+Passkeys need a [Service URL](/docs/configuration/settings#service-url), because they are bound to its hostname. If you change that hostname later, the registered passkeys stop working and have to be registered again.
 
-- Phishing-resistant - passkeys are bound to the specific domain
-- No passwords to remember, leak, or brute-force
-- Bypasses the TOTP requirement, by design: a passkey is a single sufficient factor
-- Works with platform authenticators (Touch ID, Face ID, Windows Hello) and roaming authenticators (YubiKey, Titan)
+### Register a Passkey
 
-:::info[Service URL Required]
-Passkey registration requires a configured Service URL (`serviceUrl`). The URL's hostname is used as the WebAuthn Relying Party ID. Without a Service URL, the "Add passkey" button is disabled.
+1. On the **Account Security** page, click **Add a passkey**, or **Manage passkeys** if there are some already
+2. Click **Add passkey**. The button is disabled while no Service URL is set
+3. Enter your current password and a name for the passkey, such as "Work laptop", and click **Register passkey**
+4. Follow the prompt of the browser
+
+You can register up to 20 passkeys. The list shows when each was added and last used. To delete one, choose **Remove** in the menu of its row.
+
+To sign in, click **Sign in with a passkey** on the login page. The button is there once a passkey is registered.
+
+:::warning[A password change removes all passkeys]
+This keeps someone who knew the old password, and registered a passkey with it, from getting back in. Register your passkeys again afterwards.
 :::
 
-**Setting up passkeys:**
+### Details
 
-1. Ensure `serviceUrl` is configured in **Configuration** > **General**
-2. Navigate to **Account** > **Security** (click your username in the top-right). The **Passkeys** row shows how many are registered; **Add a passkey** or **Manage passkeys** opens the passkey page, `/admin/account/passkeys`. Since v2.79.7 the list lives on that page of its own; earlier releases managed passkeys on the Security page itself
-3. Click **Add passkey**
-4. Enter your current password to verify your identity
-5. Enter a descriptive name (e.g., "MacBook Touch ID", "YubiKey")
-6. Follow your browser's WebAuthn prompt to register the authenticator
-
-You can register up to 20 passkeys per admin user.
-
-**Signing in with a passkey:**
-
-1. Navigate to the admin login page
-2. Click **Sign in with a passkey**
-3. Follow your browser's WebAuthn prompt
-
-Passkey authentication bypasses the TOTP requirement - if you have TOTP configured, you will not be prompted for it when signing in with a passkey.
-
-**Managing passkeys:**
-
-- View all registered passkeys under **Account** > **Security** > **Manage passkeys**
-- Each passkey shows its name, its registration date and when it last signed in
-- Remove individual passkeys using the **Remove** action on the row
-
-:::warning[Password Changes Clear Passkeys]
-Changing the admin password immediately deletes all registered passkeys for that user. This is a security measure to prevent unauthorized passkey-only access if the password is compromised. Re-register your passkeys after a password change.
-:::
-
-**Security details:**
-
-- Only public keys are stored server-side - private keys never leave the authenticator device
-- Registration accepts ES256 (P-256) and RS256 keys, so a passkey works on a host whose OpenSSL runs in [FIPS mode](/docs/deployment/fips-mode)
-- Registration requires current password verification
-- Registration and sign-in challenges expire after 5 minutes and are single-use, and since v2.79.7 each is bound to the ceremony that minted it, so a registration challenge cannot answer a sign-in
-- Maximum 20 passkeys per admin user
-- Registration and sign-in are each limited to 10 attempts per minute per client address
-- All passkey events (registration, deletion, login success, and login failure) are logged with method, username, and IP address
+- EmailEngine stores only the public key. The private key does not leave the authenticator
+- Registration accepts ES256 (P-256) and RS256 keys, both of which work on a host in [FIPS mode](/docs/deployment/fips-mode)
+- The authenticator has to verify the user, for example with a fingerprint or a PIN
+- A challenge is valid for 5 minutes and can be used once
 
 ## Single Sign-On (SSO)
 
-EmailEngine supports single sign-on for the admin interface, either through any OpenID Connect provider (Keycloak, Microsoft Entra ID, Google, Authentik, and others) or through the dedicated Okta integration. When signed in through SSO, multi-factor authentication is handled by the identity provider - EmailEngine does not prompt for TOTP - and the local password, TOTP, and passkey settings cannot be managed from that session.
+Admins can sign in through an OpenID Connect provider, such as Keycloak, Microsoft Entra ID, Google Workspace or Authentik, or through the Okta integration. The identity provider then takes care of passwords and second factors. An admin who signed in this way cannot change the local password, TOTP, or passkeys.
+
+:::warning[Set an admin password as well]
+EmailEngine asks for a login only once an admin password exists. Without one, the admin interface stays open to everyone, even if single sign-on is configured or `OIDC_FORCED` is set.
+:::
+
+Single sign-on is configured with environment variables, which take effect after a restart. Set the [Service URL](/docs/configuration/settings#service-url) before you start, because the redirect addresses are built from it. The dialog behind **Setup instructions** on the **Account Security** page shows the redirect address and the current values.
 
 ### OpenID Connect
 
-**Setup:**
+1. Register a confidential web application with the authorization code flow at your identity provider. Set the redirect URI to `{serviceUrl}/admin/login/oidc`
+2. Set these variables and restart EmailEngine:
 
-1. Register a confidential web application (authorization code flow) at your identity provider
-2. Set the sign-in redirect URI to `{serviceUrl}/admin/login/oidc`
-3. Configure the environment variables:
+   ```bash
+   OIDC_ISSUER=https://keycloak.example.com/realms/main
+   OIDC_CLIENT_ID=your-client-id
+   OIDC_CLIENT_SECRET=your-client-secret
 
-```bash
-OIDC_ISSUER=https://keycloak.example.com/realms/main
-OIDC_CLIENT_ID=your-client-id
-OIDC_CLIENT_SECRET=your-client-secret
-# Optional: label for the sign-in button (default "SSO")
-OIDC_PROVIDER_NAME=Keycloak
-```
+   # Optional, the name on the sign-in button. The default is "SSO"
+   OIDC_PROVIDER_NAME=Keycloak
+   ```
 
-4. Restart EmailEngine
+The login page then has a **Sign in with Keycloak** button.
 
-All three of `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` must be set. When enabled, a button labeled "Sign in with" and the provider name from `OIDC_PROVIDER_NAME` (default "SSO") appears on the admin login page. Password login continues to work alongside SSO unless you enable SSO-only mode (see below).
+EmailEngine reads the provider's addresses from `{OIDC_ISSUER}/.well-known/openid-configuration`. The `issuer` in that document has to match `OIDC_ISSUER`. If the document cannot be loaded at startup, the button is hidden, the local login keeps working, and EmailEngine tries again in the background, at growing intervals up to 5 minutes (since v2.79.7; earlier releases needed a restart).
 
-At startup, EmailEngine fetches the provider's discovery document from `<issuer>/.well-known/openid-configuration`. The `issuer` value in the discovery document must exactly match `OIDC_ISSUER`. If discovery fails, for example because the identity provider is still starting or unreachable, the sign-in button is withheld and the regular password login remains available, so an identity provider outage cannot lock you out of the admin interface. Since v2.79.7 EmailEngine keeps retrying discovery in the background, five seconds after the failure and then at growing intervals up to one attempt every five minutes, and offers SSO as soon as a fetch succeeds. Up to v2.79.6 a failed startup fetch disabled SSO until the next restart.
+#### Choose Who Can Sign In
 
-`OIDC_SCOPES` changes the scopes requested from the provider (default `openid profile email`; `openid` is always included), for a provider that only emits group membership under an extra scope.
-
-**Restricting who can sign in:**
-
-By default, anyone the identity provider authenticates can access the admin interface. Use the allow-list variables to narrow this down:
+By default, everyone the identity provider authenticates gets access. Narrow this down to certain people or groups:
 
 ```bash
-# Exact emails and/or @domain entries, comma-separated
-OIDC_ALLOWED_USERS=admin@example.com,@example.com
+# Email addresses and @domains, separated by commas
+OIDC_ALLOWED_USERS=admin@example.com,@example.org
 
-# Group names, matched against the groups claim in the userinfo response
+# Names of groups, separated by commas
 OIDC_ALLOWED_GROUPS=emailengine-admins
-# Claim that carries group membership (default "groups"); dotted paths work too
+
+# The claim with the groups in the userinfo response. The default is "groups"
 OIDC_GROUPS_CLAIM=realm_access.roles
 ```
 
-A user is allowed if they match either list. The allow-lists are re-checked on every request, so removing a user from the lists (and restarting EmailEngine) also ends their existing session.
+A user has to match one of the two lists. An address that the provider marks as not verified (`email_verified: false`) does not match. Both lists are checked on every request, so removing a user and restarting EmailEngine also ends the session of that user. A change of groups at the provider takes effect at the next login.
 
-**SSO-only mode:**
+If your provider sends group membership only for an extra scope, add it to `OIDC_SCOPES` (default `openid profile email`).
 
-Set `OIDC_FORCED=true` to make SSO the only way to sign in. The login page then redirects straight to the identity provider, and password and passkey sign-in are refused. While discovery has not succeeded, the local login form is shown instead of a redirect that could not work.
+#### Allow Only SSO
 
-**Signing out of the identity provider:**
+`OIDC_FORCED=true` sends the login page straight to the identity provider and refuses password and passkey logins. While the provider's document could not be loaded, EmailEngine shows the local login form instead, so that an outage does not lock you out.
 
-By default, signing out of EmailEngine only ends the EmailEngine session - the identity provider session stays active, so the next sign-in may complete without a prompt. Set `OIDC_LOGOUT=true` to also end the identity provider session on logout (RP-initiated logout). Optionally set `OIDC_POST_LOGOUT_REDIRECT_URI` to `{serviceUrl}/admin/login?loggedout=1` to return to an EmailEngine signed-out screen afterwards; this URL must be registered as a post-logout redirect URI at the identity provider. Without it, the identity provider shows its own logged-out page.
+#### Sign Out at the Provider
+
+Signing out of EmailEngine leaves the session at the identity provider open, so the next sign-in may not ask for anything. `OIDC_LOGOUT=true` ends that session too. The provider then shows its own signed-out page. To return to EmailEngine instead, set `OIDC_POST_LOGOUT_REDIRECT_URI` to `{serviceUrl}/admin/login?loggedout=1`, and register that address as a post-logout redirect URI at the provider.
 
 ### Okta
 
-**Setup:**
+1. Create a web application in Okta with the sign-in redirect URI `{serviceUrl}/admin/login/okta`
+2. Set these variables and restart EmailEngine:
 
-1. Create a web application in the [Okta developer console](https://developer.okta.com/)
-2. Set the sign-in redirect URI to `{serviceUrl}/admin/login/okta`
-3. Configure the environment variables:
+   ```bash
+   OKTA_OAUTH2_ISSUER=https://your-org.okta.com/oauth2/default
+   OKTA_OAUTH2_CLIENT_ID=your-client-id
+   OKTA_OAUTH2_CLIENT_SECRET=your-client-secret
+   ```
 
-```bash
-OKTA_OAUTH2_ISSUER=https://your-org.okta.com/oauth2/default
-OKTA_OAUTH2_CLIENT_ID=your-client-id
-OKTA_OAUTH2_CLIENT_SECRET=your-client-secret
-```
+The login page then has a **Sign in with Okta SSO** button. The options for allowed users, SSO only, and signing out belong to the OpenID Connect integration, which works with Okta as well.
 
-4. Restart EmailEngine
-
-All three environment variables must be set to enable Okta SSO. When enabled, a "Sign in with Okta SSO" button appears on the admin login page.
-
-For the variable reference, see [SSO Configuration](/docs/configuration/environment-variables#single-sign-on-sso).
+[Single Sign-On (SSO)](/docs/configuration/environment-variables#single-sign-on-sso) lists all variables.
 
 ## Device-Bound Sessions (Beta)
 
@@ -160,20 +162,21 @@ For the variable reference, see [SSO Configuration](/docs/configuration/environm
 Device-bound sessions are available since EmailEngine v2.87.2 and are off by default. The browser side is a draft web standard, so details may change between releases.
 :::
 
-A signed-in admin session is a cookie. Malware that copies the browser's cookie store can replay that cookie from another machine and use the admin interface without the password, second factor or passkey. Device-bound sessions close that gap with [Device Bound Session Credentials](https://developer.chrome.com/docs/web-platform/device-bound-session-credentials) (DBSC), a web standard Chrome implements.
+An admin session is a cookie. Malware that copies the cookies of the browser can use it on another machine, without the password, the second factor, or the passkey. Device-bound sessions prevent that with [Device Bound Session Credentials](https://developer.chrome.com/docs/web-platform/device-bound-session-credentials) (DBSC), a web standard Chrome implements.
 
-When the setting is on, a supporting browser creates a key pair for each admin sign-in in the device's security hardware (the TPM on Windows, the Secure Enclave on macOS), where the private key cannot be read out. The browser then proves it holds the key every few minutes to renew a second cookie that lives ten minutes, and EmailEngine refuses a bound session's requests that arrive without a valid one. A copied session cookie stops working within ten minutes, because only the original device can renew the second cookie.
+The browser creates a key in the security hardware of the device, where it cannot be read out. With this key it renews a second cookie, which is valid for ten minutes. EmailEngine refuses requests from a bound session that come without the second cookie, so a copied session stops working within ten minutes.
+
+This does not protect against malware that is active on the device while you are signed in, because it can use the browser itself.
 
 ### Requirements
 
-- An `https` [Service URL](/docs/configuration/settings#service-url) with a certificate the browser trusts. Chrome does not bind sessions on plain `http`, on `localhost`, or when the certificate shows a warning. Without an `https` Service URL the setting is shown as inactive and changes nothing.
-- A browser that supports DBSC: Chrome on Windows, and Chrome on macOS where the rollout has reached it. Firefox and Safari do not support it.
+- An `https` [Service URL](/docs/configuration/settings#service-url) with a certificate the browser trusts. Without one, the setting changes nothing
+- Chrome on Windows or macOS. Browsers without support, such as Firefox and Safari, sign in and stay signed in as before
+- A reverse proxy that passes the `Sec-Secure-Session-Id`, `Secure-Session-Response`, `Secure-Session-Registration`, and `Secure-Session-Challenge` headers, as most do by default
 
-Browsers without support are not affected: they sign in and stay signed in as before.
+### Turn It On
 
-### Turning it on
-
-Open **Configuration > Security** and check **Device-bound admin sessions** in the **Access control** card (marked **Beta**), or set the `dbscEnabled` setting:
+Open **Configuration** > **Security** and check **Device-bound admin sessions** in the **Access control** card, or set `dbscEnabled` with the API:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
@@ -184,50 +187,73 @@ curl -X POST https://emailengine.example.com/v1/settings \
 
 `dbscEnabled` is a [privileged setting](/docs/configuration/settings#settings-a-narrowed-token-cannot-touch): a token with restricted permissions can neither read nor change it.
 
-A signed-in session binds on the next admin page it loads. The same row on the Security page shows whether the browser viewing it is bound; while the setting is on without an `https` Service URL, the row carries a **Not active** badge instead. The log records `Admin session bound to a device key` when a session binds.
+A session that is already signed in is bound when it loads the next admin page. The **Security** page then says **This browser is bound to this device**. A **Not active** badge means that the Service URL is not `https`.
 
-### What to expect
+### What to Expect
 
-- **Signing out** ends a bound session everywhere: a copy of its cookie is refused from then on, once the last ten-minute cookie it holds has run out. **Sign out everywhere** (on **Account** > **Security**) and a password change end every session as before.
-- **When the browser cannot renew** the ten-minute cookie, for example because EmailEngine was unreachable for longer than that, the next request signs the session out and the login page says why. From the server's side a missing renewal looks the same as a copied cookie.
-- **Turning the setting off** stops the check at once. Browsers drop their bound sessions on their next renewal attempt, and nobody is signed out by the change.
-- **Behind a reverse proxy**, the `Sec-Secure-Session-Id` and `Secure-Session-Response` request headers and the `Secure-Session-Registration` and `Secure-Session-Challenge` response headers must pass unchanged, as most proxies pass them by default.
-
-Device-bound sessions protect against a copied cookie. They do not protect against malware that is active on the device while you are signed in, because it can act through the browser itself.
+- If the browser cannot renew the cookie in time, for example because EmailEngine was unreachable for more than ten minutes, you are signed out, and the login page says why. To EmailEngine, a missing renewal looks the same as a copied cookie
+- Signing out also ends a copy of the session
+- If you turn the setting off, the check stops at once, and nobody is signed out
 
 ## Audit Logging
 
-EmailEngine logs all admin authentication events with structured data for security monitoring.
+EmailEngine writes admin logins to its [application log](/docs/advanced/logging) as JSON, successes at level `info` (30) and most refusals at `warn` (40). Send the log to your log system to be alerted about them. Every entry has a `msg`, and, unless a table says otherwise, a `remoteAddress`.
 
-**Logged events:**
+**Password:**
 
 | Event | `msg` | Other fields |
-|---|---|---|
-| Successful password login | `Admin login successful` | `method: password`, `user`, `remoteAddress` |
-| Successful SSO login | `Admin login successful` | `method: oidc` or `method: okta`, `user`, `remoteAddress` |
-| Failed password login | `Failed to authenticate` | `method: password`, `user`, `err`, `remoteAddress` |
-| Password login refused because `OIDC_FORCED` is set | `Password login refused: OIDC_FORCED` | `remoteAddress` |
-| Login attempts rate limited | `Rate limited` | `remoteAddress` |
-| Successful TOTP verification | `TOTP verification successful` | `method: totp`, `user`, `remoteAddress` |
-| Failed TOTP verification | `Failed to verify TOTP` | `method: totp`, `err`, `remoteAddress` |
-| TOTP code replayed | `TOTP code recently used` | `user`, `remoteAddress` |
-| Successful passkey login | `Passkey authentication successful` | `method: passkey`, `user`, `remoteAddress` |
-| Failed passkey login | `Passkey auth failed: ...`, naming the reason (challenge expired or invalid, unknown credential, verification failed, user mismatch) | `method: passkey`, `remoteAddress` |
-| Passkey registered | `Passkey registered` | `method: passkey`, `user`, `name`, `remoteAddress` |
-| Passkey deleted | `Passkey deleted` | `method: passkey`, `user`, `credentialId`, `remoteAddress` |
-| Passkeys cleared (password change) | `All passkeys cleared after password change` | `user`, `cleared` |
-| Admin page refused by the address allowlist | `Blocked access from unlisted IP address` | `remoteAddress`, `allowedAddresses`, `req` |
-| Admin session bound to a device key | `Admin session bound to a device key` | `user`, `alg`, `remoteAddress` |
-| Bound session used without its device | `Refused a device-bound admin session without its bound credential` | `path`, `skipped`, `remoteAddress` |
-| Device binding refused at registration | `Refused a device-bound session registration` | `reason`, `remoteAddress` |
-| Bound session ended after repeated bad proofs | `Ended a device-bound session after repeated bad proofs` | `remoteAddress` |
+|-------|-------|--------------|
+| Successful login | `Admin login successful` | `method: password`, `user`. If a TOTP code is due, it follows as a separate event |
+| Wrong password or username | `Invalid password` or `Invalid username`, followed by `Failed to authenticate` | `method: password`, `user` |
+| Refused because of a rate limit | `Rate limited`, followed by `Failed to authenticate` | |
+| Refused because of `OIDC_FORCED` | `Password login refused: OIDC_FORCED` | |
+| Signed out | `Admin logout` | `user` |
 
-These events are written to the application log (stdout) as JSON, at level `info` for successes and `warn` for refusals. Use these log entries to detect unauthorized access attempts and feed them into your SIEM or log aggregation system.
+**TOTP:**
+
+| Event | `msg` | Other fields |
+|-------|-------|--------------|
+| Code accepted | `TOTP verification successful` | `method: totp`, `user` |
+| Code refused | `Failed to verify TOTP` | `method: totp`, `user`, `err` |
+| Code used a second time | `TOTP code recently used` | `user` |
+| Hourly or daily limit reached | `Second factor locked after too many failed codes` | `user`, `counts` |
+| Fifth failed code in a session | `Password-stage session ended after failed codes` | `user` |
+
+**Passkeys:**
+
+| Event | `msg` | Other fields |
+|-------|-------|--------------|
+| Successful login | `Passkey authentication successful` | `method: passkey`, `user` |
+| Refused login | `Passkey auth failed: ...`, with the reason | `method: passkey` |
+| Passkey added or deleted | `Passkey registered`, `Passkey deleted` | `method: passkey`, `user`, and `name` or `credentialId` |
+| Deleted by a password change | `All passkeys cleared after password change` | `user`, `cleared`. No `remoteAddress` |
+
+**Single sign-on:**
+
+| Event | `msg` | Other fields |
+|-------|-------|--------------|
+| Successful login | `Admin login successful` | `method: oidc` or `okta`, `user` |
+| Not on the allowed lists | `OIDC login denied by allow-list` | `method: oidc`, `user`, `groups` |
+| Failed or cancelled at the provider | `SSO login failed` | `method`, `reason` |
+
+**Device-bound sessions:**
+
+| Event | `msg` | Other fields |
+|-------|-------|--------------|
+| Session bound | `Admin session bound to a device key` | `user`, `alg` |
+| Binding refused, at level `info` | `Refused a device-bound session registration` | `reason` |
+| Request without the bound cookie | `Refused a device-bound admin session without its bound credential` | `path`, `skipped` |
+| Ended after repeated bad proofs | `Ended a device-bound session after repeated bad proofs` | |
+
+**Address allowlist:**
+
+| Event | `msg` | Other fields |
+|-------|-------|--------------|
+| Page refused, at level `info` | `Blocked access from unlisted IP address` | `allowedAddresses`, `req` |
 
 ## See Also
 
-- [Security Best Practices](/docs/deployment/security) - The address allowlist for `/admin`, API token requirement, and the rest of the hardening checklist
-- [Reset Password](/docs/configuration/reset-password) - Recovering a lost password, authenticator or passkey from the host
+- [Security Best Practices](/docs/deployment/security) - The address allowlist for `/admin`, API tokens, and the rest of the hardening checklist
+- [Reset Password](/docs/configuration/reset-password) - Recovering a lost password, authenticator, or passkey from the host
 - [Environment Variables](/docs/configuration/environment-variables#single-sign-on-sso) - The `OIDC_*` and `OKTA_OAUTH2_*` variable reference
-- [Access Tokens](/docs/api-reference/access-tokens) - Authentication for the REST API rather than the admin interface
-- [FIPS Mode](/docs/deployment/fips-mode) - The passkey algorithms and password hashing a FIPS host allows
+- [Access Tokens](/docs/api-reference/access-tokens) - Authentication for the REST API

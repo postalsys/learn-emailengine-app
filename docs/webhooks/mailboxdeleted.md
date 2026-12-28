@@ -57,7 +57,7 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:22:33.456Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "Projects/Completed",
   "event": "mailboxDeleted",
   "data": {
@@ -76,7 +76,7 @@ A folder with a special-use flag carries it at both levels:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "support-inbox",
-  "date": "2025-10-17T15:45:12.789Z",
+  "date": "2026-12-15T11:45:12.789Z",
   "path": "Drafts",
   "specialUse": "\\Drafts",
   "event": "mailboxDeleted",
@@ -84,23 +84,6 @@ A folder with a special-use flag carries it at both levels:
     "path": "Drafts",
     "name": "Drafts",
     "specialUse": "\\Drafts"
-  }
-}
-```
-
-### Nested Folder Deletion
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "admin",
-  "date": "2025-10-17T16:30:00.000Z",
-  "path": "Archive/2024/Q1/January",
-  "event": "mailboxDeleted",
-  "data": {
-    "path": "Archive/2024/Q1/January",
-    "name": "January",
-    "specialUse": false
   }
 }
 ```
@@ -127,10 +110,7 @@ async function handleMailboxDeleted(event) {
 
 ### Folder vs Message Deletion
 
-The `mailboxDeleted` event means the folder itself is gone. This is different from messages being deleted within a folder:
-
-- **mailboxDeleted** - The entire folder no longer exists
-- **messageDeleted** - Individual messages removed from a folder that still exists
+The `mailboxDeleted` event means the folder itself is gone. Removing messages from a folder that still exists sends [`messageDeleted`](/docs/webhooks/messagedeleted) for each of them.
 
 When a folder is deleted, EmailEngine discards its message index without sending `messageDeleted` for the messages it contained. Treat `mailboxDeleted` as covering all of them.
 
@@ -145,10 +125,9 @@ If you need to follow renames, match on folder contents rather than assuming pat
 
 ### Timing and Ordering
 
-The event is sent when EmailEngine notices the folder is missing, which is on the next folder listing after the deletion, not at the moment of deletion:
+The event is sent when EmailEngine notices that the folder is missing, which is on the next folder listing after the deletion:
 
-- The `date` field is when the webhook was generated, not when the folder was deleted
-- When a folder with subfolders is deleted, each subfolder that disappears from the listing gets its own event
+- `date` is when the webhook was generated, not when the folder was deleted
 - Events for several folders are queued together and can be delivered in any order
 
 ## Related Events

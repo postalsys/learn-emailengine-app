@@ -136,7 +136,7 @@ A handler that already keys work by account needs a branch for this event before
 ## Relationship to Other Events
 
 - **oauthSecretExpiring** with `level: "expired"` means the secret's end date has passed. Microsoft then refuses token requests made with it, and the accounts on the app fail authentication at their next token refresh, which sends [authenticationError](/docs/webhooks/authenticationerror) for each of them
-- Saving a new secret is enough to recover those accounts: their users do not have to sign in again
+- Saving a new secret is enough to recover those accounts: their users do not have to sign in again. The exception is an account that failed for longer than three days, which has been [switched off](/docs/webhooks/authenticationerror#parked-after-repeated-failures) and has to be resumed
 
 ## Related Events
 

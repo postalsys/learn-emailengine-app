@@ -12,32 +12,17 @@ keywords:
 
 # Mailbox Operations
 
-Mailbox operations in EmailEngine allow you to list, manage, and work with email folders (also called mailboxes in IMAP terminology). Understanding folder structure and special-use folders is essential for properly routing messages and building email applications.
+This page covers the folders of an account, which IMAP calls mailboxes: listing them, finding the Sent or the Trash folder whatever it is called, and creating, renaming and deleting folders.
 
 ## Understanding Mailboxes
 
-### What is a Mailbox?
+In IMAP terms, a "mailbox" is what most users think of as a "folder". For Gmail API accounts a mailbox is a label, and for Microsoft Graph accounts it is a mail folder. EmailEngine presents all three through the same listing shape.
 
-In IMAP terms, a "mailbox" is what most users think of as a "folder." Each mailbox can contain:
+### The Inbox
 
-- Email messages
-- Sub-mailboxes (nested folders)
-- Metadata (message count, flags, etc.)
+`INBOX` is the only folder every account is guaranteed to have. It cannot be deleted, and its name is case-insensitive, while the names of all other folders are case-sensitive.
 
-For Gmail API accounts a mailbox is a label, and for Microsoft Graph accounts it is a mail folder. EmailEngine presents all three through the same listing shape.
-
-### The Special INBOX
-
-**INBOX is unique:**
-
-- It's the **only guaranteed folder** on every account
-- Name is **case-insensitive** (INBOX, Inbox, inbox all work)
-- All other folder names are **case-sensitive**
-- Cannot be deleted
-
-It's entirely valid for an account to have only INBOX and no other folders.
-
-EmailEngine compares a configured folder path against the server's spelling of the inbox case-insensitively (v2.80.0 and later), so an account configured with `path: ["INBOX"]` syncs on a server that lists the folder as `Inbox`. Only the top-level inbox name folds this way; a nested path such as `Inbox/Archive` has to match the server's spelling.
+An account configured with `path: ["INBOX"]` therefore syncs on a server that lists the folder as `Inbox` (v2.80.0 and later). Only the top-level inbox name folds this way; a nested path such as `Inbox/Archive` has to match the server's spelling.
 
 ### Folder Hierarchies
 
@@ -68,9 +53,7 @@ Gmail API and Microsoft Graph accounts always report `/` as the delimiter. IMAP 
 
 ## Special-Use Folders
 
-### What are Special-Use Folders?
-
-Special-use folders indicate a folder's intended purpose regardless of its name. This solves the multi-language problem where "Sent Mail" might be "Saadetud kirjad" in Estonian or "Correo enviado" in Spanish.
+A special-use flag tells what a folder is for regardless of its name. This solves the multi-language problem where "Sent Mail" might be "Saadetud kirjad" in Estonian or "Correo enviado" in Spanish.
 
 ### Special-Use Flags
 
@@ -154,7 +137,6 @@ curl "https://emailengine.example.com/v1/account/example/mailboxes" \
     {
       "path": "INBOX",
       "delimiter": "/",
-      "parentPath": "",
       "name": "INBOX",
       "listed": true,
       "subscribed": true,
@@ -192,7 +174,7 @@ curl "https://emailengine.example.com/v1/account/example/mailboxes" \
 }
 ```
 
-For a connected IMAP account EmailEngine runs a LIST on the live connection and merges the result with its stored folder tree; while the account is disconnected it returns the stored tree alone, and answers 503 if the account has never connected (code `NotYetConnected`) or syncing is switched off (`NotSyncing`). `messages` and `uidNext` are the values EmailEngine last saw for the folder, and are `false` when it has not synced that folder yet.
+For a connected IMAP account EmailEngine runs a LIST on the live connection and merges the result with its stored folder tree; while the account is disconnected it returns the stored tree alone, and answers 503 if the account has never connected (code `NotYetConnected`) or syncing is switched off (`NotSyncing`). `messages` and `uidNext` are the values EmailEngine last saw for the folder, and are `false` or missing when it has not synced that folder yet.
 
 ### Response Fields
 
@@ -201,16 +183,16 @@ For a connected IMAP account EmailEngine runs a LIST on the live connection and 
 | `path`             | Full folder path (use this for API calls)                                                                                       |
 | `id`               | Stable folder identifier. Gmail API (the label ID) and Microsoft Graph (the folder ID) accounts only                            |
 | `delimiter`        | Hierarchy delimiter (usually `/` or `.`), or `null` when the server uses none                                                   |
-| `parentPath`       | Parent folder path (empty for top-level)                                                                                        |
+| `parentPath`       | Parent folder path. Empty or missing for a top-level folder                                                                                        |
 | `name`             | Display name (last part of path)                                                                                                |
-| `listed`           | Whether folder is listed (vs hidden)                                                                                            |
+| `listed`           | `true` when the server includes the folder in its folder list                                                                                            |
 | `subscribed`       | Whether user is subscribed to folder                                                                                            |
 | `noSelect`         | `true` for folders that cannot be opened, such as the virtual `\All` entry on Gmail API and Graph accounts                     |
 | `specialUse`       | Special-use flag if applicable (`\Sent`, `\Drafts`, etc.)                                                                       |
 | `specialUseSource` | How special-use was determined (`extension`, `name`, `user`)                                                                    |
-| `noInferiors`      | Whether this mailbox can contain child mailboxes (IMAP)                                                                         |
-| `messages`         | Message count from EmailEngine's index (IMAP). `false` when not yet known                                                      |
-| `uidNext`          | Next expected UID from EmailEngine's index (IMAP). `false` when not yet known                                                  |
+| `noInferiors`      | `true` when the folder cannot contain subfolders (IMAP)                                                                         |
+| `messages`         | Message count from EmailEngine's index (IMAP). `false` or missing when not yet known                                                      |
+| `uidNext`          | Next expected UID from EmailEngine's index (IMAP). `false` or missing when not yet known                                                  |
 | `status`           | Live counters, only with `counters=true`: `messages` and `unseen`, or `error` if the server refused the STATUS for this folder |
 
 ### Live Counters
@@ -259,29 +241,10 @@ async function getSentFolder(accountId) {
 }
 ```
 
-List all messages from the sent folder:
-
-```javascript
-async function listSentMessagesManual(accountId) {
-  const sentPath = await getSentFolder(accountId);
-
-  if (!sentPath) {
-    throw new Error("Sent folder not found");
-  }
-
-  const response = await fetch(`https://emailengine.example.com/v1/account/${accountId}/messages?path=${encodeURIComponent(sentPath)}`, {
-    headers: { Authorization: "Bearer YOUR_ACCESS_TOKEN" },
-  });
-
-  return await response.json();
-}
-```
-
-List all messages from the sent folder using special-use flag alias:
+To list the messages of a special-use folder, no lookup is needed. Use the flag as the path, and EmailEngine resolves it:
 
 ```javascript
 async function listSentMessages(accountId) {
-  // Use special-use flag directly - EmailEngine resolves the actual path
   const response = await fetch(`https://emailengine.example.com/v1/account/${accountId}/messages?path=${encodeURIComponent("\\Sent")}`, {
     headers: { Authorization: "Bearer YOUR_ACCESS_TOKEN" },
   });
@@ -532,7 +495,7 @@ For accounts using the **Microsoft Graph API** backend, the `labels` array carri
 
 ```json
 {
-  "id": "AAMkADU1...",
+  "id": "AAMkADU1ZjQwAAA=",
   "path": "Inbox",
   "labels": ["Blue category", "Red category"]
 }
@@ -544,26 +507,9 @@ For accounts using the **Microsoft Graph API** backend, the `labels` array carri
 - EmailEngine writes the category names to the message. It does not manage the mailbox's master category list, so names, colors, renames and deletions of categories themselves are done in Outlook
 - Only available on Microsoft Graph accounts; Outlook accounts connected over IMAP have no categories
 
-## Common Folder Patterns
+## Mapping All Special-Use Folders
 
-### Finding Inbox
-
-```javascript
-async function getInboxPath(accountId) {
-  const response = await fetch(`https://emailengine.example.com/v1/account/${accountId}/mailboxes`, {
-    headers: { Authorization: "Bearer YOUR_ACCESS_TOKEN" },
-  });
-
-  const data = await response.json();
-
-  // Every backend flags the inbox, whatever it is called ("INBOX", "Inbox")
-  const inbox = data.mailboxes.find((m) => m.specialUse === "\\Inbox");
-
-  return inbox.path;
-}
-```
-
-### Finding All Special-Use Folders
+This reads the listing once and returns the path of every special-use folder:
 
 ```javascript
 async function getSpecialUseFolders(accountId) {

@@ -1,41 +1,35 @@
 ---
 title: Basic Email Sending
 sidebar_position: 2
-description: Learn how to send emails using EmailEngine's submit API with HTML, attachments, and custom headers
+description: Send a message with the submit API - recipients, content, attachments, scheduling, tracking, idempotency, stored drafts, and how delivery is reported
 ---
 
 # Basic Email Sending
 
-EmailEngine sends email through a registered account's own SMTP server, or through the Gmail and MS Graph APIs for accounts registered that way. This guide covers the fundamentals of sending with the [submit API](/docs/api/post-v-1-account-account-submit).
+[`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit) sends a message through a registered account. You describe the message as JSON, EmailEngine builds the MIME message, stores it in a queue and delivers it through the account's own SMTP server, the Gmail API or Microsoft Graph. This page starts with a first message and then goes through the options of a submission.
 
-## Why It Matters
-
-When your application sends on behalf of a customer, talking SMTP directly means handling each provider's authentication, rate limits, retry rules, and error codes. EmailEngine puts one REST endpoint in front of the customer's mailbox instead, with the same JSON response shape whichever provider is behind it, and a queue that retries failed submissions.
-
-## Step-by-Step Guide
+## Sending a First Message
 
 ### 1. Register the Account
 
-Before sending, register an email account in EmailEngine using the [account registration API](/docs/api/post-v-1-account).
-
-**Endpoint:** `POST /v1/account`
+An account that is already registered needs nothing here. Otherwise, add one with the [account registration API](/docs/api/post-v-1-account):
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "example",
-    "name": "Andris Reinman",
-    "email": "andris@example.com",
+    "name": "Jane Doe",
+    "email": "jane@example.com",
     "imap": {
-      "auth": { "user": "andris", "pass": "secretpass" },
+      "auth": { "user": "jane", "pass": "secretpass" },
       "host": "mail.example.com",
       "port": 993,
       "secure": true
     },
     "smtp": {
-      "auth": { "user": "andris", "pass": "secretpass" },
+      "auth": { "user": "jane", "pass": "secretpass" },
       "host": "mail.example.com",
       "port": 465,
       "secure": true
@@ -43,35 +37,22 @@ curl -XPOST "https://emailengine.example.com/v1/account" \
   }'
 ```
 
-**Expected response:**
+For an SMTP server on port 587 or 25, set `"secure": false`; the connection is then upgraded with STARTTLS. For Gmail and Microsoft 365 accounts, which sign in with OAuth2, see [Adding accounts](/docs/accounts).
 
-```json
-{
-  "account": "example",
-  "state": "new"
-}
-```
-
-**Important**: If you use an SMTP port other than 465, set `"secure": false`.
-
-### 2. Wait for Connection
-
-Before sending, ensure the account is connected. Poll the account status:
+### 2. Wait for the Connection
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Wait until `state` becomes `"connected"`. A submission is handled by the worker that holds the account, and an account is assigned to a worker shortly after registration; until then the API answers `503` with `No active handler for requested account. Try again later.` Replies and forwards also need the mailbox to be reachable, because the referenced message is read from it.
+Wait until `state` is `connected`. Until the account has been assigned to a worker, which takes a moment after registration and after a restart, a submission is answered with `503` and `No active handler for requested account. Try again later.` Replies and forwards also need the mailbox to be reachable, because the referenced message is read from it.
 
-### 3. Submit a Simple Email
-
-**Endpoint:** `POST /v1/account/:id/submit`
+### 3. Submit the Message
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "to": [
@@ -86,8 +67,6 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
   }'
 ```
 
-**Expected response (queued, not yet delivered):**
-
 ```json
 {
   "response": "Queued for delivery",
@@ -97,13 +76,15 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
 }
 ```
 
-The message is now queued for delivery. EmailEngine will handle the actual SMTP transmission.
+The message is queued, not yet sent. Store the `messageId` and the `queueId`: the [delivery webhooks](#delivery-status) and the [outbox API](/docs/sending/outbox-queue#outbox-api) name the message by them.
+
+To see the built message without sending it, add [`"dryRun": true`](#preview-mode-dry-run). To send real messages that never reach a real person, register an [Ethereal](https://ethereal.email/) test account: it puts everything it sends into its own inbox.
 
 ## Message Components
 
 ### Recipients
 
-You can specify multiple recipients in `to`, `cc`, and `bcc` fields:
+`to`, `cc` and `bcc` each take one address object or a list of them:
 
 ```json
 {
@@ -116,7 +97,18 @@ You can specify multiple recipients in `to`, `cc`, and `bcc` fields:
 }
 ```
 
-The `name` field is optional but recommended for a better recipient experience.
+`name` is optional. `bcc` recipients get the message without the other recipients seeing their address.
+
+An address that is not a valid email address is refused with `400`. Since v2.99.0 this includes an address that passes the format check but cannot be written into a message, such as one with an invisible character in it, which is refused with the code `EENVELOPE`. The check covers every address of the submission: `from`, `replyTo`, `to`, `cc`, `bcc`, `envelope` and the address headers of a [raw message](#raw-messages).
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "Invalid email address \"us\\u200ber@example.com\"",
+  "code": "EENVELOPE"
+}
+```
 
 ### Content
 
@@ -176,15 +168,15 @@ Add attachments using the `attachments` array:
 }
 ```
 
-**Attachment options:**
-
-- `filename` - Attachment filename (optional, recommended)
-- `content` - Base64 encoded content (required, unless `reference` is set, in which case it must be left out)
-- `contentType` - MIME type (optional, derived from `filename` when omitted)
-- `contentDisposition` - `attachment` (the default) or `inline`
-- `cid` - Content ID for inline images (optional)
-- `encoding` - Encoding of `content`. Only `base64` is accepted, and it is the default
-- `reference` - The ID of an attachment on a stored message, taken from that message's attachment list, to attach it without downloading and re-uploading it (optional)
+| Field | Required | Description |
+|-------|----------|-------------|
+| `content` | Unless `reference` is set | The file, base64-encoded |
+| `reference` | No | The ID of an attachment on a stored message, from that message's attachment list. Attaches the file without downloading and uploading it again. Not accepted together with `content` |
+| `filename` | No | File name shown to the recipient |
+| `contentType` | No | MIME type. Derived from `filename` when left out |
+| `contentDisposition` | No | `attachment` (the default) or `inline` |
+| `cid` | No | Content-ID, for an [image the HTML refers to](#inline-images) |
+| `encoding` | No | `base64`, the only accepted value |
 
 A message can carry up to 500 attachments. Each `content` value, like `text`, `html`, and `raw`, is limited to `EENGINE_MAX_SIZE` (5 MB by default), and the whole request body to `EENGINE_MAX_BODY_SIZE` (50 MB by default); both are described under [environment variables](/docs/configuration/environment-variables#email-protocol-settings).
 
@@ -210,7 +202,7 @@ An `<img>` in `html` whose `src` is a `data:` URI is converted the same way: the
 
 ### Custom Headers
 
-Add custom email headers:
+`headers` adds headers to the message:
 
 ```json
 {
@@ -218,20 +210,13 @@ Add custom email headers:
   "subject": "Test",
   "text": "Test message",
   "headers": {
-    "X-Custom-Header": "value",
     "X-Campaign-ID": "campaign-123",
-    "List-Unsubscribe": "<mailto:unsubscribe@example.com>"
+    "X-Priority": "1"
   }
 }
 ```
 
-Common custom headers:
-
-- `X-Custom-*` - Your custom headers
-- `List-Unsubscribe` - Unsubscribe link for bulk email
-- `X-Priority` - Set message priority (1-5)
-
-Reply-To has a field of its own, `replyTo`, described below. Use that rather than a header.
+Use the [`replyTo`](#sender-information) field for the Reply-To address. For unsubscribe headers that EmailEngine generates and handles, see [Suppression Lists](/docs/sending/deliverability/suppression-lists).
 
 ### Sender Information
 
@@ -253,7 +238,7 @@ Override default sender information:
 }
 ```
 
-If `from` is omitted, EmailEngine uses the account's configured email and name. `replyTo` accepts a single address object or a list of them.
+Without `from`, the message is sent from the account's own name and address. Whether another address is accepted is up to the server that delivers the message. On a Microsoft Graph account it takes the [`useStructuredFormat`](/docs/api-reference/sending-api#request-parameters) query parameter, because Graph ignores the `From` address of a MIME message. `replyTo` accepts one address object or a list of them.
 
 ### Raw Messages
 
@@ -267,11 +252,11 @@ If `from` is omitted, EmailEngine uses the account's configured email and name. 
 
 Fields sent alongside it are applied to the headers inside the message: `subject`, `from`, `to`, `cc`, `bcc`, and `messageId` replace the matching header, and `headers` adds to them. `envelope` sets the SMTP envelope; without it the envelope is derived from the `From`, `To`, `Cc`, and `Bcc` headers. `Message-ID`, `Date`, and `MIME-Version` are added when missing, and a `Bcc` header is removed before delivery. The `X-EE-*` control headers that the [SMTP server](./smtp-interface.md#emailengine-options-as-headers) reads are read from a raw message too, and removed from it.
 
-## Advanced Options
+## Delivery Options
 
 ### Scheduled Sending
 
-Schedule an email for future delivery:
+`sendAt` holds the message until the given time:
 
 ```json
 {
@@ -282,7 +267,7 @@ Schedule an email for future delivery:
 }
 ```
 
-The message stays in the queue until the specified time, and the response's `sendAt` echoes it. The `Date` header of the message is set to that time as well. A `sendAt` in the past sends immediately.
+The response echoes the time, and the `Date` header of the message is set to it. A `sendAt` in the past sends at once. Until then the message is in the [outbox queue](/docs/sending/outbox-queue), where it can be sent early or cancelled.
 
 ### Skip Sent Folder
 
@@ -297,11 +282,21 @@ Prevent saving a copy to the Sent Mail folder:
 }
 ```
 
-Leave `copy` unset to follow the account's default, which is to upload a copy after an SMTP delivery, except on Gmail and Microsoft accounts, whose servers file SMTP-sent mail into Sent Mail themselves. A delegated Microsoft 365 account is an exception to the exception: its mail is sent through the owning account, so a copy is uploaded for it. `copy: true` forces the upload even on a Gmail or Microsoft account, and `copy: false` suppresses it. A delivery through a [gateway](#smtp-gateway) is uploaded by default whatever the account type, because the provider never sees it. Deliveries through the Gmail API or MS Graph never upload, as the provider files the message, and `copy` is ignored there. No copy is stored for an account whose IMAP connection is disabled or that has neither an IMAP nor an OAuth2 configuration, nor when the account has no folder flagged `\Sent`; since v2.81.2 that last case is reported with a warning in the log. `sentMailPath` names a different folder for the copy.
+Without `copy`, whether a copy is uploaded depends on how the message is delivered:
+
+| Delivery | Default | With `copy` set |
+|----------|---------|-----------------|
+| Over the account's own SMTP server | Uploaded, unless the account's own `copy` setting is `false` | Followed |
+| Over SMTP on a Gmail or Microsoft account | Not uploaded, the provider files the message itself | Followed, so `true` stores a second copy |
+| Over SMTP on a delegated Microsoft 365 account | Uploaded, because the mail is sent through the owning account | Followed |
+| Through a [gateway](#smtp-gateway) | Uploaded for every account type, because the provider never sees the message. The account's `copy` setting applies | Followed |
+| Through the Gmail API or Microsoft Graph | Not uploaded, the provider files the message itself | Ignored |
+
+No copy is stored for an account whose IMAP connection is disabled, for one that has neither an IMAP nor an OAuth2 configuration, or when the account has no folder flagged `\Sent`; the last case is logged with a warning. `sentMailPath` names another folder for the copy.
 
 ### Custom Message ID
 
-Specify your own Message-ID for threading:
+`messageId` sets the `Message-ID` header instead of a generated value:
 
 ```json
 {
@@ -312,11 +307,11 @@ Specify your own Message-ID for threading:
 }
 ```
 
-Important for maintaining email threads (see [Threading](/docs/sending/threading)).
+Follow-up messages refer to this ID to stay in the same conversation, see [Sending threaded messages](/docs/sending/threading/sending-threaded).
 
 ### Delivery Status Notifications
 
-Request delivery status notifications (DSN):
+`dsn` asks the receiving servers for a delivery status notification. It applies to SMTP deliveries:
 
 ```json
 {
@@ -330,7 +325,14 @@ Request delivery status notifications (DSN):
 }
 ```
 
-`return` is required and is either `headers` or `full`; `notify` takes any of `never`, `success`, `failure`, and `delay`; `id` sets the envelope identifier (ENVID) and `recipient` the address the notification goes to (ORCPT). DSN support varies by email provider.
+| Field | Description |
+|-------|-------------|
+| `return` | Required. `headers` or `full`: how much of the message the notification quotes |
+| `notify` | When to send one: any of `success`, `failure` and `delay`, or `never` |
+| `id` | Envelope identifier (ENVID) that the notification repeats |
+| `recipient` | Original recipient address (ORCPT) |
+
+Not every server supports DSN.
 
 ### One-Time Passcodes
 
@@ -365,7 +367,7 @@ The feature is experimental: the draft is a work in progress, and EmailEngine fo
 
 ### Email Tracking
 
-Enable open and click tracking for your emails:
+`trackOpens` and `trackClicks` add open and click tracking to the HTML body:
 
 ```json
 {
@@ -377,29 +379,16 @@ Enable open and click tracking for your emails:
 }
 ```
 
-When enabled, EmailEngine will:
+- `trackOpens` inserts a tracking pixel. When it is loaded, EmailEngine sends a `trackOpen` webhook.
+- `trackClicks` rewrites the links to go through EmailEngine. When one is followed, EmailEngine sends a `trackClick` webhook.
 
-- Insert a tracking pixel to detect email opens (`trackOpens`)
-- Rewrite links to track clicks (`trackClicks`)
-- Send `trackOpen` and `trackClick` webhook events when detected
-
-When a message leaves both fields out, the instance settings apply (`trackOpens` and `trackClicks`, falling back to `trackSentMessages`). The pixel and the rewritten links point at the instance's `serviceUrl`, so tracking is only added when that setting, or `baseUrl` below, is set. Separate `trackOpens` and `trackClicks` fields were added in v2.46.1.
-
-**Optional:** Override the base URL for tracking links:
-
-```json
-{
-  "trackOpens": true,
-  "trackClicks": true,
-  "baseUrl": "https://yourdomain.com"
-}
-```
+A field that the message leaves out follows the instance setting: **Track email opens** and **Track link clicks** under **Configuration > Email processing** (`trackOpens` and `trackClicks` in the [Settings API](/docs/api/post-v-1-settings)). The pixel and the links point at the instance's `serviceUrl`, which has to be reachable from the internet. Tracking is not added when neither `serviceUrl` nor the `baseUrl` field of the submission is set. `baseUrl` replaces `serviceUrl` for one message and has to point at the same EmailEngine instance.
 
 The [trackOpen](/docs/webhooks/trackopen) and [trackClick](/docs/webhooks/trackclick) pages describe the events and their payloads.
 
 ### Preview Mode (Dry Run)
 
-Generate email preview without actually sending:
+`dryRun` builds the message and returns it without queuing it:
 
 ```json
 {
@@ -420,13 +409,13 @@ Generate email preview without actually sending:
 }
 ```
 
-The `preview` field contains the complete RFC822 formatted email (base64 encoded). Decode it to see what would be sent, minus the tracking pixel and rewritten links, which are not added on a dry run. Nothing is queued. A dry run of a mail merge returns no preview.
+`preview` is the complete RFC 822 message, base64-encoded, without the tracking pixel and the rewritten links. A dry run of a mail merge returns no preview.
 
 ### Network Configuration
 
 #### Proxy Routing
 
-Route SMTP connection through a proxy server:
+`proxy` routes the SMTP connection through a proxy server:
 
 ```json
 {
@@ -437,11 +426,11 @@ Route SMTP connection through a proxy server:
 }
 ```
 
-Accepted URL schemes are `http`, `https`, `socks`, `socks4`, `socks4a`, and `socks5`. Without it, the instance-wide proxy setting applies, if one is configured.
+Accepted URL schemes are `http`, `https`, `socks`, `socks4`, `socks4a`, and `socks5`. Without it, the proxy of the account applies, and then the instance-wide proxy setting. A token with restricted permissions cannot set `proxy`, because it decides where a connection carrying the account's credentials goes; such a request is refused with `403`.
 
 #### Local Address Binding
 
-Bind to a specific local IP address:
+`localAddress` binds the SMTP connection to one of the IP addresses of the host:
 
 ```json
 {
@@ -452,17 +441,13 @@ Bind to a specific local IP address:
 }
 ```
 
-Useful for multi-interface systems or IP-based routing.
-
-`proxy` decides where a connection carrying the account's credentials goes, so a token with a restricted permission set cannot set it; the request is refused with 403.
-
 Both options apply to delivery over SMTP. A Gmail API or Microsoft Graph account sends through the provider's API, along the account's own route: its account-level [proxy](/docs/accounts/imap-smtp#what-the-per-account-proxy-covers), or the [local address](/docs/configuration/local-addresses) picked for it.
 
 ### Delivery Control
 
 #### Custom Retry Attempts
 
-Override the default retry count for this message:
+`deliveryAttempts` sets how many times delivery of this message is tried:
 
 ```json
 {
@@ -473,11 +458,11 @@ Override the default retry count for this message:
 }
 ```
 
-The value can be 0 to 100; 0 and 1 both mean a single attempt. The default is 10, set instance-wide as **Delivery attempts** under **Configuration** > **Email processing** (the `deliveryAttempts` key in the [Settings API](/docs/api/post-v-1-settings)). A higher value keeps a message retrying for longer rather than making it more likely to arrive, so raise it only where a late delivery still has value.
+The value is 0 to 100; 0 and 1 both mean a single attempt. The default is 10, set for the instance as **Delivery attempts** under **Configuration** > **Email processing** (the `deliveryAttempts` key in the [Settings API](/docs/api/post-v-1-settings)). A higher value keeps a message retrying for longer rather than making it more likely to arrive, so raise it only where a late delivery still has value.
 
 #### SMTP Gateway
 
-Route through a specific SMTP gateway:
+`gateway` delivers the message through a registered SMTP gateway:
 
 ```json
 {
@@ -492,7 +477,7 @@ A gateway is a named SMTP relay registered with EmailEngine, such as a transacti
 
 #### SMTP Envelope
 
-Specify SMTP envelope separately from message headers:
+`envelope` sets the SMTP envelope when it has to differ from the message headers, for example to collect bounces at another address. It applies to SMTP deliveries:
 
 ```json
 {
@@ -507,33 +492,41 @@ Specify SMTP envelope separately from message headers:
 }
 ```
 
-Useful for bounce handling and advanced email routing.
+Without it, the envelope is derived from the `from`, `to`, `cc` and `bcc` addresses.
+
+### Language of the Generated Text
+
+`locale` and `tz` decide the language and the time zone of text that EmailEngine itself writes into a message: the "On ... wrote:" line and the forwarded message headers of a [quoted original](/docs/sending/replies-forwards#inline-boolean). Both default to the account's own setting and then to the setting of the instance. They do not affect your content or [templates](/docs/sending/templates).
 
 ### Idempotency
 
-Prevent duplicate message submission with idempotency keys:
-
-**Request:**
+An `Idempotency-Key` header makes a submission safe to repeat after a timeout or a lost response:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
-  -H "Idempotency-Key: unique-key-12345" \
+  -H "Idempotency-Key: order-4815-shipped" \
   -d '{
     "to": [{ "address": "recipient@example.com" }],
-    "subject": "Important",
-    "text": "This will only send once even if request is retried"
+    "subject": "Your order has shipped",
+    "text": "Order 4815 is on its way."
   }'
 ```
 
-If the same request is sent multiple times with the same `Idempotency-Key` header, EmailEngine will:
+The first request queues the message. A repeated request with the same key queues nothing and returns the first response again. The `idempotency` object of the response says which it was:
 
-- Process it only once
-- Return the same response for duplicate requests
-- Prevent accidental double-sends
+```json
+{
+  "response": "Queued for delivery",
+  "messageId": "<c0fde527-5f16-1d6b-d191-0bea2716dcbc@example.com>",
+  "sendAt": "2025-05-14T10:22:31.312Z",
+  "queueId": "4646ac53857fd2b2",
+  "idempotency": { "key": "order-4815-shipped", "status": "HIT" }
+}
+```
 
-The response carries an `idempotency` object saying which happened: `{"key": "unique-key-12345", "status": "MISS"}` for the request that was processed, `"status": "HIT"` for a replay. The key is scoped to the account and can be any string of up to 1024 characters; use UUIDs or request-specific identifiers. Supported since v2.52.0.
+`status` is `MISS` for the request that was processed and `HIT` for a repeated one. The key is any string of up to 1024 characters, is scoped to the account, and is remembered for at least 24 hours. A request that failed does not use the key up. The body is not compared, so use a new key for every new message. Since v2.52.0.
 
 ## Sending Stored Drafts
 
@@ -541,224 +534,81 @@ Send a draft that already exists in the mailbox by referencing its message ID:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/message/AAAAAQAACnA/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
 
-The referenced message must be a draft: stored in the Drafts folder or flagged as `\Draft` for IMAP accounts, carrying the `DRAFT` label on Gmail, or a draft message on MS Graph. Drafts can come from the user's mail client, or be created through the [message upload API](/docs/api/post-v-1-account-account-message) by uploading to the Drafts folder with the `\Draft` flag.
+The message has to be a draft: stored in the Drafts folder or flagged `\Draft` on an IMAP account, labeled `DRAFT` on Gmail, or a draft message on Microsoft Graph. It can come from the user's mail client, or from the [message upload API](/docs/api/post-v-1-account-account-message), by uploading it to the Drafts folder with the `\Draft` flag. A draft with no recipients is refused with `400` and the code `DraftHasNoRecipients`.
 
-The submission is queued like any other email, so scheduled sending, retry handling, gateways, idempotency keys, and the delivery webhooks described below all behave the same as with `/submit`. The response contains the familiar `queueId` and `messageId` values.
+The draft is queued like any other message, and the response carries the same `queueId` and `messageId`. The request body is optional and accepts the delivery options only: `envelope`, `copy`, `sentMailPath`, `sendAt`, `deliveryAttempts`, `gateway`, `dsn`, `proxy` and `localAddress`. The content is sent as stored, apart from the `X-EE-*` [control headers](/docs/sending/smtp-interface#emailengine-options-as-headers), which are applied and removed.
 
-What happens to the draft after sending depends on the account type:
+What happens to the draft after sending depends on the account:
 
-- **Gmail and MS Graph accounts** use the provider's native draft-send call. The provider files the message into the Sent Mail folder and removes the draft.
-- **IMAP accounts** download the draft and deliver it over SMTP. A copy is stored in the Sent Mail folder (unless disabled with `copy: false` or the mail server stores sent messages itself, as Gmail and Outlook do for SMTP submissions), and the draft is then deleted. If no sent copy exists anywhere, the draft is moved to Trash instead so its content is not lost.
+- **Gmail API and Microsoft Graph accounts** use the provider's own draft-send call. The provider files the message in the Sent Mail folder and removes the draft.
+- **IMAP accounts** send the draft over SMTP. The [sent copy](#skip-sent-folder) is stored as for any other message, and the draft is then deleted. If no sent copy exists, the draft is moved to Trash instead, so its content is not lost.
 
-The request body is optional and accepts the delivery options described above - `envelope`, `copy`, `sentMailPath`, `sendAt`, `deliveryAttempts`, `gateway`, `dsn`, `proxy`, and `localAddress`. Content fields are not accepted; the draft is sent as stored, apart from the `X-EE-*` control headers of the [SMTP server](./smtp-interface.md#emailengine-options-as-headers), which are read from the draft and removed. A draft with no recipients is refused with 400 (`DraftHasNoRecipients`). See the [draft submission API reference](/docs/api/post-v-1-account-account-message-message-submit) for the full schema. Draft submission was added in v2.76.0.
+Draft submission was added in v2.76.0. The [endpoint reference](/docs/api/post-v-1-account-account-message-message-submit) has the full schema.
 
-## Webhook Notifications
+## Delivery Status
 
-EmailEngine sends webhook notifications for delivery status updates. Configure the webhook URL under **Configuration > Webhooks** and include the events below in the enabled event list (see the [webhooks overview](/docs/webhooks/overview)).
+Delivery is reported by [webhooks](/docs/webhooks/overview). Add these events under **Configuration > Webhooks**:
 
-### messageSent
-
-Delivered to the outbound MTA (SMTP server accepted the message):
-
-```json
-{
-  "account": "example",
-  "date": "2025-05-14T10:32:39.499Z",
-  "event": "messageSent",
-  "data": {
-    "messageId": "<a00576bd-f757-10c7-26b8-885d7bbd9e83@example.com>",
-    "response": "250 2.0.0 Ok: queued as 5755482356",
-    "envelope": {
-      "from": "andris@example.com",
-      "to": ["recipient@example.com"]
-    }
-  }
-}
-```
-
-### messageDeliveryError
-
-Emitted **after every failed delivery attempt**. EmailEngine retries automatically until delivery succeeds or the maximum number of attempts is reached:
+| Event | When |
+|-------|------|
+| [`messageSent`](/docs/webhooks/messagesent) | The account's SMTP server, the gateway or the provider API accepted the message |
+| [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) | A delivery attempt failed. Sent for every failed attempt. `job.nextAttempt` is the time of the next one, or `false` when there is none |
+| [`messageFailed`](/docs/webhooks/messagefailed) | EmailEngine gave up: the attempts ran out, or the server rejected the message for good |
+| [`messageBounce`](/docs/webhooks/messagebounce) | A bounce for the message arrived in the mailbox |
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "example",
-  "date": "2025-05-14T15:07:35.832Z",
-  "event": "messageDeliveryError",
+  "date": "2025-05-14T10:32:39.499Z",
+  "event": "messageSent",
   "data": {
-    "queueId": "1833c8a88a86109a1bf",
+    "messageId": "<99f7f0ec-90a1-caaf-698b-18e096c7679e@example.com>",
+    "response": "250 2.0.0 Ok: queued as 5755482356",
+    "queueId": "4646ac53857fd2b2",
     "envelope": {
-      "from": "andris@example.com",
+      "from": "jane@example.com",
       "to": ["recipient@example.com"]
-    },
-    "messageId": "<29e26263-7125-ff56-4f80-83a5cf737d5e@example.com>",
-    "error": "400 Message Not Accepted",
-    "errorCode": "EPROTOCOL",
-    "smtpResponseCode": 400,
-    "job": {
-      "attemptsMade": 1,
-      "attempts": 10,
-      "nextAttempt": "2025-05-14T15:07:45.465Z"
     }
   }
 }
 ```
 
-### messageFailed
+`messageSent` means that the account's own server took the message, not that the recipient has it. That server delivers the message onward, and if the recipient's server refuses it, the refusal comes back as a [bounce](/docs/sending/deliverability/bounces) in the mailbox.
 
-Raised once EmailEngine gives up retrying (max attempts reached):
-
-```json
-{
-  "account": "example",
-  "date": "2025-05-14T11:58:50.181Z",
-  "event": "messageFailed",
-  "data": {
-    "messageId": "<97ac5d9a-93c7-104b-8d26-6b25f8d644ec@example.com>",
-    "queueId": "610c2c93e608bd37",
-    "error": "Error: Invalid login: 535 5.7.8 Error: authentication failed: "
-  }
-}
-```
-
-### Bounce Handling
-
-A `messageSent` event means the account's email server (e.g., Gmail, Outlook) accepted the email for delivery. However, when that server's MTA attempts to deliver the email to the recipient's mail server (MX), the recipient MX may reject it (e.g., mailbox full, user doesn't exist, domain not found).
-
-When this happens, the sender's MTA generates a bounce response email and sends it back to the sender's inbox. This is an informational email that explains why delivery failed. EmailEngine monitors the inbox, detects these bounce emails, parses them to extract the bounced recipient and error details, and triggers a `messageBounce` webhook event if it can identify which original message bounced.
-
-See:
-
-- [Bounce Detection](/docs/sending/deliverability/bounces) - How EmailEngine detects and processes bounces
-- [messageBounce Webhook](/docs/webhooks/messagebounce) - Webhook payload and handling
-
-## Testing Sent Emails
-
-### Using Ethereal Email
-
-For testing, use [Ethereal Email](https://ethereal.email/) to create temporary test accounts:
-
-```bash
-# Send to your Ethereal test address
-curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": [{ "address": "test@ethereal.email" }],
-    "subject": "Test Email",
-    "text": "Testing EmailEngine sending"
-  }'
-```
-
-### Check Sent Folder
-
-Verify the email was saved to the Sent folder:
-
-```bash
-curl "https://emailengine.example.com/v1/account/example/messages?path=Sent" \
-  -H "Authorization: Bearer <token>"
-```
-
-### Monitor Queue
-
-Check the outbox queue status. `GET /v1/outbox` lists the queue of the whole instance; since v2.86.0 `GET /v1/account/{account}/outbox` lists the messages of one account, and is reachable with a token bound to that account:
+A message that is still queued, scheduled or failed is listed by the outbox API. `GET /v1/account/{account}/outbox` (since v2.86.0) lists one account and is reachable with a token bound to it; `GET /v1/outbox` lists the whole instance:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/outbox" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-## Common Pitfalls
+## Troubleshooting
 
-### Authentication Issues
+### The Login Is Refused
 
-**Problem**: Gmail, Outlook, and Yahoo may refuse SMTP logins that look like bots.
+A `messageDeliveryError` with the `errorCode` `EAUTH` means that the SMTP server refused the login. After a `5xx` reply, the usual case, the message is not retried. Gmail and Yahoo refuse the account password: use OAuth2 or an app password. Microsoft accounts need OAuth2. See [Gmail](/docs/accounts/gmail/gmail-imap) and [Microsoft 365](/docs/accounts/microsoft-365/outlook-365).
 
-**Solution**:
+### `503` on Submit
 
-- **Gmail**: Use OAuth2 or app-specific passwords (account passwords no longer work)
-- **Outlook**: Use OAuth2 (password authentication completely disabled)
-- **Yahoo**: Use OAuth2 or app-specific passwords
+`No active handler for requested account. Try again later.` means that no worker holds the account yet. Repeat the request once the account's `state` is `connected`.
 
-See [Gmail Setup](../accounts/gmail/gmail-imap.md) and [Outlook Setup](../accounts/microsoft-365/outlook-365.md).
+### `429` on Submit
 
-### Timeout Errors
+The code `SendRateLimited` comes from the [send limit](/docs/api-reference/access-tokens#send-limit) of the access token, not from the mail provider. A limit of the provider shows up as a delivery error instead.
 
-**Problem**: Heroku dynos cut idle sockets.
+### Large Messages
 
-**Solution**:
+A request body over `EENGINE_MAX_BODY_SIZE` is refused by EmailEngine. A message under that limit can still be larger than the account's server accepts, commonly 20 to 25 MB after base64 encoding, which adds about a third to the size of an attachment. The delivery then fails with the server's `5xx` reply.
 
-- Move off Heroku or increase dyno size
-- Use a different deployment platform
+### Messages Are Sent One After Another
 
-### Account Not Connected
-
-**Problem**: Submission rejected with `503` and `No active handler for requested account. Try again later.`
-
-**Solution**: The account has not been assigned to a worker yet, which happens shortly after registration and after a restart. Poll `/v1/account/:id` until `state` becomes `"connected"`, then retry.
-
-### Rate Limiting
-
-**Problem**: Too many emails sent too quickly.
-
-**Solution**:
-
-- Implement throttling in your application
-- Use mail merge for bulk sending
-- Spread sends over time
-- Check provider rate limits
-
-### Large Attachments
-
-**Problem**: Email rejected due to size limits.
-
-**Solution**:
-
-- Reduce attachment size
-- Use external file hosting with links
-- Compress attachments
-- Check provider size limits (typically 25-50MB)
-
-### Spam Filters
-
-**Problem**: Emails flagged as spam.
-
-**Solution**:
-
-- Check the generated plain-text part, or supply `text` yourself
-- Avoid spam trigger words
-- Include unsubscribe links for bulk email
-- Authenticate domain with SPF/DKIM
-- Warm up new accounts gradually
-
-## Performance Considerations
-
-### Optimize for Bulk Sending
-
-For sending multiple emails:
-
-- Use [Mail Merge](./mail-merge.md) instead of individual calls
-- Enable `copy: false` to skip Sent folder storage
-- Implement rate limiting
-- Monitor the outbox queue
-
-### Connection Pooling
-
-EmailEngine keeps one pooled SMTP connection per distinct connection configuration (server, credentials, proxy, local address, and TLS options), sends up to 100 messages over it, and closes it after 10 minutes without a send. Messages for the same configuration go out one at a time over that connection. Each delivery attempt has a 2 minute socket timeout and, since v2.88.0, an 8 minute total deadline (see [SMTP Timeout](/docs/sending/outbox-queue#smtp-timeout)). Nothing needs configuring for this; the knobs for parallel delivery across accounts are the submit worker settings under [performance tuning](/docs/advanced/performance-tuning).
-
-### Webhook Processing
-
-Handle webhooks asynchronously:
-
-- Return 200 OK quickly from webhook endpoint
-- Process delivery status in background jobs
-- Implement webhook retry logic
+EmailEngine keeps one SMTP connection per connection configuration (server, credentials, proxy, local address and TLS options), reuses it for up to 100 messages, and closes it after 10 minutes without a send. The messages of one account therefore leave one at a time. The submit worker settings under [performance tuning](/docs/advanced/performance-tuning) add parallel deliveries for different accounts, not for one. For the time limits of a delivery, see [SMTP Timeout](/docs/sending/outbox-queue#smtp-timeout).
 
 ## See Also
 

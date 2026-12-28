@@ -21,23 +21,23 @@ An IMAP account signed in through a Google or Microsoft OAuth2 application uses 
 
 When the account's DAV settings name no server, EmailEngine discovers one the first time it is needed, separately for CalDAV and CardDAV. It considers two domains: the domain of the account's email address, and the registered domain of its IMAP host (`imap.example.co.uk` gives `example.co.uk`). Candidates are tried in this order, and the first one that answers with the account's principal wins:
 
-1. A table of providers whose servers are well known but not published in DNS:
+1. A table of providers whose servers are well known but not published in DNS, all reached over `https`:
 
-   | Email or IMAP domain | CalDAV | CardDAV |
-   |----------------------|--------|---------|
-   | `icloud.com`, `me.com`, `mac.com` | `https://caldav.icloud.com/` | `https://contacts.icloud.com/` |
-   | `fastmail.com`, `fastmail.fm`, `messagingengine.com` | `https://caldav.fastmail.com/` | `https://carddav.fastmail.com/` |
-   | `yahoo.com`, `ymail.com`, `aol.com` | `https://caldav.calendar.yahoo.com/` | none |
-   | `gmx.net`, `gmx.de`, `gmx.at`, `gmx.ch` | `https://caldav.gmx.net/` | `https://carddav.gmx.net/` |
-   | `gmx.com`, `gmx.co.uk`, `gmx.fr`, `gmx.es` | `https://caldav.gmx.com/` | `https://carddav.gmx.com/` |
-   | `web.de` | `https://caldav.web.de/` | `https://carddav.web.de/` |
-   | `mailbox.org` | `https://dav.mailbox.org/caldav/` | `https://dav.mailbox.org/carddav/` |
-   | `posteo.de`, `posteo.net` | `https://posteo.de:8443/` | `https://posteo.de:8443/` |
-   | `yandex.ru`, `yandex.com` | `https://caldav.yandex.ru/` | `https://carddav.yandex.ru/` |
-   | `zoho.com` | `https://calendar.zoho.com/` | `https://contacts.zoho.com/` |
-   | `zoho.eu` | `https://calendar.zoho.eu/` | `https://contacts.zoho.eu/` |
+   | Domain | CalDAV | CardDAV |
+   |--------|--------|---------|
+   | `icloud.com`, `me.com`, `mac.com` | `caldav.icloud.com` | `contacts.icloud.com` |
+   | `fastmail.com`, `fastmail.fm`, `messagingengine.com` | `caldav.fastmail.com` | `carddav.fastmail.com` |
+   | `yahoo.com`, `ymail.com`, `aol.com` | `caldav.calendar.yahoo.com` | none |
+   | `gmx.net`, `gmx.de`, `gmx.at`, `gmx.ch` | `caldav.gmx.net` | `carddav.gmx.net` |
+   | `gmx.com`, `gmx.co.uk`, `gmx.fr`, `gmx.es` | `caldav.gmx.com` | `carddav.gmx.com` |
+   | `web.de` | `caldav.web.de` | `carddav.web.de` |
+   | `mailbox.org` | `dav.mailbox.org/caldav/` | `dav.mailbox.org/carddav/` |
+   | `posteo.de`, `posteo.net` | `posteo.de:8443` | `posteo.de:8443` |
+   | `yandex.ru`, `yandex.com` | `caldav.yandex.ru` | `carddav.yandex.ru` |
+   | `zoho.com` | `calendar.zoho.com` | `contacts.zoho.com` |
+   | `zoho.eu` | `calendar.zoho.eu` | `contacts.zoho.eu` |
 
-2. DNS service records (RFC 6764) on each domain: `_caldavs._tcp` / `_carddavs._tcp` for https and `_caldav._tcp` / `_carddav._tcp` for http, with the context path from the record's TXT `path=` entry, or `/.well-known/caldav` / `/.well-known/carddav` on the target host when there is none.
+2. DNS service records (RFC 6764) on each domain: `_caldavs._tcp` / `_carddavs._tcp` for https and `_caldav._tcp` / `_carddav._tcp` for http, with the context path from the record's TXT `path=` entry. When there is none, the root of the target host is tried, then `/.well-known/caldav` / `/.well-known/carddav` on it.
 3. `https://<domain>/.well-known/caldav` (or `/.well-known/carddav`) on each domain.
 4. The same well-known path on the IMAP host itself.
 
@@ -53,7 +53,7 @@ The `dav` object of an account (`POST /v1/account`, `PUT /v1/account/{account}`)
 |-------|------|-------------|
 | `caldavUrl` | string or null | CalDAV server or context URL, `https` or `http`. Discovered from the email domain when not set |
 | `carddavUrl` | string or null | CardDAV server or context URL, `https` or `http`. Discovered from the email domain when not set |
-| `auth.user` | string | Username for the CalDAV and CardDAV servers, when it differs from the IMAP login |
+| `auth.user` | string | Username for the CalDAV and CardDAV servers, when it differs from the IMAP login. Required when `auth` is given |
 | `auth.pass` | string | Password, often an app password. Never returned: `GET /v1/account/{account}` masks it |
 | `disabled` | boolean | `true` keeps the account from using CalDAV and CardDAV at all |
 

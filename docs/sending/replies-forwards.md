@@ -1,37 +1,16 @@
 ---
 title: Sending Replies and Forwards
 sidebar_position: 3
-description: Learn how to properly reply to and forward emails with correct threading headers and IMAP flags
+description: Reply to or forward a stored message with the reference object - what EmailEngine derives from the original, quoting, attachments, and the flags it sets
 ---
 
 # Sending Replies and Forwards
 
-A `reference` object in a submit call turns the new message into a reply to, or a forward of, a message already in the mailbox. EmailEngine reads the referenced message and fills in what a mail client would: the recipients, the subject prefix, the `In-Reply-To` and `References` headers, optionally the quoted original and its attachments, and the flags on the original once the new message is sent. This guide covers each reference mode and what it derives.
-
-## Why It Matters
-
-A reply that threads correctly needs `In-Reply-To` and `References` built from the original's headers, a `Re:` or `Fwd:` prefix that is not doubled, the quoted text in the form clients expect, and the `\Answered` flag set on the original afterwards. The `reference` object does all of that from one message ID, so the caller supplies only the new content.
-
-## How It Works
-
-When you include a `reference` object in your submission payload, EmailEngine:
-
-1. Fetches the referenced message from the mailbox (over IMAP, or the Gmail or MS Graph API)
-2. Extracts the headers and metadata it needs
-3. Builds the threading headers (`In-Reply-To`, `References`)
-4. Adds the subject prefix (`Re:` or `Fwd:`) unless the subject already carries it
-5. Queues the message
-6. Flags the original message once the new one has been sent over SMTP (Gmail API and MS Graph sends leave the original's flags unchanged)
-
-## Replying to Emails
-
-### Simple Reply
-
-Reply to the sender of the original message using the [submit API](/docs/api/post-v-1-account-account-submit):
+A `reference` object in a submit call turns the new message into a reply to, or a forward of, a message that is already in the mailbox. You supply the message ID and the new text. EmailEngine reads the original and fills in the rest, as a mail client would.
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "reference": {
@@ -43,12 +22,10 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
   }'
 ```
 
-**Response:**
-
 ```json
 {
   "response": "Queued for delivery",
-  "messageId": "<reply-id@example.com>",
+  "messageId": "<cf3e91a2-5d0c-4b0e-9a57-0d8f1c0c8a11@example.com>",
   "queueId": "24279fb3e0dff64e",
   "sendAt": "2025-05-14T10:02:27.135Z",
   "reference": {
@@ -58,90 +35,40 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
 }
 ```
 
-The `reference` object in the response reports whether the referenced message was found. With `ignoreMissing` set and the message gone, `success` is `false` and `error` says why, and the message is sent without the derived fields.
+`message` is the EmailEngine message ID, the `id` field of a [listing](/docs/api/get-v-1-account-account-messages), a [search](/docs/receiving/searching) or a [`messageNew`](/docs/webhooks/messagenew) webhook. It is neither the IMAP UID nor the `Message-ID` header.
 
-**What EmailEngine does automatically:**
+A reference needs a mailbox to read from. An account registered for sending only is refused with `400` and the code `ReferenceNotSupported`.
 
-- Sets `from` to your account email
-- Sets `to` to the referenced message's `Reply-To` address, or to its sender when it names none, unless you supply `to` yourself
-- Adds `Re:` prefix to subject (if not already present)
-- Sets `In-Reply-To` header to original Message-ID
-- Builds the `References` header from the original's `References` (or its `In-Reply-To` when it has none) followed by the original's Message-ID, with missing angle brackets added and repeated IDs dropped. Since v2.82.0 a chain longer than 21 entries is cut to the thread root plus the 20 most recent IDs
-- Marks original message with the `\Answered` flag once the reply is sent, when the reply goes out over SMTP (the account's own server or a gateway). A reply sent through the Gmail API or MS Graph leaves the original's flags as they are
+## What EmailEngine Fills In
 
-### Reply All
+| Part of the message | `reply` | `reply-all` | `forward` |
+|---------------------|---------|-------------|-----------|
+| `to` | The original's `Reply-To` address, or its sender | The same address and the original's `To` recipients | Nothing, [set it yourself](#forwarding-emails) |
+| `cc` | Nothing | The original's `Cc` recipients | Nothing |
+| `subject` | The original's subject with `Re:` | The original's subject with `Re:` | The original's subject with `Fwd:` |
+| `In-Reply-To` header | The original's `Message-ID` | The original's `Message-ID` | Not set |
+| `References` header | The original's chain and its `Message-ID` | The original's chain and its `Message-ID` | The original's chain and its `Message-ID` |
+| Flag on the original | `\Answered` | `\Answered` | `$Forwarded` |
 
-Reply to all recipients (sender + all CC recipients):
+- The subject prefix is added only when the subject does not start with it already.
+- `References` continues the chain of the original, or its `In-Reply-To` when it has no chain. Since v2.82.0 a chain longer than 21 IDs is cut to the first one and the 20 most recent. See [Threading headers](/docs/sending/threading#threading-headers-explained).
+- The flag is set once the message has been sent over SMTP, by the account's own server or a gateway. A message sent through the Gmail API or Microsoft Graph leaves the flags of the original as they are. Before v2.90.0 a forward also set `\Answered`.
 
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "reference": {
-      "message": "AAAADQAABl0",
-      "action": "reply-all",
-      "inline": true
-    },
-    "html": "<p>Reply to everyone</p>"
-  }'
-```
+### The reference Object
 
-EmailEngine automatically:
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `message` | string | none | EmailEngine message ID of the original. Required unless `threadId` is set |
+| `action` | string | `reply` | `reply`, `reply-all` or `forward` |
+| `inline` | boolean | `false` | [Quote the original](#inline-boolean) under the new text |
+| `forwardAttachments` | boolean | `false` | [Attach the files of the original](#forward-with-attachments). Only with `forward`; `true` with another action is refused with `400` |
+| `ignoreMissing` | boolean | `false` | Send the message even if the original cannot be found, see [Missing Originals](#missing-originals) |
+| `messageId` | string | none | Expected `Message-ID` of the original. When it does not match, the request is refused with `404` and the code `MessageNotFound` |
+| `threadId` | string | none | Gmail thread to add the message to. Gmail API accounts only, ignored elsewhere. Can be used without `message` |
 
-- Puts the referenced message's `To` recipients in `to`, next to the address a plain reply would go to
-- Puts its `Cc` recipients in `cc`
-- Drops your own address, and any address that would otherwise appear twice
-- Leaves its `Bcc` out. Those recipients are invisible to everyone else on the thread, and the header only survived filing. A `bcc` you set yourself is still sent
+### Overriding the Derived Fields
 
-Recipients you supply are added to the derived ones rather than replacing them.
-
-### Reference Options for Replies
-
-#### inline (boolean)
-
-When `true`, EmailEngine includes the original message content in your reply:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "reply",
-    "inline": true
-  },
-  "html": "<p>Your reply</p>"
-}
-```
-
-The original message appears below your content with a quote header. The HTML part carries the header and the original HTML in a `blockquote`; when the reply also has a `text` part, the original is quoted there like this:
-
-```text
-Your reply content
-
-On Wed, May 14, 2025 10:30 AM, Original Sender <sender@example.com> wrote:
->
-> Original message content here
-```
-
-Since v2.90.0 the whole header line, not only the date, is written in the language of the submission's `locale`, falling back to the account's and then the instance's setting, and the date follows that locale and the `tz` the same way. The same applies to the header lines of a forward. 53 languages are covered; a locale outside them gets the English line shown here. Images the original embeds by Content-ID are carried over so the quote renders. A reply with `html` and no `text` gets its plain-text part generated from the HTML, quote included, and a reply with only `text` gets an HTML part generated from the text so that the quote can be rendered in both. When `inline` is `false`, only your new content is included.
-
-### Complete reference object fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `message` | string | EmailEngine message ID to reply to or forward. Required unless `threadId` is supplied. |
-| `action` | string | `reply` (default), `reply-all`, or `forward`. |
-| `inline` | boolean | Include the original message as quoted text (default `false`). |
-| `forwardAttachments` | boolean | Include original attachments when forwarding (default `false`). Enabling it with any other `action` is refused with 400; since v2.82.0 an explicit `false` is accepted on a reply. |
-| `ignoreMissing` | boolean | Continue sending even if the referenced message cannot be found (default `false`). Without it, a missing message fails the call with 404 and the code `ReferenceNotFound`. A transient error while fetching the message is retried three times first; with `ignoreMissing` the message is then sent without the derived fields, without it the error is returned. |
-| `messageId` | string | Verify the referenced email's `Message-ID` matches this value before proceeding. A mismatch fails the call with 404 and the code `MessageNotFound`. |
-| `threadId` | string | Gmail thread ID to attach the outgoing message to. Used only by Gmail API accounts; ignored for IMAP and Microsoft Graph accounts, which thread via the RFC `In-Reply-To`/`References` headers. Echoed back as `reference.threadId` in the response. |
-
-At least one of `message` or `threadId` must be present.
-
-### Overriding Auto-Generated Fields
-
-You can override any automatically set fields:
+A field you set yourself replaces the derived one:
 
 ```json
 {
@@ -150,24 +77,63 @@ You can override any automatically set fields:
     "action": "reply"
   },
   "to": [{ "address": "different-recipient@example.com" }],
-  "subject": "Custom subject instead of Re:",
+  "subject": "Custom subject",
   "html": "<p>Reply with overrides</p>"
 }
 ```
 
-Be careful: overriding recipients or subject may break email threading.
+In a `reply-all`, the recipients you set are added to the derived ones instead. EmailEngine sets the threading headers itself, so leave `In-Reply-To` and `References` out of `headers`. A different subject can still make some mail clients show the message as a new conversation.
 
-A [reply-only](/docs/api-reference/access-tokens#reply-only) access token (since v2.92.0) cannot override the recipients: it may send only a `reply` or `reply-all` to a message that exists, without `to`, `cc`, `bcc`, `replyTo`, custom headers, attachments, `forwardAttachments` or `ignoreMissing`. The subject and body are still its own. It cannot store a message to reply to either, since that message's `From` and `Cc` would become the reply's recipients.
+A [reply-only](/docs/api-reference/access-tokens#reply-only) access token (since v2.92.0) cannot redirect a reply: it may send only a `reply` or a `reply-all`, without recipients, custom headers or attachments of its own.
+
+## Replying to Emails
+
+### Reply All
+
+```json
+{
+  "reference": {
+    "message": "AAAADQAABl0",
+    "action": "reply-all",
+    "inline": true
+  },
+  "html": "<p>Reply to everyone</p>"
+}
+```
+
+- The account's own address is left out, and every other address is used once.
+- `Bcc` recipients of the original are never copied, since the others on the thread do not know about them. A `bcc` that you set yourself is sent.
+- Since v2.99.0 an address in the original that cannot be used, such as a malformed one, is left out instead of failing the reply. An unusable address in your own request is [refused](/docs/sending/basic-sending#recipients).
+
+### inline (boolean)
+
+With `"inline": true` the original is quoted under your text, in the HTML part and in the plain-text part. The text part looks like this:
+
+```text
+Your reply content
+
+> On Wed, May 14, 2025, 10:30 AM, Original Sender <sender@example.com> wrote:
+>
+> Original message content here
+```
+
+The HTML part puts the same line and the original HTML into a `blockquote`. Images that the original embeds by Content-ID are carried over, so the quote shows them.
+
+Which parts the message gets depends on what you supply and on the original:
+
+| You supply | The message has |
+|------------|-----------------|
+| `html` | An HTML part, and a text part generated from it. Both carry the quote |
+| `text`, and the original has HTML | A text part, and an HTML part generated from it. Both carry the quote |
+| `text`, and the original is plain text | A text part with the quote |
+
+The header line is written in the language of `locale` and the date in the time zone `tz`, two [fields of the submission](/docs/sending/basic-sending#language-of-the-generated-text) that default to the account's and then the instance's setting. Before v2.90.0 only the date was localized.
 
 ## Forwarding Emails
 
-### Basic Forward
-
-Forward a message to new recipients:
-
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "reference": {
@@ -177,101 +143,39 @@ curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
       "forwardAttachments": true
     },
     "to": {
-      "name": "Andris Reinman",
-      "address": "andris@ethereal.email"
+      "name": "Jane Doe",
+      "address": "jane@example.com"
     },
     "html": "<p>FYI, see below</p>"
   }'
 ```
 
-**Important:** Unlike a reply, a forward has no implied recipient, so set `to` yourself. A forward submitted without one is accepted into the queue and then fails at the first delivery attempt with `EENVELOPE` (`No recipients defined`), which is a permanent error, so it is reported through `messageFailed` rather than retried.
+:::warning[A forward needs a recipient]
+`to`, `cc` or `bcc` has to be set, because a forward has no recipient to derive. A forward without one is accepted into the queue, then fails at the first delivery attempt with `No recipients defined` and is reported by the [`messageFailed`](/docs/webhooks/messagefailed) webhook.
+:::
 
-**What EmailEngine does automatically:**
-
-- Adds `Fwd:` prefix to subject
-- Prepends original message with forwarding header (with `inline`)
-- Optionally copies attachments (with `forwardAttachments`)
-- Marks original message with the `$Forwarded` flag once the forward is sent over SMTP (before v2.90.0 it also set `\Answered`); as with replies, Gmail API and MS Graph sends do not set it
-
-### Forward with Attachments
-
-Control attachment handling with `forwardAttachments`:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "forward",
-    "forwardAttachments": true
-  },
-  "to": { "address": "recipient@example.com" },
-  "html": "<p>See attached files from original email</p>"
-}
-```
-
-When `true`: EmailEngine downloads every attachment of the original message and includes it in the forward.
-
-When `false`: No attachments are included, apart from images the quoted HTML embeds by Content-ID when `inline` is also set.
-
-To forward some attachments but not others, leave `forwardAttachments` off and list the ones you want in `attachments` by their `reference` ID instead (see [attachments](./basic-sending.md#attachments)).
-
-**Warning:** Large attachments can exceed the size the account's SMTP server accepts, in which case the delivery is rejected and reported as a delivery error. Consider `forwardAttachments: false` or referencing only the attachments that matter.
-
-### Forward Inline Content
-
-The `inline` option works the same way as with replies:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "forward",
-    "inline": true
-  },
-  "to": { "address": "recipient@example.com" },
-  "html": "<p>Check this out:</p>"
-}
-```
-
-The original message appears below your content with a forwarding header. The HTML part carries the header lines styled the way Apple Mail formats a forward; when the forward also has a `text` part, it looks like this:
+With `inline`, the original is quoted under the headers of the forwarded message. In the text part:
 
 ```text
-Check this out:
+FYI, see below
 
-Begin forwarded message:
-
-From: Original Sender <sender@example.com>
-Subject: Original Subject
-Date: Wed, May 14, 2025 10:30 AM
-To: original-recipient@example.com
+> Begin forwarded message:
+>
+> From: Original Sender <sender@example.com>
+> Subject: Original Subject
+> Date: Wed, May 14, 2025, 10:30 AM
+> To: <original-recipient@example.com>
 >
 > Original message content
 ```
 
-### Multiple Recipients
+Without `inline`, only your own text is sent.
 
-Forward to multiple recipients:
+### Forward with Attachments
 
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "forward",
-    "inline": true
-  },
-  "to": [
-    { "name": "Alice", "address": "alice@example.com" },
-    { "name": "Bob", "address": "bob@example.com" }
-  ],
-  "cc": [{ "address": "manager@example.com" }]
-}
-```
+`forwardAttachments` attaches every file of the original. Without it no files are attached, apart from images that the quoted HTML shows inline.
 
-## Advanced Scenarios
-
-### Add Commentary to Forward
-
-Provide context when forwarding:
+To forward only some of the files, leave `forwardAttachments` out and list them in [`attachments`](/docs/sending/basic-sending#attachments) by their ID, which is in the attachment list of the [message details](/docs/api/get-v-1-account-account-message-message):
 
 ```json
 {
@@ -280,300 +184,37 @@ Provide context when forwarding:
     "action": "forward",
     "inline": true
   },
-  "to": { "address": "team@example.com" },
-  "html": "<p>Team,</p><p>Please review the email below and provide your thoughts.</p><p>Thanks,<br>Manager</p>"
-}
-```
-
-Your HTML content appears before the original message.
-
-### Reply with Attachments
-
-Add new attachments to a reply:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "reply"
-  },
-  "html": "<p>Here are the requested files</p>",
-  "attachments": [
-    {
-      "filename": "document.pdf",
-      "content": "JVBERi0xLjQKJSBtaW5pbWFsIGV4YW1wbGUK",
-      "contentType": "application/pdf"
-    }
-  ]
-}
-```
-
-### Forward Without Original Content
-
-Keep the threading headers of a forward but supply the whole body yourself:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "forward",
-    "inline": false,
-    "forwardAttachments": false
-  },
   "to": { "address": "recipient@example.com" },
-  "subject": "Follow-up on customer inquiry",
-  "html": "<p>Following up on the conversation with the customer from last week.</p>"
+  "html": "<p>The signed contract is attached.</p>",
+  "attachments": [{ "filename": "contract.pdf", "reference": "AAAADQAABl0y" }]
 }
 ```
 
-This maintains threading but doesn't include original content.
+EmailEngine downloads the files from the mailbox while the request is open. If a request with large attachments times out, raise its limit with the `X-EE-Timeout` header, in milliseconds. A message that grows larger than the sending server accepts is rejected at delivery.
 
-## Getting Message IDs
+## Missing Originals
 
-You need the EmailEngine message ID (e.g., `AAAADQAABl0`) to reply or forward. Get it from:
+If the original has been deleted or moved, the request is refused with `404` and the code `ReferenceNotFound`. A temporary failure to read it is tried three times before the error is returned.
 
-### 1. Message List API
-
-Use the [list messages API](/docs/api/get-v-1-account-account-messages):
-
-```bash
-curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
-  -H "Authorization: Bearer <token>"
-```
-
-Response includes message IDs:
+With `"ignoreMissing": true` the message is queued anyway, without anything derived from the original: no recipients, no subject and no threading headers. Set `to` and `subject` yourself when you use it. The response shows what happened:
 
 ```json
 {
-  "messages": [
-    {
-      "id": "AAAADQAABl0",
-      "uid": 1234,
-      "subject": "Original message"
-    }
-  ]
-}
-```
-
-### 2. Webhooks
-
-When EmailEngine syncs new mail, it sends `messageNew` webhooks containing the message ID:
-
-```json
-{
-  "event": "messageNew",
-  "data": {
-    "id": "AAAADQAABl0",
-    "subject": "New message"
-  }
-}
-```
-
-Store these IDs in your application for later use.
-
-### 3. Search API
-
-Search for specific messages using the [search messages API](/docs/api/post-v-1-account-account-search):
-
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/example/search?path=INBOX" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "search": {
-      "subject": "customer inquiry"
-    }
-  }'
-```
-
-## Common Pitfalls
-
-### Missing 'to' on Forward
-
-**Problem:** Forgot to set the `to` field when forwarding.
-
-```json
-{
+  "response": "Queued for delivery",
+  "messageId": "<cf3e91a2-5d0c-4b0e-9a57-0d8f1c0c8a11@example.com>",
+  "queueId": "24279fb3e0dff64e",
+  "sendAt": "2025-05-14T10:02:27.135Z",
   "reference": {
     "message": "AAAADQAABl0",
-    "action": "forward"
-  },
-  "html": "<p>FYI</p>"
-}
-```
-
-**Result:** The submit call succeeds, and the delivery attempt fails with `EENVELOPE` (`No recipients defined`), reported through the `messageFailed` webhook.
-
-**Solution:** Always specify `to` for forwards:
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "forward"
-  },
-  "to": { "address": "recipient@example.com" },
-  "html": "<p>FYI</p>"
-}
-```
-
-### Huge Attachments
-
-**Problem:** With `forwardAttachments`, EmailEngine downloads the original's attachments and builds a new message carrying them. If the total size exceeds what the account's SMTP server accepts, the delivery is rejected.
-
-**Solution:**
-
-- Use `forwardAttachments: false`, or reference only the attachments that matter
-- Download attachments separately and host externally
-- Inform users of size limits
-
-### Timeout Issues
-
-**Problem:** Building a forward with large attachments means downloading them from the mailbox first, and some hosting platforms cut connections they consider idle before that finishes.
-
-**Solutions:**
-
-- Raise the request timeout for the submit call with the `x-ee-timeout` header (milliseconds)
-- Move EmailEngine off the constrained host
-
-### Wrong Message ID Format
-
-**Problem:** Using wrong ID format (IMAP UID instead of EmailEngine ID).
-
-**Incorrect:**
-
-```json
-{
-  "reference": {
-    "message": "1234"
+    "success": false,
+    "error": "Referenced message was not found"
   }
 }
 ```
 
-**Correct:**
+## Delivery Status
 
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0"
-  }
-}
-```
-
-Use the base64-encoded ID from EmailEngine, not the numeric IMAP UID.
-
-### Breaking Threads
-
-**Problem:** Overriding subject or recipients breaks threading.
-
-**Avoid:**
-
-```json
-{
-  "reference": {
-    "message": "AAAADQAABl0",
-    "action": "reply"
-  },
-  "subject": "Completely different subject"
-}
-```
-
-**Better:** Let EmailEngine handle the subject automatically, or only make minor changes.
-
-## Webhook Notifications
-
-Replies and forwards trigger the same webhook events as regular sending:
-
-### messageSent
-
-```json
-{
-  "event": "messageSent",
-  "data": {
-    "messageId": "<reply-id@example.com>",
-    "queueId": "24279fb3e0dff64e",
-    "response": "250 2.0.0 Ok: queued",
-    "envelope": {
-      "from": "andris@example.com",
-      "to": ["sender@example.com"]
-    }
-  }
-}
-```
-
-The payload does not repeat the `reference`; correlate by `queueId` or `messageId` from the submit response.
-
-### messageDeliveryError
-
-```json
-{
-  "event": "messageDeliveryError",
-  "data": {
-    "queueId": "abc123",
-    "error": "Connection timeout",
-    "job": {
-      "attemptsMade": 1,
-      "attempts": 10,
-      "nextAttempt": "2025-05-14T15:07:45.465Z"
-    }
-  }
-}
-```
-
-### messageFailed
-
-```json
-{
-  "event": "messageFailed",
-  "data": {
-    "messageId": "<reply-id@example.com>",
-    "queueId": "abc123",
-    "error": "Max retries exceeded"
-  }
-}
-```
-
-## Testing Replies and Forwards
-
-### Test with Ethereal Email
-
-1. Create an Ethereal test account at [ethereal.email](https://ethereal.email/)
-2. Send a test email to your EmailEngine account
-3. Get the message ID from the API or webhooks
-4. Send a reply or forward
-5. Check the Ethereal inbox for the result
-
-### Verify IMAP Flags
-
-Check that the original message was flagged (for a reply delivered over SMTP):
-
-```bash
-curl "https://emailengine.example.com/v1/account/example/message/AAAADQAABl0" \
-  -H "Authorization: Bearer <token>"
-```
-
-Look for `\Answered` in the `flags` array:
-
-```json
-{
-  "id": "AAAADQAABl0",
-  "flags": ["\\Seen", "\\Answered"]
-}
-```
-
-## Performance Considerations
-
-### Limit Forwarded Attachments
-
-For large forwards, consider:
-
-- Setting `forwardAttachments: false`
-- Downloading and re-uploading only specific attachments
-- Using external file storage with links
-
-### Skip the Quote When It Is Not Needed
-
-Every reference fetches the original's headers. `inline` and `forwardAttachments` additionally fetch its body and attachments, so leave them off for an automated reply that only has to thread correctly.
+Replies and forwards raise the same [webhooks](/docs/sending/basic-sending#delivery-status) as any other message. The payloads do not mention the original, so match them by the `queueId` of the submit response.
 
 ## See Also
 

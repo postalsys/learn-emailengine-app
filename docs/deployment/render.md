@@ -1,227 +1,142 @@
 ---
 title: Render.com Deployment
-description: Deploy EmailEngine to Render.com from the shipped blueprint, with a managed Redis instance
+description: Deploy EmailEngine to Render.com from the shipped blueprint, with a managed Redis-compatible Key Value instance
 sidebar_position: 4
 ---
 
 # Deploy EmailEngine on Render.com
 
-[Render](https://render.com/) runs EmailEngine as a Node.js web service with a managed Redis instance next to it. The EmailEngine repository ships a Render blueprint, `render.yaml`, that provisions both, so the whole deployment can be done from the Render dashboard without a shell.
+[Render](https://render.com/) runs EmailEngine as a Node.js web service, with a managed, Redis-compatible Key Value instance next to it. Both are paid services; see [Render's pricing](https://render.com/pricing).
 
-:::tip[Blueprint Deploy]
+What to know before you choose Render:
+
+- **Only the API and the admin interface are public.** Render forwards one HTTP port per web service, so the SMTP server and the IMAP proxy of EmailEngine cannot be reached from the internet
+- **Outbound port 25 is blocked** on all services, and ports 465 and 587 as well on free ones. The usual submission ports work on a paid web service
+- **A deploy briefly runs two instances.** See [Avoid Overlapping Instances](#avoid-overlapping-instances)
+
+Statements about Render on this page were checked against its documentation on 2026-12-28.
+
+## Deploy From the Blueprint
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/postalsys/emailengine)
 
-The button creates the two services described in the blueprint below and generates `EENGINE_SECRET` for you.
-:::
+The button reads `render.yaml` in the EmailEngine repository, creates the two services described below, and generates `EENGINE_SECRET`. When the deploy has finished, continue with [After the First Deploy](#after-the-first-deploy).
 
-**Costs:** two paid services, one web service and one Redis instance. Render revises its plans, so read the current figures on [Render's pricing page](https://render.com/pricing) rather than budgeting from a number quoted here.
+### What the Blueprint Creates
 
-## What the Blueprint Provisions
+**The web service `emailengine`** is built from the GitHub repository with `npm install --omit=dev` and started with `npm start`. It runs one instance on the `pro` plan, which Render now calls `2c-4g` (2 CPU, 4 GB of memory). A push to the repository does not redeploy it.
 
-`render.yaml` in the EmailEngine repository declares the following. The values are the ones the file carries at v2.95.0; the file itself is the reference if the two differ.
+**The Key Value instance `ee-redis`** uses the `standard` plan, now `1g` (1 GB of memory). Its `maxmemoryPolicy` is `noeviction`, which EmailEngine requires; the Render default, `allkeys-lru`, would drop EmailEngine's data when the memory runs out. It accepts connections only from your other Render services.
 
-**Web service `emailengine`:**
+**Environment variables** of the web service:
 
-| Setting | Value | Notes |
-|---------|-------|-------|
-| Runtime | `node` | Builds from the GitHub repository. EmailEngine refuses to start on a Node.js older than 22.19, so make sure the Node.js version Render selects is at least that (Render's documentation describes how to pin it) |
-| Plan | `pro` (`standard` for preview environments) | Pick the size from Render's current plan list; see [System Requirements](/docs/installation#system-requirements) for what EmailEngine needs |
-| Instances | `1` | EmailEngine does not support more than one instance per Redis database |
-| Build command | `npm install --omit=dev` | |
-| Pre-deploy command | `./update-info.sh` | Records the build version shown in the dashboard |
-| Start command | `npm start` | |
-| Auto-deploy | off | A push to the repository does not redeploy the service |
-| Health check path | not set | `/health` is present in the file but commented out; see [Health Checks](#health-checks) |
-
-**Redis instance `ee-redis`:**
-
-| Setting | Value | Notes |
-|---------|-------|-------|
-| Plan | `standard` | |
-| `maxmemoryPolicy` | `noeviction` | Required. Under the Render default, `allkeys-lru`, Redis silently drops EmailEngine's data when memory runs out |
-| `ipAllowList` | empty | Reachable only from services in the same Render account |
-
-**Environment variables set on the web service:**
-
-| Key | Value | Notes |
-|-----|-------|-------|
-| `EENGINE_REDIS` | connection string of `ee-redis` | Filled in by Render from the Redis service |
-| `EENGINE_SECRET` | generated | A new value is generated each time the blueprint creates the service; see [Backup](#backup-and-recovery) |
-| `EENGINE_WORKERS` | `2` | IMAP worker threads |
-| `EENGINE_TIMEOUT` | `30s` | How long an IMAP command may take before the API request is aborted |
-| `EENGINE_HOST` | `0.0.0.0` | Render reaches the service over the container network, so it must not bind to localhost |
-| `EENGINE_API_PROXY` | `1` | Render terminates TLS and forwards `X-Forwarded-For`; this makes EmailEngine read the client address from it |
+| Variable | Value | Purpose |
+|----------|-------|---------|
+| `EENGINE_REDIS` | Connection string of `ee-redis` | Filled in by Render |
+| `EENGINE_SECRET` | Generated | Encrypts stored credentials. [Keep a copy](#backup) |
+| `EENGINE_WORKERS` | `2` | Account worker threads |
+| `EENGINE_TIMEOUT` | `30s` | How long an API request waits for a mailbox operation |
+| `EENGINE_HOST` | `0.0.0.0` | Lets Render reach the service |
+| `EENGINE_API_PROXY` | `1` | Reads the client address from the header Render sets |
 | `EENGINE_MAX_SIZE` | `25M` | Largest attachment accepted on submit and upload |
 
-Every variable is described in [Environment Variables](/docs/configuration/environment-variables).
+`EENGINE_PORT` is not set. EmailEngine listens on the port in `PORT`, which Render sets to `10000`.
 
-## Manual Setup
+Render picks the Node.js version from the `engines` field of EmailEngine's `package.json`, which resolves to the newest Node.js release. To stay on a certain line, set the `NODE_VERSION` environment variable, for example to `24`.
 
-The same deployment can be assembled by hand. The screenshots below are from an earlier Render dashboard; the labels have moved since, the settings have not.
+## Set It Up by Hand
 
-### Step 1: Create the Redis Instance
+The same deployment without the blueprint.
 
-1. Log in at [dashboard.render.com](https://dashboard.render.com) and choose **New** > **Redis**
+### Step 1: Create the Key Value Instance
 
-   ![Create Redis](/img/external/Screenshot-2022-05-06-at-11.16.42.png)
+1. In the [Render dashboard](https://dashboard.render.com), choose **New** > **Key Value**
 
-2. Configure it:
+2. Enter a name, choose the region the web service will use, set **Maxmemory Policy** to `noeviction`, and pick a paid plan. The free plan does not store data on disk
 
-   | Setting | Value |
-   |---------|-------|
-   | Name | `emailengine-redis`, or any name |
-   | Region | The region the web service will use |
-   | Maxmemory policy | `noeviction` |
-
-   ![Redis Configuration](/img/external/Screenshot-2022-05-06-at-11.23.37.png)
-
-3. Create it, wait for it to start, and copy the **Internal Connection String** from its info page. It has the form `redis://red-xxxxxxxx:6379`.
-
-   ![Redis URL](/img/external/Screenshot-2022-05-06-at-11.20.57.png)
-
-The internal connection string keeps Redis traffic inside Render's network. The external string is only needed for a connection from outside Render, such as the backup below.
+3. Create the instance and copy its internal URL from the **Connect** menu. It looks like `redis://red-xxxxxxxx:6379`
 
 ### Step 2: Create the Web Service
 
 1. Choose **New** > **Web Service**
 
-   ![Create Web Service](/img/external/Screenshot-2022-05-06-at-11.26.28.png)
+2. Enter the public Git repository `https://github.com/postalsys/emailengine`
 
-2. Point it at the public repository `https://github.com/postalsys/emailengine`
+3. Fill in the form:
 
-   ![Connect Repository](/img/external/Screenshot-2022-05-06-at-10.53.33.png)
-
-3. Configure it:
-
-   | Setting | Value |
-   |---------|-------|
+   | Field | Value |
+   |-------|-------|
    | Name | `emailengine`, or any name |
-   | Region | Same as the Redis instance |
-   | Branch | `master`, or a release tag such as `v2.95.0` |
-   | Runtime | Node |
-   | Build command | `npm install --omit=dev` |
-   | Start command | `npm start` |
+   | Language | Node |
+   | Region | The region of the Key Value instance |
+   | Branch | `master` |
+   | Build Command | `npm install --omit=dev` |
+   | Start Command | `npm start` |
+   | Plan | At least 2 GB of memory; see [System Requirements](/docs/installation#system-requirements) |
 
-4. Add the environment variables from the [blueprint table](#what-the-blueprint-provisions). Paste the Redis internal connection string as `EENGINE_REDIS` and generate `EENGINE_SECRET` yourself:
-
-   ```bash
-   openssl rand -hex 32
-   ```
-
-   ![Environment Variables](/img/external/render-app.png)
+4. Add the [environment variables of the blueprint](#what-the-blueprint-creates). Use the internal URL as `EENGINE_REDIS`, and the output of `openssl rand -hex 32` as `EENGINE_SECRET`
 
 5. Create the service
 
-### Step 3: Wait for the Deployment
-
-The first deploy clones the repository, installs dependencies and starts the service. The **Logs** tab shows progress; the service is up once this line appears:
-
-```text
-{"level":30,"msg":"Started API server thread","port":3000,"host":"0.0.0.0"}
-```
-
-The service URL, `https://<name>.onrender.com`, is shown at the top of the service page. Opening it shows the EmailEngine admin interface.
-
-![Deployed Application](/img/external/Screenshot-2022-05-06-at-11.34.54.png)
+The **Logs** tab shows the progress. EmailEngine is up when the line `Started API server thread` appears. The address of the service, `https://<name>.onrender.com`, is at the top of the page.
 
 ## After the First Deploy
 
-Three things are not part of the blueprint and are done in the admin interface once it is up:
+Open the address of the service and do these at once, because until a password is set, anyone who opens the address gets the admin interface:
 
-1. **Set an admin password.** Until one is set, the admin interface opens without a login, and it refuses to issue access tokens. Open **Account** > **Security** from the username menu in the top-right corner, or set `EENGINE_PREPARED_PASSWORD` as described in [Prepared Admin Password](/docs/configuration/environment-variables#prepared-admin-password)
-2. **Set the Service URL** under **Configuration** > **General** to the public URL of the service. OAuth2 callbacks, hosted authentication forms and passkeys are all built from it
-3. **Add the license** on the **License** page (the last item of the sidebar, `/admin/config/license`), or pass it as `EENGINE_PREPARED_LICENSE`. Without one the workers do not run until a 14-day trial is started or a key is registered: a free Developer plan key for development and testing, or a Starter or Business key for production; see [Licensing](/docs/licensing)
+1. **Set the admin password** with **Enable authentication** on the warning card
+2. **Start the trial or register a license** on the **License** page
+3. **Set the Service URL** under **Configuration** > **General** to the public address
+
+[After Installation](/docs/installation#after-installation) describes these steps and what comes next.
+
+### Avoid Overlapping Instances
+
+When Render deploys or restarts a web service, it starts the new instance first and stops the old one about a minute after the new one is ready. For that time two EmailEngine instances work on the same Redis database, which EmailEngine [does not support](/docs/deployment#scaling): both sync every account, and webhooks are sent twice.
+
+Render stops the old instance first if the service has a [persistent disk](https://render.com/docs/disks). Attach the smallest one to the web service, at any mount path. EmailEngine does not use the disk; it only changes the order. Each deploy then takes the service offline for the length of a restart.
+
+Keep the number of instances at `1` for the same reason.
+
+### Health Check
+
+By default Render only checks that the port accepts connections. To have it check that EmailEngine answers requests, set the health check path under **Settings** to `/health/live`.
+
+Do not use `/health` or `/health/ready` here. Both also fail while Redis is not available, and Render restarts a service that fails its health check for 60 seconds, which does not bring Redis back. Use them in an uptime monitor instead; see [Health Check Endpoint](/docs/deployment#health-check-endpoint).
 
 ### Custom Domain
 
-1. Open **Settings** > **Custom Domains** on the web service and add the domain
-2. Create the DNS record Render shows, a `CNAME` pointing at the `onrender.com` hostname
-3. Render provisions the certificate once the record resolves
+Add the domain under **Settings** > **Custom Domains** and create the DNS record Render shows. Once the certificate is in place, change the **Service URL** in EmailEngine to the new address, and update the redirect URLs of your [OAuth2 applications](/docs/accounts/oauth2-setup) at Google and Microsoft.
 
-Update the Service URL in EmailEngine afterwards, since OAuth2 redirect URLs registered at Google or Microsoft carry the hostname.
+### Environment Variables
 
-### Changing Environment Variables
+Edit them on the **Environment** tab; saving redeploys the service. [Environment Variables](/docs/configuration/environment-variables) lists them all. OAuth2 applications, webhooks, and most other options are not environment variables but settings, which you change in the admin interface or provision with [`EENGINE_SETTINGS`](/docs/configuration/prepared-settings).
 
-Edit them on the **Environment** tab. Saving redeploys the service. Two are commonly added after the first deploy:
+## Update EmailEngine
 
-```bash
-# License key, pasted as one line
-EENGINE_PREPARED_LICENSE="<your-encoded-license>"
+In the Render dashboard, open the web service and choose **Manual Deploy** > **Deploy latest commit**. Render builds the current `master` branch of EmailEngine, and installs a newer Node.js if there is one.
 
-# Settings applied at startup, as JSON. This one turns on webhook delivery for every event
-EENGINE_SETTINGS='{"webhooks":"https://your-app.example.com/webhooks","webhookEvents":["*"],"webhooksEnabled":true}'
-```
+## Scale
 
-OAuth2 applications and webhook targets are settings rather than individual environment variables: configure them in the admin interface, through the [settings API](/docs/api/post-v-1-settings), or through `EENGINE_SETTINGS` as above. See [Prepared Settings](/docs/configuration/prepared-settings).
+Move the web service to a larger plan when its memory use on the **Metrics** tab stays high, and raise `EENGINE_WORKERS` with the number of CPUs. Move the Key Value instance to a larger plan before its memory fills up: with `noeviction` it refuses writes when it is full, and EmailEngine stops working. [Performance Tuning](/docs/advanced/performance-tuning) has the details.
 
-### Health Checks
+## Backup
 
-EmailEngine serves `GET /health` without authentication. It returns `{"success":true}` when every IMAP worker thread is running, an enabled SMTP server or IMAP proxy has bound its port, and a Redis write-read-delete round trip succeeds, and `503` with a `code` naming the failed check otherwise. Since v2.92.0 `/health/ready` answers the same check and `/health/live` only reports that the process runs; see [Health Check Endpoint](/docs/deployment#health-check-endpoint).
+EmailEngine's data is in the Key Value instance, and the credentials in it are encrypted with `EENGINE_SECRET`.
 
-The blueprint leaves `healthCheckPath` commented out, so Render only checks that the port answers. To have Render restart the service on a failing check, enable it on the **Settings** tab or uncomment the line in your copy of the blueprint:
+- **Copy `EENGINE_SECRET`** from the **Environment** tab and keep it outside Render. If you recreate the services from the blueprint, Render generates a new secret, which cannot decrypt the old data
+- **Download a snapshot** from a machine outside Render. Add the address of the machine to the inbound IP rules of the Key Value instance, and use the external URL from its **Connect** menu:
 
-```yaml
-services:
-  - type: web
-    name: emailengine
-    runtime: node
-    healthCheckPath: /health
-    buildCommand: npm install --omit=dev
-    startCommand: npm start
-```
+  ```bash
+  redis-cli -u "$EXTERNAL_URL" --rdb ./emailengine-dump.rdb
+  ```
 
-## Scaling
-
-### Vertical Only
-
-Move to a larger instance type under **Settings** > **Instance Type**; the service redeploys. EmailEngine keeps one IMAP connection open per account, so memory grows with the account count. Watch the **Metrics** tab and upgrade when memory stays high.
-
-:::warning[No Horizontal Scaling]
-Keep the instance count at one. Two EmailEngine instances on the same Redis database each sync every account and compete for the same state. The blueprint pins `numInstances: 1` for this reason. See [Performance Tuning](/docs/advanced/performance-tuning#scaling-emailengine).
-:::
-
-### Redis Size
-
-Redis holds all of EmailEngine's state, and with `noeviction` it refuses writes rather than dropping data when full. Upgrade the Redis plan before memory usage approaches the limit; the Redis service page shows current usage.
-
-## Monitoring
-
-### Logs
-
-The **Logs** tab streams the JSON lines EmailEngine writes to stdout. `EENGINE_LOG_LEVEL` on the web service controls verbosity; see [Logging](/docs/advanced/logging).
-
-### Prometheus Metrics
-
-`GET /metrics` on the service URL serves Prometheus metrics to a token that holds the `metrics` scope. Create the token under **Integrations** > **Access Tokens** in the admin interface, then:
-
-```bash
-curl -H "Authorization: Bearer YOUR_TOKEN" https://emailengine.example.com/metrics
-```
-
-See [Monitoring](/docs/advanced/monitoring) for the metrics exposed.
-
-### Render Alerts
-
-Render notifies on deploy failures and, when a health check path is set, on failed checks. Configure recipients under **Settings** > **Notifications** on the service.
-
-## Backup and Recovery
-
-Everything EmailEngine knows lives in two places: the Redis database, and `EENGINE_SECRET`, which decrypts the credentials stored there.
-
-**Keep a copy of `EENGINE_SECRET`.** The blueprint generates it with `generateValue: true`, so a service recreated from the blueprint gets a new secret and can no longer read the credentials in the old Redis data. Copy the value from the **Environment** tab and store it with your other secrets.
-
-**Back up Redis** from a machine outside Render using the external connection string, which requires adding that machine's address to the Redis `ipAllowList`:
-
-```bash
-redis-cli -u rediss://red-xxxxxxxx:6379 --rdb ./emailengine-dump.rdb
-```
-
-To restore, create the services again, set `EENGINE_SECRET` to the saved value rather than letting Render generate one, load the RDB file into the new Redis instance, and point DNS at the new service.
+The Render documentation describes no way to load such a file into a Key Value instance. To restore it, put the file in place of `dump.rdb` on a Redis server of your own, and point `EENGINE_REDIS` at that server.
 
 ## See Also
 
-- [Deployment overview](/docs/deployment) - The other hosting options
-- [Environment variables](/docs/configuration/environment-variables) - Every variable the blueprint sets, and the rest
-- [Redis](/docs/configuration/redis) - What the managed Redis needs to provide
+- [Deployment Overview](/docs/deployment) - The other hosting options
+- [Environment Variables](/docs/configuration/environment-variables) - Every variable the blueprint sets, and the rest
+- [Redis Configuration](/docs/configuration/redis) - What EmailEngine needs from Redis
 - [Security](/docs/deployment/security) - Hardening a hosted deployment
-- [Performance tuning](/docs/advanced/performance-tuning) - Sizing the service for the account count
+- [Performance Tuning](/docs/advanced/performance-tuning) - Sizing the service for the account count

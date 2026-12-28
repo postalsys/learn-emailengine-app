@@ -6,7 +6,7 @@ description: "Webhook event triggered when a previously present email is no long
 
 # messageDeleted
 
-The `messageDeleted` webhook event is triggered when EmailEngine detects that a previously tracked email has been removed from a mailbox folder. This event helps you keep external systems synchronized with mailbox state changes.
+The `messageDeleted` webhook event is triggered when EmailEngine detects that a previously tracked email has been removed from a mailbox folder. Use it to keep an external copy of the mailbox in step.
 
 ## When This Event is Triggered
 
@@ -71,7 +71,7 @@ The `messageDeleted` event includes minimal data since the message content is no
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:44:14.660Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "INBOX",
   "specialUse": "\\Inbox",
   "event": "messageDeleted",
@@ -88,7 +88,7 @@ The `messageDeleted` event includes minimal data since the message content is no
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user",
-  "date": "2025-10-17T08:15:22.123Z",
+  "date": "2026-12-15T08:15:22.123Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageDeleted",
@@ -108,7 +108,7 @@ The `messageDeleted` event includes minimal data since the message content is no
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user",
-  "date": "2025-10-17T09:30:45.789Z",
+  "date": "2026-12-15T09:30:45.789Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageDeleted",
@@ -154,13 +154,9 @@ async function handleMessageDeleted(event, headers) {
 
 ## Important Considerations
 
-### Message Content is Unavailable
+### Message Content Is Gone
 
-When a `messageDeleted` event is received, the message content is no longer available on the server. The webhook only provides identification data (`id`, `uid`, `threadId`) to help you locate and remove records in your external systems.
-
-If you need message content for deletion processing (e.g., archiving before deletion), you should:
-1. Store message metadata when handling `messageNew` events
-2. Reference that stored data when processing deletions
+The event carries identifiers only. An application that needs the content of a deleted message, for example to archive it, has to store it when it handles [`messageNew`](/docs/webhooks/messagenew).
 
 ### Deletion vs. Move
 
@@ -169,10 +165,6 @@ On IMAP accounts a message moved between folders produces:
 2. A `messageNew` event for the destination folder
 
 The two events carry different `id` values, because the ID encodes the folder. To tell a move from a deletion, match the `messageId` (the Message-ID header) of a `messageNew` event that arrives shortly after against the message you recorded under the deleted `id`. The `seemsLikeNew` field of `messageNew` is `false` for a message EmailEngine has seen before on the account.
-
-### Idempotency
-
-A delivery that failed or timed out is retried with the same `X-EE-Wh-Event-Id`, so the same deletion can arrive more than once. The handler above returns early when the record is already gone.
 
 ## Related Events
 

@@ -7,7 +7,7 @@ description: Connect Google Workspace mailboxes to EmailEngine with a service ac
 
 # Google Service Accounts
 
-A service account with domain-wide delegation lets EmailEngine open any mailbox of a Google Workspace organization without asking its user to sign in. A Workspace administrator authorizes the service account's client ID for a set of scopes once; EmailEngine then signs a token request for each mailbox address and receives an access token for that user. Nothing is stored per account except the address.
+A service account with domain-wide delegation lets EmailEngine open any mailbox of a Google Workspace organization without asking its user to sign in. A Workspace administrator authorizes the service account's client ID for a set of scopes once; EmailEngine then signs a token request for each mailbox address and receives an access token for that user. EmailEngine stores the address and the current access token of each account, and no per-user credential.
 
 What has to be in place:
 
@@ -76,7 +76,7 @@ Google can take a while to apply a new delegation; a token request made right af
 1. Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Gmail service accounts**.
 2. In the **Application** card, enter an **Application name**.
 3. In the **Connection** card, select **IMAP and SMTP** or **Gmail API**.
-4. Check the **Access** card. With IMAP and SMTP, **Mail** is **Full access** (`https://mail.google.com/`); with the Gmail API it offers **Full access**, **Read only**, **Read and send** and **Send only**. **Calendars**, **Contacts** and **Tasks** add their scopes when turned on. The footer lists every scope to authorize for the service account's client ID, with **Copy all**. A service account application has no **Sign-in** row.
+4. Check the **Access** card. With IMAP and SMTP, **Mail** is **Full access** (`https://mail.google.com/`); with the Gmail API it offers **Full access**, **Read only**, **Read and send** and **Send only**. **Calendars**, **Contacts** and **Tasks** add their scopes when turned on. The footer counts the scopes, names the client ID to authorize them for, and offers **Copy all**. There is no **Sign-in** row, because no user signs in (before v2.98.0 the form of a new application listed `openid`, `email` and `profile` there, which do not have to be delegated).
 5. In the **Credentials** card, keep the **Service account key** authentication method and select **Load from the key file...** with the JSON key. It fills in **Service account email**, **Service account client ID**, **Google Cloud project ID** and **Private key**. The authentication method is fixed once the app is created; **Attached service account** is for Cloud Pub/Sub applications only.
 6. For the Gmail API connection, choose **No Pub/Sub** or **Real time with Cloud Pub/Sub** in the **Change notifications** card. When the project has no Pub/Sub application yet, **Also set up Pub/Sub with this service account** creates one named after this application on save; the service account then needs the **Pub/Sub Admin** role.
 7. Select **Register app**.
@@ -97,7 +97,7 @@ Pick **IMAP and SMTP** unless you need what only the Gmail API connection offers
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Workspace service account",
@@ -129,7 +129,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2/AAABopdD5LkAAAAV/verify" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"account": "user@example.com"}'
 ```
@@ -149,7 +149,7 @@ Without `account` the last two steps are skipped. The verifier never changes a m
 
 The page of an IMAP and SMTP or Gmail API service account application has an **Add account** button (since v2.68.0). It asks for the **Full name**, the **Email address** and an optional **Account ID**, and registers the account directly. Leave the ID blank to have one generated; an existing ID updates that account. Cloud Pub/Sub applications reach no mailbox and have no such button.
 
-![The page of a registered Gmail service account application with the Add account button, the Access and scopes card naming the client ID to authorize, and the Adding accounts card with an example request](/img/screenshots/providers/gmail-service-app-page.png)
+![The page of a registered Gmail service account application with the Add account button, and the Access and scopes card naming the client ID to authorize](/img/screenshots/providers/gmail-service-app-page.png)
 
 ![The Add an account dialog with the Full name, Email address and optional Account ID fields](/img/screenshots/providers/gmail-service-add-account.png)
 
@@ -159,7 +159,7 @@ The **Adding accounts** card on the same page shows the equivalent API request w
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "jane",
@@ -189,7 +189,7 @@ Repeat the request for every mailbox; all accounts use the same application. See
 
 ```bash
 curl "https://emailengine.example.com/v1/account/jane" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened):
@@ -213,11 +213,11 @@ EmailEngine requests a new delegated token with a fresh assertion whenever the c
 
 ### Deleting Accounts and Revoking Access
 
-A service account account holds no per-user grant, so there is nothing to revoke for it. Deleting it with `revoke=true` or `revoke=required` answers `revocation.reason: "ServiceAccount"` and deletes the account in both cases:
+An account of a service account application holds no per-user grant, so there is nothing to revoke for it. Deleting it with `revoke=true` or `revoke=required` answers `revocation.reason: "ServiceAccount"` and deletes the account in both cases:
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/account/jane?revoke=required" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -385,11 +385,11 @@ The **Service account email** has to be the service account of `service_account_
 
 | Error code | Cause | Fix |
 |---|---|---|
-| `EExternalAccountConfig` | The stored JSON is malformed, has the wrong `type`, or uses an unsupported credential source | Generate the configuration again with `create-cred-config`; `credential_source` must use `file` or `url` |
-| `EServiceAccountMismatch` | **Service account email** differs from the service account of `service_account_impersonation_url` | Set the email to the impersonated service account |
+| `EExternalAccountConfig` | The stored JSON is malformed, has the wrong `type`, or uses an unsupported credential source | Generate the configuration again, with a `file` or `url` credential source |
+| `EServiceAccountMismatch` | **Service account email** differs from the service account in the configuration's impersonation URL | Set the email to the impersonated service account |
 | `ESubjectTokenRead` | The subject token could not be read: file missing, URL unreachable, empty answer | Check that the projected token is mounted at the configured path, or that the URL answers with the headers set |
 | `ESTSExchange` | Google STS refused the exchange | Check the `audience`, that the workload's issuer matches the provider's `issuer-uri`, and that the pool and provider are enabled. The log carries Google's `error_description` |
-| `ESignJwt` | The `signJwt` call failed | A 403 means the pool principal lacks `roles/iam.serviceAccountTokenCreator` on the service account. A 429 means rate limiting |
+| `ESignJwt` | The `signJwt` call failed | A 403 means the pool principal lacks **Service Account Token Creator** on the service account. A 429 means rate limiting |
 | `unauthorized_client` at the final token request | Delegation is missing, exactly as with a key | Authorize the client ID ([step 2](#step-2-authorize-domain-wide-delegation)) |
 
 The authentication method (key, federation or attached service account) is fixed once the application is created; to switch, create a new application.

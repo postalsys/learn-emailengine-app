@@ -1,304 +1,171 @@
 ---
 title: OAuth2 Token Management
 sidebar_position: 8
-description: Using EmailEngine to manage OAuth2 tokens and access provider APIs
+description: How EmailEngine renews OAuth2 tokens, how to use them with other Google and Microsoft APIs, and how to keep a Microsoft client secret from expiring
 ---
 
 # OAuth2 Token Management
 
-EmailEngine automatically manages OAuth2 tokens for registered accounts, refreshing access tokens when they expire. You can also retrieve these tokens to use with other Google or Microsoft APIs directly.
+EmailEngine stores the OAuth2 tokens of its accounts and renews them on its own. This page explains when that happens and when it fails, how to read an access token to call other Google or Microsoft APIs with it, and how to notice an expiring Microsoft client secret in time.
 
-:::tip[Quick Reference]
-**API Endpoint:** [GET /v1/account/\{account\}/oauth-token](/docs/api/get-v-1-account-account-oauthtoken) - Retrieve a valid OAuth2 access token for any account
+The tokens are kept in Redis, encrypted only when [`EENGINE_SECRET`](/docs/deployment/encryption) is set. To keep them outside EmailEngine altogether, use an [authentication server](/docs/accounts/authentication-server).
+
+## Token Refresh
+
+EmailEngine renews an access token that has expired, or expires within 30 seconds, before it uses it: when it opens an IMAP or SMTP connection, when it calls the Gmail API or Microsoft Graph, and when you [request the token](#get-an-access-token) through the API. The new token is stored together with its expiry time, and so is a new refresh token if the provider sent one.
+
+A renewal can fail in two ways:
+
+- **The provider refuses it**, for example because the user revoked the grant. The account enters the `authenticationError` state and sends an [`authenticationError`](/docs/webhooks/authenticationerror) webhook with the provider's answer in `tokenRequest` (for Gmail API and Microsoft Graph accounts since v2.96.0). The user has to [authorize the account again](/docs/accounts/hosted-authentication#re-authorizing-an-existing-account)
+- **The provider is unavailable**: it cannot be reached, or answers 408, 429 or a 5xx status. EmailEngine tries again later, and the credentials are not reported as broken (since v2.80.0)
+
+An account whose renewals are refused for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time), three days by default, is switched off. See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
+
+Deleting an account removes its tokens from EmailEngine, but the grant at the provider stays unless you ask for it to be revoked. See [Revoking the OAuth2 Grant](/docs/accounts/managing-accounts#revoking-the-oauth2-grant).
+
+## Token Lifetime
+
+| Provider | Access token | Refresh token in use | Refresh token not in use |
+|----------|--------------|----------------------|--------------------------|
+| Google | 1 hour | No fixed lifetime | Expires after 6 months |
+| Microsoft | About 1 hour | Replaced on every renewal, no fixed lifetime | Expires after 90 days |
+| Mail.ru | 1 hour | See [Mail.ru](/docs/accounts/mail-ru) | |
+
+A connected account renews its access token regularly, which also keeps its refresh token in use.
+
+### Google
+
+These end a Google refresh token early:
+
+- The user removes the application in the settings of their Google account
+- The user changes the password of the Google account
+- The user limited the access to a period of time, and it is over
+- More refresh tokens were issued: Google keeps the newest 100 for each combination of account and client ID
+- The application is **External** and still in the **Testing** status on the **Audience** page of the Google Auth Platform. Its refresh tokens expire after 7 days. Publish it to get long-lived ones
+
+### Microsoft
+
+These end a Microsoft refresh token early:
+
+- The user removes the application at https://myapps.microsoft.com, or signs out of all sessions
+- The user's password is changed, or the user is disabled
+- An administrator disables or removes the application under **Enterprise applications** in Microsoft Entra
+- A new Conditional Access or multifactor authentication policy requires another sign-in
+
+## Using the Tokens with Other APIs
+
+An application that needs more than email can use the access token of an account for other APIs of the same provider, such as Google Drive or OneDrive. The user then signs in once, and EmailEngine is the only place that holds the refresh token.
+
+Calendars, contacts and tasks do not need this. EmailEngine has [its own API](/docs/calendars-contacts) for them.
+
+### Step 1: Allow Token Access
+
+The endpoint that returns access tokens is off by default. To turn it on, open **Configuration** > **Security**, check **Allow OAuth2 token access via API**, and click **Save changes**. On a new instance, `EENGINE_ENABLE_OAUTH_TOKENS_API=true` does the same at the first start; once the setting has been saved, the stored value is used.
+
+:::warning[What this opens]
+An unrestricted [API token](/docs/api-reference/access-tokens) can then read the OAuth2 access token of every account it reaches, and with it everything those users granted. A token with restricted permissions is always refused. The setting itself cannot be changed through the API.
 :::
 
-## Overview
+### Step 2: Request the Scopes
 
-When you register OAuth2 accounts in EmailEngine:
+Register the extra scopes at the provider, and add them to the OAuth2 app in EmailEngine. EmailEngine requests only the scopes it is configured with, so a permission that is only added at the provider never ends up in a token.
 
-- EmailEngine stores OAuth2 tokens in Redis
-- An access token that has expired, or expires within the next 30 seconds, is refreshed before it is used: when a connection is opened, when a Gmail API or MS Graph request is made, and when you request the token through the API
-- Because access tokens are short-lived, a connected account exercises its refresh token regularly, which keeps the provider's inactivity timers from running out
-- You never need to handle token refresh logic
-- Tokens can be retrieved for use with other APIs via the [OAuth2 Token API](/docs/api/get-v-1-account-account-oauthtoken)
+1. **At the provider**, add the scopes on the **Data Access** page of the **Google Auth Platform**, or as delegated permissions under **API permissions** of the Microsoft Entra app registration. For Google, also enable the API in the project under **APIs & Services** > **Enabled APIs & services**
+2. **In EmailEngine**, open the app under **Integrations** > **OAuth2 Apps**, click **Edit app**, and type each scope into the **Custom** row of the **Access** card. The API field is `extraScopes`
 
-:::warning[Token Encryption]
-OAuth2 tokens (including sensitive refresh tokens and client secrets) are stored **encrypted in Redis** only if you configure the `EENGINE_SECRET` environment variable. Without encryption enabled, credentials are stored in **cleartext**. For production deployments, always enable encryption by setting a strong encryption secret. [See encryption documentation](/docs/deployment/encryption)
+| Provider | Example scope | Gives access to |
+|----------|---------------|-----------------|
+| Google | `https://www.googleapis.com/auth/drive.readonly` | Google Drive, read only |
+| Google | `https://www.googleapis.com/auth/postmaster.readonly` | Gmail Postmaster Tools |
+| Microsoft | `https://graph.microsoft.com/Files.Read` | The user's OneDrive files |
+
+:::warning[Microsoft needs the MS Graph API connection]
+Microsoft issues an access token for one service only. The token of an app with the **IMAP and SMTP** connection works for IMAP and SMTP and nothing else, whatever scopes were granted. To call other Microsoft Graph APIs, use an app with the **MS Graph API** connection. See [Custom Scopes](/docs/accounts/oauth2-setup#custom-scopes).
 :::
 
-EmailEngine can therefore serve as the OAuth2 token store for the rest of your application, not only for email access.
+Accounts that were added before have not granted the new scopes. Have their users [authorize again](/docs/accounts/hosted-authentication#re-authorizing-an-existing-account).
 
-## Use Cases
+### Step 3: Get an Access Token {#get-an-access-token}
 
-### Email-Only Access
-
-Most applications only need EmailEngine for email operations:
-
-- Reading emails via webhooks
-- Sending emails via REST API
-- Managing folders and messages
-
-EmailEngine handles all OAuth2 complexity transparently.
-
-### Multi-Service Access
-
-Some applications need to access multiple Google/Microsoft services:
-
-**Example with Gmail:**
-
-- EmailEngine accesses Gmail for email operations
-- Your app accesses Google Calendar API
-- Your app accesses Google Drive API
-- All using the same OAuth2 tokens
-
-**Example with Outlook:**
-
-- EmailEngine accesses Outlook for email operations
-- Your app accesses Microsoft Calendar API
-- Your app accesses OneDrive API
-- All using the same OAuth2 tokens
-
-Instead of implementing separate OAuth2 flows, you can use EmailEngine as your central OAuth2 manager:
-
-```mermaid
-flowchart LR
-    A[User] -->|authenticates once| B[EmailEngine]
-    B -->|email operations| C[Gmail/Outlook]
-    B -->|provides tokens| D[Your App]
-    D -->|calendar API| E[Google Calendar / MS Calendar]
-    D -->|storage API| F[Google Drive / OneDrive]
-```
-
-1. Use EmailEngine for OAuth2 authentication
-2. Request additional scopes during setup
-3. Retrieve tokens from EmailEngine using the [OAuth2 Token API](/docs/api/get-v-1-account-account-oauthtoken)
-4. Use tokens to call provider APIs directly
-
-## Setting Up Multi-Service Access
-
-### Step 1: Configure OAuth2 Scopes
-
-When creating your OAuth2 application (Google Cloud console or Microsoft Entra), request all scopes you need.
-
-#### Google Example
-
-In the Google Cloud console, add all required scopes on the **Data Access** page of the **Google Auth Platform**:
-
-| Scope | Purpose |
-|-------|---------|
-| `https://mail.google.com/` | Email access |
-| `https://www.googleapis.com/auth/calendar` | Calendar access |
-| `https://www.googleapis.com/auth/postmaster.readonly` | Postmaster tools |
-| `https://www.googleapis.com/auth/drive.readonly` | Google Drive (read-only) |
-
-#### Microsoft Example
-
-In the Microsoft Entra app registration, under **API permissions**, add all required delegated permissions:
-
-| Permission | Purpose |
-|------------|---------|
-| `Mail.ReadWrite` | Email access |
-| `Mail.Send` | Sending emails |
-| `Calendars.ReadWrite` | Calendar access |
-| `Files.Read` | OneDrive access |
-| `offline_access` | Token refresh capability |
-
-:::warning[Microsoft Scope Compatibility]
-Additional OAuth2 scopes with Microsoft accounts are only supported when using the **MS Graph API backend** (Mail.\* scopes). If you configure EmailEngine to use IMAP/SMTP (IMAP.AccessAsUser.All, SMTP.Send scopes), the token the OAuth2 Token API returns is valid **only for IMAP/SMTP** and cannot be used with other Microsoft Graph APIs like Calendars or Files.
-
-The **Calendars**, **Contacts** and **Tasks** rows of the app's **Access** card are an exception for EmailEngine's own use: on an IMAP/SMTP app, EmailEngine obtains a separate Graph token for them internally. That token is not what the OAuth2 Token API returns. See [Calendars, Contacts and Tasks](/docs/calendars-contacts).
-:::
-
-### Step 2: Configure Additional Scopes in EmailEngine
-
-When setting up the OAuth2 application in EmailEngine, add extra scopes to the **Custom** row of the **Access** card: type each scope and press Enter. Through the API the same list is the `extraScopes` field of [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2) and [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app). Calendar, contacts and tasks scopes do not need to be typed: set the **Calendars**, **Contacts** or **Tasks** row to **Read only** or **Read and write** instead (API fields `calendarAccess`, `contactsAccess`, `tasksAccess`).
-
-**Google Example:**
-
-Navigate to **Integrations** > **OAuth2 Apps**, open your Gmail app and click **Edit app**.
-
-**Custom** scopes:
-
-```
-https://www.googleapis.com/auth/calendar
-https://www.googleapis.com/auth/postmaster.readonly
-```
-
-**Microsoft Example:**
-
-The same row, with scopes from `https://graph.microsoft.com/`:
-
-```
-https://graph.microsoft.com/Calendars.ReadWrite
-https://graph.microsoft.com/Files.Read
-```
-
-Adding a delegated permission in Microsoft Entra is not enough on its own: EmailEngine only requests the scopes it is configured with, so a permission the user is never asked to consent to does not end up in the token. The app must use the **MS Graph API** connection: a Microsoft token is issued for the resource of the first scope, so the token of an IMAP and SMTP app never carries `graph.microsoft.com` scopes (see [Custom scopes](/docs/accounts/oauth2-setup#custom-scopes)).
-
-### Step 3: Enable OAuth2 Token API Endpoint
-
-For security, the OAuth2 token API endpoint is **disabled by default**.
-
-**To enable via Web UI:**
-
-1. Navigate to **Configuration** > **Security**
-2. Check **Allow OAuth2 token access via API**
-3. Click **Save**
-
-**To enable via environment variable:**
-
-Set `EENGINE_ENABLE_OAUTH_TOKENS_API=true` when starting EmailEngine. The variable seeds the setting on an instance where it has never been saved; once the checkbox has been saved either way, the stored value wins.
-
-:::warning[Security Consideration]
-The OAuth2 token endpoint returns access tokens that can access user data. Only enable this if you need it, and ensure your EmailEngine API is properly secured with strong access tokens and appropriate access controls.
-
-This setting **cannot be changed via the API** - it must be configured through the web interface or environment variable.
-:::
-
-### Step 4: Enable Required APIs
-
-Make sure the APIs you want to use are enabled in the provider console.
-
-**Google Cloud Console:**
-
-Navigate to **APIs & Services** > **Enabled APIs & services**. For Gmail apps, the footer of the app's **Access** card in EmailEngine names the APIs its own scopes need (Gmail API, Google Calendar API, People API, Google Tasks API).
-
-Search for and enable required APIs (e.g., "Google Calendar API", "Gmail Postmaster API").
-
-**Microsoft Entra:**
-
-Permissions added in Microsoft Entra are linked to their respective APIs; there is nothing to enable separately.
-
-### Step 5: Add Accounts
-
-Add accounts via hosted authentication or API. Users will be asked to grant all configured permissions during consent.
-
-:::important[Add Accounts After Scope Configuration]
-If you add accounts before configuring all scopes, those accounts will be missing the required permissions. You'll need to have users re-authenticate to grant the new permissions.
-:::
-
-## Retrieving OAuth2 Tokens
-
-### Get Current Access Token
-
-Use the [OAuth2 Token API endpoint](/docs/api/get-v-1-account-account-oauthtoken) to retrieve a currently valid access token:
+[`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken) returns an access token that is valid now, renewing it first when needed:
 
 ```bash
-curl https://emailengine.example.com/v1/account/example/oauth-token \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN"
+curl https://emailengine.example.com/v1/account/user123/oauth-token \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-**Response:**
 
 ```json
 {
-  "account": "example",
+  "account": "user123",
   "user": "user@example.com",
-  "accessToken": "ya29.a0AVA9y1sXQ....CP1A",
+  "accessToken": "ya29.a0AVA9y1sXQEXAMPLEACCESSTOKEN",
   "provider": "gmail",
-  "app": "AAABhaBPHscAAAAI",
-  "registeredScopes": ["https://www.googleapis.com/auth/postmaster.readonly", "https://mail.google.com/"],
-  "expires": "2022-07-08T14:25:27.780Z",
+  "app": "AAABhaBPHscAAAAH",
+  "registeredScopes": ["https://mail.google.com/", "https://www.googleapis.com/auth/drive.readonly"],
+  "expires": "2026-12-15T14:25:27.780Z",
   "cached": true
 }
 ```
 
-**Response Fields:**
+| Field | Description |
+|-------|-------------|
+| `account` | Account ID |
+| `user` | The username of the mailbox |
+| `accessToken` | The access token. Absent when an [authentication server](/docs/accounts/authentication-server) returned a password instead |
+| `provider` | `gmail`, `gmailService`, `outlook`, `outlookService` or `mailRu` |
+| `app` | ID of the OAuth2 application. Absent for old applications whose ID is the provider name |
+| `registeredScopes` | The scopes that were granted |
+| `expires` | When the token expires. You can keep using it until then. Absent for a token from an authentication server |
+| `cached` | `false` when this request renewed the token, `true` when the stored one was still valid |
 
-- `account` - Account ID in EmailEngine
-- `user` - Email address of the account
-- `accessToken` - Currently valid OAuth2 access token. Absent when an [authentication server](/docs/accounts/authentication-server) supplied password credentials instead of a token
-- `provider` - OAuth2 provider type (`gmail`, `gmailService`, `outlook`, `outlookService`, `mailRu`)
-- `app` - ID of the OAuth2 application the account was registered through. Omitted for the legacy applications whose ID equals the provider name
-- `registeredScopes` - List of scopes this token has access to
-- `expires` - When the access token expires (ISO 8601)
-- `cached` - `false` when this request refreshed the token, `true` when the stored token was still valid
+These errors are specific to this endpoint:
 
-:::tip[Token Validity]
-A stored token that has expired, or expires within the next 30 seconds, is refreshed before the response is sent. If the refresh fails, the endpoint answers 403 with the error code `OauthRenewError` and the provider's rejection under `tokenRequest`.
-:::
+| Status | `code` | Meaning |
+|--------|--------|---------|
+| 403 | `ApiEndpointDisabled` | The endpoint is [switched off](#step-1-allow-token-access) |
+| 403 | `AccountNotOAuth2` | The account does not use OAuth2 |
+| 403 | `OauthRenewError` | The provider refused to renew the token. `tokenRequest` holds its answer, and the user has to authorize again |
+| 503 | `OauthRenewUnavailable` | The provider could not be reached or is throttling. Try again later |
+| 403, 503 | `AuthServerError`, `AuthServerUnavailable` | The same two cases for an [authentication server](/docs/accounts/authentication-server#what-happens-on-failure) |
+| 403 | `ApplicationCredentialToken` | An account of an Outlook (application) app. Its token opens every mailbox of the organization, so an API token bound to one account is refused |
 
-### Token Lifetime
+### Step 4: Call the Provider's API
 
-#### Google (Gmail API)
+List files in Google Drive:
 
-**Access tokens:**
+```bash
+TOKEN=$(curl -s https://emailengine.example.com/v1/account/user123/oauth-token \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq -r .accessToken)
 
-- Expire after 1 hour
-- EmailEngine refreshes them automatically using the refresh token
+curl "https://www.googleapis.com/drive/v3/files?pageSize=10" \
+  -H "Authorization: Bearer $TOKEN"
+```
 
-**Refresh tokens:**
+List files in OneDrive, with an account of an MS Graph API app:
 
-- Long-lived but can be invalidated under certain conditions
-- EmailEngine keeps them active by regular use
+```javascript
+const tokenResponse = await fetch('https://emailengine.example.com/v1/account/user456/oauth-token', {
+  headers: { Authorization: 'Bearer YOUR_ACCESS_TOKEN' }
+});
+const { accessToken } = await tokenResponse.json();
 
-**Conditions that invalidate Google refresh tokens:**
+const filesResponse = await fetch('https://graph.microsoft.com/v1.0/me/drive/root/children', {
+  headers: { Authorization: `Bearer ${accessToken}` }
+});
+const { value: files } = await filesResponse.json();
 
-| Condition                             | Explanation                                                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **User revokes your app**             | Immediate invalidation when user removes permissions via Google account settings                        |
-| **Not used for 6 months**             | Auto-expired due to inactivity                                                                          |
-| **Gmail password changed**            | Token invalidated when Gmail scopes are present                                                         |
-| **Too many refresh tokens issued**    | Google keeps at most 100 refresh tokens per account per client ID; the oldest is invalidated when a new one is issued past that limit |
-| **Consent was time-bounded**          | If user granted time-based access, it expires accordingly                                               |
-| **App in "Testing" (Google Auth Platform > Audience)** | For external apps in Testing mode, refresh tokens expire after 7 days. Move to Production to avoid this |
-
-:::warning[Testing Mode Expiration]
-If your Google OAuth app is in "Testing" status, refresh tokens expire after **7 days**. Publish your app to "In production" status to get long-lived refresh tokens.
-:::
-
-#### Microsoft (Graph API / Outlook)
-
-**Access tokens:**
-
-- Expire after 1 hour
-- EmailEngine refreshes them automatically using the refresh token
-
-**Refresh tokens:**
-
-- Each refresh returns a new refresh token, which EmailEngine stores in place of the old one, so a token in regular use has no fixed lifetime
-- EmailEngine keeps them active by regular use
-
-**Conditions that invalidate Microsoft refresh tokens:**
-
-| Condition                                   | Explanation                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| **User revokes consent**                    | User removes app permissions via https://myapps.microsoft.com                              |
-| **Admin revokes or disables the app**       | Admin can revoke the service principal in Microsoft Entra Enterprise Applications          |
-| **Password change / account disabled**      | Changing password or disabling account invalidates existing refresh tokens                 |
-| **Conditional access or MFA policy change** | New tenant policies (MFA, location requirements) invalidate old refresh tokens             |
-| **Refresh token inactive for 90 days**      | If not used to get new access tokens for 90 days, it expires                               |
-| **Application permission changes**          | Changing requested scopes or app registration requires re-consent, invalidating old tokens |
-| **User signs out of all sessions**          | "Sign out everywhere" action kills all refresh tokens                                      |
-
-:::tip[EmailEngine Keeps Tokens Active]
-EmailEngine automatically uses refresh tokens to obtain new access tokens, which resets the 90-day inactivity timer for Microsoft and the 6-month timer for Google. As long as accounts remain connected in EmailEngine, tokens stay active.
-:::
-
-:::danger[Microsoft Client Secret Expiration]
-Microsoft OAuth2 **client secrets expire** and must be renewed regularly. The expiry is chosen when the secret is created in Microsoft Entra, and the portal allows at most **24 months**. When a client secret expires, EmailEngine can no longer refresh access tokens, causing **all accounts using that OAuth2 app to fail** immediately.
-
-**To prevent service disruption:**
-1. Watch the expiry date. Since v2.96.0, EmailEngine reads it from Microsoft Entra and warns from 30 days ahead; see [Microsoft client secret expiry](#client-secret-expiry)
-2. Generate a new client secret **before** the current one expires
-3. Update EmailEngine configuration with the new client secret
-4. Microsoft Entra allows multiple active secrets simultaneously, so you can add the new secret before removing the old one
-
-**If the secret expires:**
-- Every account bound to that OAuth2 app fails authentication and stops syncing
-- Replacing the secret is enough to recover them. Refresh tokens are bound to the application registration rather than to the secret, so the users do not have to authorize again
-- An outage that runs longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time), three days by default, is the exception: those accounts are [switched off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) and stay off after the secret is fixed. Use **Resume syncing** on each account page, or re-enable them through the API
-- No stored data is lost either way
-:::
-
-#### Token Lifetime Summary
-
-| Provider      | Access Token | Refresh Token (Active)                                        | Refresh Token (Inactive) |
-| ------------- | ------------ | ------------------------------------------------------------- | ------------------------ |
-| **Google**    | 1 hour       | No fixed lifetime; invalidated by the conditions listed above | Expires after 6 months   |
-| **Microsoft** | 1 hour       | Replaced on every refresh; invalidated by the conditions above | Expires after 90 days    |
+console.log(files.map(file => file.name));
+```
 
 ## Microsoft Client Secret Expiry {#client-secret-expiry}
+
+The client secret of a Microsoft application expires, 24 months after it was created at the latest. From then on EmailEngine cannot renew any access token, and every account of the application stops at once. Replace the secret before that date:
+
+1. In the Microsoft Entra admin center, create a new secret under **Certificates & secrets**. An application can have several valid secrets at a time, so the old one keeps working
+2. Paste the **Value** of the new secret into the app form in EmailEngine, and save
+3. Delete the old secret in Microsoft Entra
+
+The users do not have to sign in again, because refresh tokens belong to the application and not to its secret. The same steps repair an application whose secret has already expired. Only accounts that failed for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time), three days by default, stay [switched off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) after the repair. Select them on the **Accounts** page and use **Resume**.
 
 Since v2.96.0, EmailEngine finds out when the client secret of each Microsoft OAuth2 app (providers `outlook` and `outlookService`) expires, and warns before the date. Apps of other providers are not checked.
 
@@ -319,6 +186,8 @@ A check that fails never marks the app or its accounts as failing authentication
 
 The app's page in **OAuth2 Apps** has a **Client secret expires** row in its Credentials list, with the date, where it came from (read from Microsoft Entra, with the time of the last check, or entered by hand) and a status badge: **Valid**, **Expires in N days**, **Expired**, **Not listed**, **Not checked yet** or **Expiry unknown**.
 
+![The Credentials card of an Outlook app, with the client secret expiry date, an Expires in 20 days badge, and the Save date and Check now buttons](/img/screenshots/providers/outlook-secret-expiry.png)
+
 From 30 days before the date:
 
 - The app's page shows a notice with a **Replace secret** button, which opens the app form
@@ -329,8 +198,6 @@ From 30 days before the date:
 The alerts are warnings until 7 days are left, and danger alerts from 7 days on and after the secret has expired. Once Microsoft refuses the expired secret, the app's authentication failure alert takes the place of the expiry alert. With [`EENGINE_DISABLE_SETUP_WARNINGS`](/docs/configuration/environment-variables#security--access-control) set, only the danger alerts are shown.
 
 **Not listed** means Microsoft Entra lists the app's secrets, but not the one EmailEngine holds: the secret was deleted there, or the stored secret belongs to another app. It is shown as a warning.
-
-To replace a secret, create a new one under **Certificates & secrets** in the Microsoft Entra admin center, paste its **Value** into the app form in EmailEngine and save. The accounts keep working without signing in again, and EmailEngine reads the new secret's date shortly after the save.
 
 ### When the date cannot be read {#client-secret-expiry-manual}
 
@@ -377,140 +244,6 @@ curl -X PUT "https://emailengine.example.com/v1/oauth2/AAABhaBPHscAAAAH" \
 - **Webhook:** the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) event is sent when the secret has 30 days left, 7 days left, and when it has expired.
 - **Metric:** the `oauth2_secret_expiry_timestamp_seconds` gauge carries the date as a Unix timestamp, for alerting in your own monitoring. See [Monitoring](/docs/advanced/monitoring#oauth2-metrics).
 
-## Using Tokens with Provider APIs
-
-All examples below use the [OAuth2 Token API](/docs/api/get-v-1-account-account-oauthtoken) to retrieve access tokens.
-
-### Google API Example
-
-Retrieve token from EmailEngine using the [OAuth2 Token API](/docs/api/get-v-1-account-account-oauthtoken):
-
-```bash
-curl https://emailengine.example.com/v1/account/example/oauth-token \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN"
-```
-
-Use the access token with Google APIs:
-
-```bash
-curl https://gmailpostmastertools.googleapis.com/v1/domains \
-  -H "Authorization: Bearer ya29.a0AVA9y1sXQ....CP1A"
-```
-
-**Response:**
-
-```json
-{
-  "domains": [
-    {
-      "name": "domains/example.com",
-      "createTime": "2020-01-15T12:30:00Z",
-      "permission": "OWNER"
-    }
-  ]
-}
-```
-
-### Google Calendar Example
-
-```bash
-# Get token
-TOKEN=$(curl -s https://emailengine.example.com/v1/account/example/oauth-token \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
-  | jq -r '.accessToken')
-
-# List calendars
-curl https://www.googleapis.com/calendar/v3/users/me/calendarList \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-### Microsoft Graph Example
-
-```bash
-# Get token
-curl https://emailengine.example.com/v1/account/example/oauth-token \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN"
-
-# Use with Microsoft Graph
-curl https://graph.microsoft.com/v1.0/me/calendars \
-  -H "Authorization: Bearer EwBIA8l6..."
-```
-
-### Example: Creating a Calendar Event
-
-Using EmailEngine's OAuth2 tokens to create a Google Calendar event:
-
-```javascript
-// Get current access token from EmailEngine
-const tokenResponse = await fetch("https://emailengine.example.com/v1/account/user123/oauth-token", {
-  headers: {
-    Authorization: "Bearer YOUR_EMAILENGINE_TOKEN",
-  },
-});
-
-const { accessToken } = await tokenResponse.json();
-
-// Create calendar event
-const eventResponse = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
-  method: "POST",
-  headers: {
-    Authorization: `Bearer ${accessToken}`,
-    "Content-Type": "application/json",
-  },
-  body: JSON.stringify({
-    summary: "Team Meeting",
-    start: {
-      dateTime: "2024-01-15T10:00:00+02:00",
-      timeZone: "Europe/Tallinn",
-    },
-    end: {
-      dateTime: "2024-01-15T11:00:00+02:00",
-      timeZone: "Europe/Tallinn",
-    },
-    attendees: [{ email: "colleague@example.com" }],
-  }),
-});
-
-const event = await eventResponse.json();
-console.log("Event created:", event.htmlLink);
-```
-
-## Token Refresh
-
-EmailEngine handles token refresh automatically:
-
-**When EmailEngine Refreshes Tokens:**
-
-- Before opening an IMAP or SMTP connection, when the stored token has expired or expires within 30 seconds
-- Before a Gmail API or MS Graph request, on the same condition
-- When you request a token via the API endpoint, on the same condition
-
-**What EmailEngine Does:**
-
-1. Uses the refresh token to obtain a new access token
-2. Stores the new token and its expiry time in Redis, encrypted when `EENGINE_SECRET` is set
-3. Proceeds with the connection or request using the new token
-
-A Gmail API or MS Graph account calls its API regularly even when idle (the watch or subscription renewal and the fallback poll), and an IMAP account exercises the refresh token whenever it opens a connection, so a connected account keeps its refresh token in use.
-
-**When a Refresh Fails:**
-
-- A refresh the provider rejects is reported as an [`authenticationError`](/docs/webhooks/authenticationerror) webhook and the account enters the `authenticationError` state, since obtaining a new grant needs the user.
-- A token endpoint that answers 408, 429 or a 5xx, or cannot be reached, is treated as unavailable rather than as a refused credential: the attempt is retried and no webhook is sent (since v2.80.0).
-- An account whose refresh keeps failing for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time), three days by default, is switched off and reports the `unset` state with a non-null `authFailureDisabledAt`. Re-authorizing it through the [hosted authentication form](/docs/accounts/hosted-authentication#re-authorizing-an-existing-account) or the **Re-authenticate** button on its page in the admin interface, or registering it again with fresh tokens, brings it back (since v2.79.4); see [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures). The **Re-authenticate** button did nothing in v2.79.9, blocked by the Content Security Policy that release introduced; v2.80.0 fixed it.
-
-**Revoking Access:**
-
-Deleting an account removes its tokens from Redis but leaves the grant at the provider in place. Pass `revoke=true` or `revoke=required` to `DELETE /v1/account/{account}` to have EmailEngine revoke a Gmail grant at Google first; `required` keeps the account when Google does not confirm the revocation (since v2.87.0). A service-account application holds no per-user grant, so there is nothing to revoke there. Microsoft offers no endpoint that revokes a single grant, so the user revokes it at https://myapps.microsoft.com. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts). An account that is deleted and added again goes through a new consent flow.
-
-**Your Responsibility:**
-
-- Retrieve tokens when you need them via the API endpoint; the token returned is valid at the time of the response
-
-:::tip[Caching Tokens]
-You can cache a token in your application until its `expires` time. Requesting it from EmailEngine on demand is also fine: when the stored token is still valid the response comes from Redis, with `cached` set to `true`.
-:::
-
 ## See Also
 
 - [OAuth2 setup](/docs/accounts/oauth2-setup) - Registering the provider application and its scopes
@@ -518,4 +251,3 @@ You can cache a token in your application until its `expires` time. Requesting i
 - [Authentication server](/docs/accounts/authentication-server) - Keeping token management outside EmailEngine entirely
 - [authenticationError webhook](/docs/webhooks/authenticationerror) - Being told when a token stops working
 - [oauthSecretExpiring webhook](/docs/webhooks/oauthsecretexpiring) - Being told before a Microsoft client secret expires
-- [Managing accounts](/docs/accounts/managing-accounts) - Re-enabling an account that was parked

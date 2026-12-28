@@ -2,7 +2,7 @@
 title: Shared Mailboxes (Microsoft 365)
 sidebar_label: Shared Mailboxes
 sidebar_position: 3
-description: Configure and manage Microsoft 365 shared mailboxes with EmailEngine using application access, delegated access, or direct access
+description: Connect Microsoft 365 shared mailboxes to EmailEngine with application, delegated or direct access, and the scopes, mailbox permissions and limits of each
 keywords:
   - Microsoft 365
   - shared mailboxes
@@ -15,233 +15,158 @@ keywords:
 
 # Shared Mailboxes (Microsoft 365)
 
-Microsoft 365 shared mailboxes are mailboxes not bound to a specific user. Multiple users can access them using their own credentials. EmailEngine supports three approaches for accessing shared mailboxes.
+A Microsoft 365 shared mailbox belongs to no single user: several users open it with their own credentials, and nobody signs in as the mailbox itself. EmailEngine can reach one in three ways, which differ in whose credential it uses.
 
-## Choosing an Approach
-
-| Feature | Application Access | Delegated Access | Direct Access |
+| | [Application access](#application-access-setup-recommended) | [Delegated access](#delegated-access-setup) | [Direct access](#direct-access-setup) |
 |---|---|---|---|
-| **Setup complexity** | Simple | Moderate | Simple |
-| **User login required** | No | Once (main account) | Once per mailbox |
-| **Adding new mailboxes** | API call only | API call only | Re-authentication |
-| **Admin consent** | Required (once) | Not required | Not required |
-| **Email backend** | MS Graph API only | IMAP/SMTP or MS Graph | IMAP/SMTP or MS Graph |
-| **New mail on MS Graph** | Yes, through change notifications | Only through the periodic recovery pass, see [below](#ms-graph-api-backend) | Only through the periodic recovery pass, see [below](#ms-graph-api-backend) |
-| **Personal accounts** | Not supported | Supported | Supported |
-| **Main account usable** | N/A | Yes | No |
-| **Best for** | Enterprise, automation | Multi-mailbox with user consent | Testing, single mailbox |
+| **Credential** | The application's own | The tokens of another EmailEngine account, whose user can open the mailbox | Tokens of a user who can open the mailbox, stored with the shared mailbox account |
+| **User sign-in** | None | Once, for the main account | Once per mailbox |
+| **Admin consent** | Required, once | Not required by Microsoft, unless the tenant demands it | Not required by Microsoft, unless the tenant demands it |
+| **Connection** | MS Graph API only | IMAP and SMTP, or MS Graph API | IMAP and SMTP, or MS Graph API |
+| **Changes on MS Graph API** | Change notifications | New mail only, by polling (see [MS Graph API](#ms-graph-api-backend)) | New mail only, by polling (see [MS Graph API](#ms-graph-api-backend)) |
 
-### Application Access (Recommended)
+Which to choose:
 
-Add any mailbox in your organization - including shared mailboxes - without interactive user login. Uses the OAuth2 client credentials flow with MS Graph API. An Microsoft Entra admin grants the application access to all mailboxes once, and you add accounts by specifying the email address.
-
-**Best for:**
-
-- Enterprise Microsoft 365 deployments
-- Automated systems (helpdesk, CRM, compliance)
-- Managing many shared mailboxes
-- Scenarios where interactive login is not possible
-
-### Delegated Access
-
-Add a main user account with interactive OAuth2 login, then add shared mailboxes that reference the main account's credentials. No additional authentication is needed for each shared mailbox.
-
-**Best for:**
-
-- Environments where admin consent is not available
-- Setups where users must individually authorize access
-- Mixed environments with personal Microsoft accounts
-
-### Direct Access
-
-Add each shared mailbox individually with its own OAuth2 authentication. A user who has access to the shared mailbox signs in and grants access.
-
-**Best for:**
-
-- Testing and evaluation
-- Single shared mailbox setups
-- Quick prototyping
-
-:::info[Note]
-With direct access, the authenticating user's credentials are stored with the shared mailbox account. The same user can still have their own primary account in EmailEngine, and the same mailbox can be added as multiple EmailEngine accounts if needed - each EmailEngine account keeps its own copy of the OAuth2 tokens.
-:::
+- **Application access** when an administrator can consent. Any mailbox of the tenant is then added by its address, and it is the only way to get change notifications over MS Graph API.
+- **Delegated access** when admin consent is not available and one user has access to several shared mailboxes. The user signs in once.
+- **Direct access** for a single shared mailbox, when you do not need the signing-in user's own mailbox in EmailEngine. Every account added this way keeps its own copy of the tokens, so the same user can also have an account for their own mailbox.
 
 ## Application Access Setup (Recommended)
 
-Set up an Outlook (application) app as described in [Outlook Application Access (Client Credentials)](./outlook-client-credentials). A shared mailbox is then added like any other mailbox of the tenant, with its address as `oauth2.auth.user`, either through **Add account** on the app's page or the API:
+Set up an Outlook (application) app as described in [Outlook Application Access (Client Credentials)](./outlook-client-credentials). A shared mailbox is then added like any other mailbox of the tenant, with its address as `oauth2.auth.user`, either with **Add account** on the app's page or through the API:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
     "name": "Support Mailbox",
-    "email": "support@company.com",
+    "email": "support@contoso.com",
     "oauth2": {
-      "provider": "AAABkTn2CRQAAAAB",
-      "auth": { "user": "support@company.com" }
+      "provider": "AAABopdD7zwAAAAX",
+      "auth": { "user": "support@contoso.com" }
     }
   }'
 ```
 
-`provider` is the **Provider ID** of the app. No delegation, no sign-in and no extra scopes are involved: the application permissions cover every mailbox of the tenant, and the account gets change notifications like a user mailbox.
-
-## Additional Scopes for MS Graph API
-
-Delegated access and direct access both read the shared mailbox with a token issued to another user, so on the MS Graph API backend both need these scopes. The base scopes (`Mail.ReadWrite`, `Mail.Send`, `User.Read`) cover only the signed-in user's own mailbox and profile. Without the extra scopes, requests to the shared mailbox fail with `Authorization_RequestDenied` ("Insufficient privileges to complete the operation") and sending fails with "Access is denied".
-
-Application access does not need them.
-
-**Step 1: Add scopes in Azure Portal**
-
-1. Navigate to your app registration in [Azure Portal](https://portal.azure.com/)
-2. Go to **API Permissions** > **Add a permission** > **Microsoft Graph** > **Delegated permissions**
-3. Add these scopes:
-
-| Scope | Purpose |
-|---|---|
-| `Mail.ReadWrite.Shared` | Read and write mail in shared mailboxes |
-| `Mail.Send.Shared` | Send mail from shared mailboxes |
-| `User.ReadBasic.All` | Only for a send-only shared mailbox, which confirms access by reading the mailbox's profile. A shared mailbox with read access confirms it on the inbox and does not need this scope |
-
-**Step 2: Add scopes in EmailEngine**
-
-1. In EmailEngine, open the OAuth2 app under **Integrations** > **OAuth2 Apps** and click **Edit app**
-2. In the **Access** card, type each scope into the **Custom** row and press Enter:
-   ```
-   Mail.ReadWrite.Shared
-   Mail.Send.Shared
-   ```
-
-   Add `User.ReadBasic.All` as well for a send-only shared mailbox. Through the API, the same scopes go into the `extraScopes` array of [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app).
-3. Click **Update app** to save the changes
-
-**Step 3: Refresh OAuth2 grant**
-
-Existing accounts need to re-authenticate to pick up the new permissions. Either:
-
-- **Re-add the account** - Delete and re-add the account that holds the tokens (the main account for delegated access, the shared mailbox account for direct access)
-- **Generate new auth link** - Use the [Authentication Form API](/docs/api/post-v-1-authentication-form) with the existing account ID to generate a new authentication URL. The user must open this link and grant the new permissions.
-
-While it has no locale, a shared mailbox with read access also tries to read the mailbox owner's `preferredLanguage` to set the account locale. That read needs the delegated `User.Read.All` permission, which neither the base scopes nor the shared scopes include. Without it EmailEngine logs a warning and the account connects as usual; only its locale is not detected. Add `User.Read.All` in Entra and in the **Custom** row if you want the locale.
-
-**Step 4: Grant mailbox permissions in Exchange**
-
-The scopes only let the token act on permissions the signing-in user already has. That user needs **Full Access** on the shared mailbox to read it and **Send As** (or **Send on Behalf**) to send from it. Assign these in the Exchange admin center under **Recipients** > **Mailboxes** > the shared mailbox > **Delegation**, where Full Access is listed as **Read and manage**.
-
-:::info[IMAP/SMTP Backend]
-If using the IMAP/SMTP backend, no additional scopes are needed. Shared mailbox access works out of the box.
-:::
+`provider` is the **Provider ID** of the app. The application permissions cover every mailbox of the tenant, so there is no sign-in, no delegation and no extra scope.
 
 ## Delegated Access Setup
 
-Delegated access requires a main user account authenticated via OAuth2. Shared mailboxes then reference this main account for credentials.
+A main account signs in through OAuth2, and each shared mailbox account names it as the source of its tokens (since v2.49.0).
 
-### Prerequisites
+You need:
 
-1. **Microsoft Entra app registration** configured for delegated access - see [Outlook OAuth2 Setup (Delegated Access)](./outlook-365)
-2. **Shared mailbox permissions** - the main user must have access to the shared mailbox in Microsoft 365 admin center
-3. **OAuth2 app registered in EmailEngine** under **Integrations > OAuth2 Apps**
-4. **Shared mailbox scopes** if you use the MS Graph API backend: see [Additional Scopes for MS Graph API](#additional-scopes-for-ms-graph-api)
+1. A [delegated Outlook app](./outlook-365) in EmailEngine.
+2. A user with access to the shared mailbox in Exchange. See [Mailbox permissions](#mailbox-permissions).
+3. For the MS Graph API connection, the [additional scopes](#additional-scopes-for-ms-graph-api) on the app, before the user signs in.
 
-### Step 1: Add the Main User Account
+### Step 1: Add the Main Account
 
-Add the main user account via the hosted authentication form:
+Generate an authentication link and have the user open it:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/authentication/form" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "my-account",
+    "account": "john",
     "name": "John Doe",
-    "email": "john@company.com",
-    "redirectUrl": "https://myapp.com/settings",
-    "type": "AAABiCtT7XUAAAAF"
+    "email": "john@contoso.com",
+    "type": "AAABopdD65UAAAAW",
+    "redirectUrl": "https://myapp.example.com/settings"
   }'
 ```
 
-The user completes the OAuth2 login, and the account is added to EmailEngine.
+`type` is the ID of the delegated Outlook app.
 
-### Step 2: Add Shared Mailboxes
-
-Add shared mailboxes that reference the main account:
+### Step 2: Add the Shared Mailboxes
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
     "name": "Support Mailbox",
-    "email": "support@company.com",
+    "email": "support@contoso.com",
     "oauth2": {
-      "provider": "AAABhaBPHscAAAAH",
+      "provider": "AAABopdD65UAAAAW",
       "auth": {
-        "delegatedUser": "support@company.com",
-        "delegatedAccount": "my-account"
+        "delegatedUser": "support@contoso.com",
+        "delegatedAccount": "john"
       }
     }
   }'
 ```
 
-**Key fields:**
+| Field | Value |
+|---|---|
+| `oauth2.provider` | The application ID the main account uses. The API answers 400 to delegation fields without it |
+| `oauth2.auth.delegatedUser` | The shared mailbox: its address, user principal name or Microsoft 365 user ID |
+| `oauth2.auth.delegatedAccount` | The EmailEngine account ID of the main account. Accepted only together with `delegatedUser` |
 
-- `oauth2.provider` - EmailEngine OAuth2 application ID - use the same application the main account uses. The API rejects a body that sets `delegatedUser` or `delegatedAccount` without it (HTTP 400)
-- `oauth2.auth.delegatedUser` - Email address or Microsoft 365 user ID of the shared mailbox
-- `oauth2.auth.delegatedAccount` - EmailEngine account ID of the main user (from Step 1)
-
-EmailEngine uses the main account's OAuth2 tokens to access the shared mailbox. No additional authentication is required. You can add multiple shared mailboxes referencing the same main account. Delegation through another account is available since v2.49.0.
+Nobody signs in for this account. Add as many shared mailboxes as the user can open, all naming the same main account.
 
 ## Direct Access Setup
 
-Direct access adds the shared mailbox as a standalone account. A user who has permissions to the shared mailbox authenticates via OAuth2.
+The shared mailbox is an account of its own, and a user who can open it signs in for it. The [mailbox permissions](#mailbox-permissions) and, for the MS Graph API connection, the [additional scopes](#additional-scopes-for-ms-graph-api) are the same as for delegated access.
 
-On the MS Graph API backend, the OAuth2 application needs the [additional scopes](#additional-scopes-for-ms-graph-api) before the user signs in. The same scopes apply as for delegated access.
-
-### Via Hosted Authentication Form
+### Hosted Authentication Form
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/authentication/form" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
     "name": "Support Mailbox",
-    "email": "support@company.com",
+    "email": "support@contoso.com",
     "delegated": true,
-    "redirectUrl": "https://myapp.com/settings",
-    "type": "AAABiCtT7XUAAAAF"
+    "type": "AAABopdD65UAAAAW",
+    "redirectUrl": "https://myapp.example.com/settings"
   }'
 ```
 
-**Fields:**
+`email` is the address of the shared mailbox, and `delegated: true` says that the user who signs in is not its owner. Without `delegated` the account would become the signing-in user's own mailbox. The user signs in with their **own** Microsoft 365 account.
 
-- `account` - Account ID for EmailEngine
-- `email` - Email address of the shared mailbox
-- `delegated` - Must be `true`, indicates the authenticating user is not the mailbox owner
-- `type` - OAuth2 application ID from EmailEngine
+### Your Own Authorization Flow
 
-The user signs in with their **own Microsoft 365 account** (not the shared mailbox). This account must have access to the shared mailbox in Microsoft 365.
-
-### Via Direct API
-
-If you manage OAuth2 tokens externally:
+`POST /v1/account` with `authorize: true` returns the Microsoft sign-in URL in `redirect`. Name the shared mailbox in `delegatedUser`:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
     "name": "Support Mailbox",
-    "email": "support@company.com",
+    "email": "support@contoso.com",
     "oauth2": {
-      "provider": "AAABlf_0iLgAAAAQ",
+      "provider": "AAABopdD65UAAAAW",
+      "authorize": true,
+      "redirectUrl": "https://myapp.example.com/settings",
+      "auth": { "delegatedUser": "support@contoso.com" }
+    }
+  }'
+```
+
+### Tokens You Already Have
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "shared-support",
+    "name": "Support Mailbox",
+    "email": "support@contoso.com",
+    "oauth2": {
+      "provider": "AAABopdD65UAAAAW",
       "auth": {
-        "user": "admin@company.com",
-        "delegatedUser": "support@company.com"
+        "user": "john@contoso.com",
+        "delegatedUser": "support@contoso.com"
       },
       "accessToken": "ACCESS_TOKEN_FROM_MICROSOFT",
       "refreshToken": "REFRESH_TOKEN_FROM_MICROSOFT"
@@ -249,189 +174,144 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-**Key fields:**
+`auth.user` is the user the tokens belong to, and `auth.delegatedUser` the shared mailbox.
 
-- `oauth2.auth.user` - Email of the user whose credentials are used (the user with access)
-- `oauth2.auth.delegatedUser` - Email or Microsoft 365 user ID of the shared mailbox
+## Mailbox Permissions
+
+With delegated and direct access, a token can only do what the signed-in user may do in Exchange. That user needs **Full Access** on the shared mailbox to read it, and **Send As** or **Send on Behalf** to send from it. Assign them in the Exchange admin center under **Recipients** > **Mailboxes** > the shared mailbox > **Delegation**, where Full Access is listed as **Read and manage**.
+
+## Additional Scopes for MS Graph API
+
+`Mail.ReadWrite` and `Mail.Send` cover only the signed-in user's own mailbox. Delegated and direct access over the MS Graph API connection therefore need more delegated permissions. Without them, requests to the shared mailbox fail with `Authorization_RequestDenied` ("Insufficient privileges to complete the operation"), and sending fails with "Access is denied". The IMAP and SMTP connection and application access need none of this.
+
+| Scope | Needed for |
+|---|---|
+| `Mail.ReadWrite.Shared` | Reading and changing mail in the shared mailbox |
+| `Mail.Send.Shared` | Sending from the shared mailbox |
+| `User.ReadBasic.All` | Only a send-only shared mailbox, which confirms its access by reading the mailbox's profile rather than its inbox |
+| `User.Read.All` | Optional. Reading the mailbox owner's language, to set the account locale. Needs admin consent. Without it EmailEngine logs a warning and connects the account without a locale |
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open the app registration, then **API permissions** > **Add a permission** > **Microsoft Graph** > **Delegated permissions**, and add the scopes.
+2. In EmailEngine, open the app under **Integrations** > **OAuth2 Apps** and select **Edit app**. In the **Access** card, type each scope into the **Custom** row and press Enter, then select **Update app**. Through the API, the scopes go into the `extraScopes` array of [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1-oauth-2-app).
+
+   ![The Access card with Mail.ReadWrite.Shared and Mail.Send.Shared in the Custom row](/img/screenshots/providers/outlook-shared-scopes.png)
+
+3. Have the user of every existing account sign in again, with a new [authentication link](/docs/api/post-v-1-authentication-form) for the same account ID: the main account for delegated access, the shared mailbox account for direct access. Accounts keep the scopes they were granted until then.
 
 ## Email Address vs UPN Mismatch
 
-In Microsoft 365, a shared mailbox may have a public email address that differs from its User Principal Name (UPN). This commonly happens when:
+The public address of a shared mailbox can differ from its user principal name (UPN), for example `support@contoso.com` and `sharedsupport@contoso.onmicrosoft.com`. Microsoft finds the mailbox by its UPN, so send both:
 
-- The organization uses a custom domain for email (e.g., `shared@contoso.com`)
-- The UPN uses the default Microsoft domain (e.g., `sharedmailbox@contoso.onmicrosoft.com`)
+- `email` is the public address, shown in EmailEngine and used as the From address.
+- `oauth2.auth.delegatedUser` (delegated and direct access) or `oauth2.auth.user` (application access) is the UPN.
 
-Set the `email` field to the public address and use `delegatedUser` (or `auth.user` for application access) to specify the actual UPN.
-
-### With Application Access
+For example, with delegated access:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "shared-support",
-    "email": "shared@contoso.com",
-    "oauth2": {
-      "provider": "AAABkTn2CRQAAAAB",
-      "auth": { "user": "sharedmailbox@contoso.onmicrosoft.com" }
-    }
-  }'
-```
-
-### With Delegated Access
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "shared-support",
-    "email": "shared@contoso.com",
-    "oauth2": {
-      "provider": "AAABhaBPHscAAAAH",
-      "auth": {
-        "delegatedUser": "sharedmailbox@contoso.onmicrosoft.com",
-        "delegatedAccount": "my-account"
-      }
-    }
-  }'
-```
-
-The `provider` value is the same EmailEngine OAuth2 application ID the main account uses - the API requires it when setting delegation fields.
-
-### With Direct Access
-
-:::warning[Hosted Form Limitation]
-The hosted authentication form (`/v1/authentication/form`) does not support UPN mismatch. Use the `/v1/account` endpoint with the `authorize` flag instead, described under [OAuth2 without tokens](/docs/accounts/managing-accounts#oauth2-without-tokens-authorization-redirect).
-:::
-
-Using the OAuth2 authorization flow:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/account" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
     "name": "Support Mailbox",
-    "email": "shared@contoso.com",
+    "email": "support@contoso.com",
     "oauth2": {
-      "authorize": true,
-      "provider": "AAABlf_0iLgAAAAQ",
-      "redirectUrl": "https://myapp.com/settings",
+      "provider": "AAABopdD65UAAAAW",
       "auth": {
-        "delegatedUser": "sharedmailbox@contoso.onmicrosoft.com"
+        "delegatedUser": "sharedsupport@contoso.onmicrosoft.com",
+        "delegatedAccount": "john"
       }
     }
   }'
 ```
 
-The response includes a `redirect` URL. Direct the user there to complete OAuth2 authentication.
+The hosted authentication form takes one address only. For direct access to such a mailbox, use [your own authorization flow](#your-own-authorization-flow) with the UPN in `delegatedUser`.
 
-### How It Works
+## Differences Between the Connections
 
-- `email` - The public email address (`shared@contoso.com`), used in EmailEngine for display and as the From address
-- `delegatedUser` or `auth.user` - The UPN (`sharedmailbox@contoso.onmicrosoft.com`), used internally to access the mailbox via Microsoft Graph or IMAP
+### IMAP and SMTP {#imapsmtp-backend}
 
-## Backend-Specific Considerations
+Available with delegated and direct access.
 
-### IMAP/SMTP Backend
+- EmailEngine opens the shared mailbox over IMAP as the shared mailbox, with the signed-in user's token, and learns about changes over IMAP IDLE.
+- A shared mailbox cannot sign in to SMTP. EmailEngine sends as the signed-in user, with the shared mailbox in the From address.
+- Microsoft files the sent message in the signed-in user's Sent Items folder. EmailEngine also uploads a copy to the shared mailbox's Sent Items over IMAP.
 
-Available with delegated access and direct access only (application access uses MS Graph API exclusively).
+### MS Graph API {#ms-graph-api-backend}
 
-**IMAP access** works out of the box for shared mailboxes.
-
-**SMTP limitations:**
-
-- Shared mailboxes cannot authenticate directly via SMTP
-- EmailEngine authenticates as the main user but sets the From address to the shared mailbox email
-- Outlook SMTP saves sent emails to the main account's Sent Items folder
-- EmailEngine uploads a copy via IMAP to the shared mailbox's Sent Items folder to compensate
-
-### MS Graph API Backend
-
-Available with all three approaches, but only application access receives change notifications.
+Available with all three approaches. Messages are read and sent as the shared mailbox itself, and a sent message is filed in the shared mailbox's Sent Items only.
 
 :::warning[No change notifications with delegated or direct access]
-EmailEngine learns about new and changed messages on the MS Graph API backend through Microsoft Graph change notifications. Microsoft only allows a delegated token to subscribe to the signed-in user's own mailbox, and the `Mail.ReadWrite.Shared` family of scopes does not support subscriptions at all ([Microsoft Graph documentation](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions#contact-event-and-message)). With delegated or direct access, the subscription for a shared mailbox is refused.
+Microsoft lets a delegated token subscribe to the signed-in user's own mailbox only, and the `.Shared` scopes do not support subscriptions at all ([Microsoft Graph documentation](https://learn.microsoft.com/en-us/graph/api/subscription-post-subscriptions#contact-event-and-message)). The change subscription of a shared mailbox is therefore refused.
 
-Since v2.82.2, when the shared mailbox can still be listed and the [periodic recovery pass](./ms-graph-api#recovering-missed-notifications) is on (every 10 minutes by default), the account stays `connected` and new messages are found by that pass, up to one interval late. Changes to and deletions of existing messages are not reported. The refused subscription stays visible in `outlookSubscription.state`. When the mailbox cannot be listed, or the pass is turned off, the account reports a connection error with the code `SubscriptionSetupError` and its API operations answer with HTTP 503. In v2.80.0 to v2.82.1 every refused subscription was reported that way; earlier versions kept reporting the account as connected while it received nothing. See [Subscription failures](./ms-graph-api#subscription-failures).
-
-For real-time sync of a shared mailbox over MS Graph, use [application access](#application-access-setup-recommended). To keep delegated or direct access with IDLE-based change detection, use the IMAP/SMTP backend instead.
+New messages are still found by the [periodic recovery pass](./ms-graph-api#recovering-missed-notifications), every 10 minutes by default. Changes to and deletions of existing messages are not reported. For real-time changes, use application access, or the IMAP and SMTP connection.
 :::
 
-- No SMTP authentication workarounds needed
-- Emails are sent and managed directly as the shared mailbox
-- Sent emails saved only in the shared mailbox's Sent Items (no duplicates)
+Since v2.82.2 such an account stays `connected`, with the refusal in `outlookSubscription.state`. When the mailbox cannot be listed, or the periodic pass is turned off, it reports a [`connectError`](/docs/webhooks/connecterror) with the code `SubscriptionSetupError` instead. Before v2.82.2 every refused subscription was reported that way, and before v2.80.0 the account looked connected while it received nothing. See [Subscription failures](./ms-graph-api#subscription-failures).
 
-## Verifying Shared Mailbox Access
-
-After adding a shared mailbox, verify it's working:
-
-### Check Account Status
+## Verify Access
 
 ```bash
-curl https://emailengine.example.com/v1/account/shared-support \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/account/shared-support" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-The account should show `"state": "connected"`. For delegated access accounts the `type` field is `"delegated"`; if the chain to the credential-holding account cannot be resolved, it is `"invalid"` and `delegationError` carries the reason.
+**Expected response** (shortened, delegated access over IMAP and SMTP):
 
-### Test Sending Email
+```json
+{
+  "account": "shared-support",
+  "name": "Support Mailbox",
+  "email": "support@contoso.com",
+  "state": "connected",
+  "type": "outlook",
+  "app": "AAABopdD65UAAAAW",
+  "baseScopes": "imap",
+  "oauth2": {
+    "provider": "AAABopdD65UAAAAW",
+    "auth": {
+      "delegatedUser": "support@contoso.com",
+      "delegatedAccount": "john"
+    }
+  }
+}
+```
+
+Reading and sending are separate permissions in Exchange, so also send a message from the mailbox to an address of your own:
 
 ```bash
-curl -X POST https://emailengine.example.com/v1/account/shared-support/submit \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+curl -X POST "https://emailengine.example.com/v1/account/shared-support/submit" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "to": [{"address": "test@example.com"}],
-    "subject": "Test from shared mailbox",
-    "text": "This is a test email"
+    "to": [{ "address": "john@contoso.com" }],
+    "subject": "Test from the shared mailbox",
+    "text": "This is a test message"
   }'
 ```
 
 ## Delegated Send Access
 
-The `delegatedAccount` mechanism is not limited to shared mailboxes: any account can send through another account's credentials, for example several sender addresses that share one authenticated Microsoft 365 account. The parent has to be an OAuth2 account, since EmailEngine uses its tokens and its OAuth2 application; a password-based IMAP/SMTP account cannot be a parent.
+`delegatedAccount` is not limited to shared mailboxes. Any address the main account's user has **Send As** or **Send on Behalf** permission for can be an account of its own, added as in [Delegated Access Setup](#delegated-access-setup). A message submitted through it is sent with the main account's credentials and its own `email` in the From header.
 
-EmailEngine follows `delegatedAccount` references up to 20 hops, with loop detection, takes the credentials from the account at the end of the chain, and the identity (`email` and `delegatedUser`) from the delegated account. The setup is the same as in [Delegated Access Setup](#delegated-access-setup): add the parent through the hosted authentication form, then each sender with `delegatedAccount` pointing at it:
+The main account has to be an OAuth2 account, since EmailEngine uses its tokens and its OAuth2 application. It can itself be a delegated account: EmailEngine follows `delegatedAccount` up to 20 accounts, and the last one supplies the credentials.
 
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "sales-sender",
-    "name": "Sales Team",
-    "email": "sales@company.com",
-    "oauth2": {
-      "provider": "AAABhaBPHscAAAAH",
-      "auth": {
-        "delegatedUser": "sales@company.com",
-        "delegatedAccount": "relay-sender"
-      }
-    }
-  }'
-```
+## Troubleshooting
 
-A message submitted through `sales-sender` is sent with the credentials of `relay-sender` from `sales@company.com`, which the parent's user needs **Send As** or **Send on Behalf** permission for.
+A delegated account that cannot be connected because of its chain stays in the `init` state, and the reason is in the logs, in a "Failed to assign account to worker" entry.
 
-### Troubleshooting Delegation Issues
-
-**"Missing account data for delegated account"** - The referenced `delegatedAccount` does not exist. Verify the parent account ID is correct.
-
-**"Invalid account data for delegated account"** - The referenced account's stored OAuth2 data could not be parsed. Register the parent account again.
-
-**"Delegation looping detected"** - Circular reference in the delegation chain (e.g., A references B, B references C, C references A). Break the loop by ensuring one account has actual credentials.
-
-**"Too many delegation hops"** - The delegation chain exceeds 20 hops. Simplify by referencing the credential-holding account directly.
-
-**Parent account authentication errors** - If the parent account has authentication issues (expired tokens, changed password), all delegated accounts fail. Monitor the parent account's state and fix authentication promptly. A parent that EmailEngine has [switched off after repeated authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) has to be re-authorized before its delegated accounts work again. In v2.79.3 and v2.79.4 the delegated accounts are switched off as well, and re-authorizing the parent lifts only the parent, so each delegated account then needs **Resume syncing** on its account page. v2.79.5 leaves delegated accounts alone, since the failing credential is the parent's, and re-authorizing the parent brings them back with it.
+| Symptom | Cause | Fix |
+|---|---|---|
+| The log says "Account record was not found for requested ID" | `delegatedAccount` names an account that does not exist. EmailEngine does not check this when the account is added | Correct `delegatedAccount`, or add the main account |
+| The log says "Delegation looping detected" | The accounts name each other in a circle | Point one of them at an account that signs in itself |
+| The log says "Too many delegation hops" | More than 20 accounts in the chain | Name the account that holds the credentials directly |
+| Every delegated account of a main account fails at once | The main account's grant was refused, or the account was [switched off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) | Re-authorize the main account. Its delegated accounts recover with it (since v2.79.5; in v2.79.3 and v2.79.4 each of them was switched off as well and needs **Resume syncing** on its own page) |
+| Requests fail with `Authorization_RequestDenied` on the MS Graph API connection | The `.Shared` scopes are missing, or the user signed in before they were added | See [Additional scopes](#additional-scopes-for-ms-graph-api) |
+| Reading works and sending is refused | The user has Full Access and no **Send As** or **Send on Behalf** permission | See [Mailbox permissions](#mailbox-permissions) |
 
 ## See Also
 
-- [Outlook Application Access (Client Credentials)](./outlook-client-credentials) - Setting up application-level access
-- [Outlook OAuth2 Setup (Delegated Access)](./outlook-365) - Setting up delegated OAuth2
-- [Account Management](/docs/accounts/managing-accounts) - Managing accounts in EmailEngine
-- [Send-Only Accounts](/docs/accounts/imap-smtp#send-only-accounts) - SMTP-only configurations
+- [Outlook Application Access (Client Credentials)](./outlook-client-credentials) - the app for application access
+- [Outlook Delegated Access](./outlook-365) - the app for delegated and direct access
+- [MS Graph API Backend](./ms-graph-api) - change notifications, and what happens without them
+- [Managing Accounts](/docs/accounts/managing-accounts) - updating, re-authorizing and deleting accounts

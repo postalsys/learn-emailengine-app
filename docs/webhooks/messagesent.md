@@ -16,7 +16,7 @@ The `messageSent` event fires once per queued message when:
 - The Gmail API accepts the message (Gmail API accounts)
 - The Microsoft Graph API accepts the message (MS Graph accounts)
 
-Which of those applies is decided per submission. A Gmail API or MS Graph account that submits through an [SMTP gateway](/docs/sending/transactional-service) takes the SMTP path, and its `messageSent` payload then carries `response` and `networkRouting` like any other SMTP submission.
+Which of those applies is decided per submission. A Gmail API or MS Graph account that submits through an [SMTP gateway](/docs/sending/smtp-gateways) takes the SMTP path, and its `messageSent` payload then carries `response` and `networkRouting` like any other SMTP submission.
 
 This event indicates a successful handoff. It does not guarantee delivery to the recipient's inbox: the message may still bounce or be rejected by downstream servers, which surfaces as a [`messageBounce`](/docs/webhooks/messagebounce) event if the bounce lands in a monitored mailbox.
 
@@ -42,7 +42,7 @@ The event carries no `path` or `specialUse`. The unique event identifier is sent
 |-------|------|----------|-------------|
 | `messageId` | string | Yes | Message-ID of the sent email as the provider knows it (see below) |
 | `originalMessageId` | string | No | The Message-ID EmailEngine generated for the message. SMTP submissions carry it only when the server assigned a different `messageId`; Gmail API and MS Graph submissions always carry it |
-| `response` | string | SMTP only | The SMTP server's final response line. Absent for Gmail API and Graph submissions |
+| `response` | string | SMTP only | The SMTP server's final response line, for example `250 2.0.0 Ok: queued as 9441D8220E`. Absent for Gmail API and Graph submissions |
 | `queueId` | string | Yes | EmailEngine's queue ID for this submission, the same value the Submit API returned |
 | `envelope` | object | Yes | SMTP envelope with sender and recipients |
 | `networkRouting` | object or null | SMTP only | Local address and proxy used for the SMTP connection, `null` when neither was configured. Absent for Gmail API and Graph submissions (see below) |
@@ -73,7 +73,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:46:26.954Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "messageSent",
   "data": {
     "messageId": "<305eabf4-9538-2747-acec-dc32cb651a0e@example.com>",
@@ -96,7 +96,7 @@ When EmailEngine uses a local address for the SMTP connection:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T08:30:15.123Z",
+  "date": "2026-12-15T08:30:15.123Z",
   "event": "messageSent",
   "data": {
     "messageId": "<abc123@example.com>",
@@ -107,7 +107,7 @@ When EmailEngine uses a local address for the SMTP connection:
       "to": ["customer1@email.com", "customer2@email.com"]
     },
     "networkRouting": {
-      "localAddress": "192.168.1.100",
+      "localAddress": "192.0.2.15",
       "name": "mail.company.com"
     }
   }
@@ -122,12 +122,12 @@ Submitted through the Gmail API rather than a gateway, so there is no `response`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user",
-  "date": "2025-10-17T09:15:42.000Z",
+  "date": "2026-12-15T09:15:42.000Z",
   "event": "messageSent",
   "data": {
     "messageId": "<CABcd123@mail.gmail.com>",
     "originalMessageId": "<local-id-456@example.com>",
-    "queueId": "184b6d30f2bbg099678",
+    "queueId": "184b6d30f2bbf099678",
     "envelope": {
       "from": "user@gmail.com",
       "to": ["recipient@example.com"]
@@ -146,12 +146,12 @@ Submitted through the Graph API rather than a gateway, so there is no `response`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user",
-  "date": "2025-10-17T10:22:33.456Z",
+  "date": "2026-12-15T10:22:33.456Z",
   "event": "messageSent",
   "data": {
     "messageId": "<local-id-789@example.com>",
     "originalMessageId": "<local-id-789@example.com>",
-    "queueId": "184c7e41g3cch110789",
+    "queueId": "184c7e41a3cce110789",
     "envelope": {
       "from": "user@outlook.com",
       "to": ["recipient@example.com"]
@@ -162,19 +162,19 @@ Submitted through the Graph API rather than a gateway, so there is no `response`
 
 ### With MTA Message-ID Override
 
-Some SMTP servers assign their own Message-ID and report it in the response. EmailEngine recognizes Outlook.com and Amazon SES responses:
+Some SMTP servers assign their own Message-ID and report it in the response. EmailEngine reads it from the replies of Microsoft 365, Outlook.com and Amazon SES:
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T11:45:00.000Z",
+  "date": "2026-12-15T11:45:00.000Z",
   "event": "messageSent",
   "data": {
     "messageId": "<0102018b9c8d7e6f-a1b2c3d4-5678-90ab-cdef-123456789012-000000@eu-west-1.amazonses.com>",
     "originalMessageId": "<local-message-id@example.com>",
     "response": "250 Ok 0102018b9c8d7e6f-a1b2c3d4-5678-90ab-cdef-123456789012-000000",
-    "queueId": "184d8f52h4ddi221890",
+    "queueId": "184d8f52b4ddf221890",
     "envelope": {
       "from": "sender@example.com",
       "to": ["recipient@destination.com"]
@@ -192,20 +192,10 @@ Some SMTP servers assign their own Message-ID and report it in the response. Ema
 - **`originalMessageId`**: the Message-ID EmailEngine generated when the message was queued, which is also the `messageId` the Submit API returned
 
 For SMTP submissions `originalMessageId` is present only when the server rewrote the Message-ID:
-- **Amazon SES**: the `250 Ok <id>` response is turned into `<id@region.amazonses.com>`, with the region read from the SMTP hostname. The `us-east-1` region is written as `email.amazonses.com`
-- **Outlook.com SMTP**: the `250 2.0.0 OK <...@...prod.outlook.com>` response carries the new Message-ID
+- **Amazon SES**: the `250 Ok <id>` response is turned into `<id@region.amazonses.com>`, with the region read from the SMTP hostname, which has to be an `amazonaws.com` or `awsapps.com` one. The `us-east-1` region is written as `email.amazonses.com`
+- **Microsoft 365 and Outlook.com SMTP**: the `250 2.0.0 OK <...@...prod.outlook.com>` response carries the new Message-ID
 
 Other servers that rewrite the Message-ID are not detected, and `messageId` keeps the submitted value.
-
-### response Field
-
-The `response` field contains the SMTP server's final response line. Common formats:
-
-- **Postfix**: `250 2.0.0 Ok: queued as 9441D8220E`
-- **Amazon SES**: `250 Ok 0102018b9c8d7e6f-...`
-- **Gmail SMTP**: `250 2.0.0 OK 1234567890 abc123.456 - gsmtp`
-
-This field is not present for a submission handed to the Gmail API or the Graph API. A submission from such an account that is routed through an SMTP gateway does carry it.
 
 ### queueId Field
 
@@ -238,21 +228,12 @@ async function handleMessageSent(event) {
 
 ## Relationship to Other Events
 
-The `messageSent` event is part of the email delivery lifecycle:
-
-1. **Submit API call** - Email is queued for sending
-2. **messageSent** - Email accepted by the provider (this event)
-3. **messageDeliveryError** - A delivery attempt failed and may be retried
-4. **messageFailed** - EmailEngine has given up on the message
-5. **messageBounce** - A bounce notification arrived in a monitored mailbox
-
-A successful `messageSent` event means the provider accepted the message, but delivery issues may still occur:
-
-- The recipient server may later bounce the message
-- The message may be filtered as spam
-- The recipient mailbox may be full
-
-Monitor `messageBounce`, `messageDeliveryError`, and `messageFailed` events for complete delivery tracking.
+| Order | Event | Meaning |
+|-------|-------|---------|
+| 1 | [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) | A delivery attempt failed. Can occur several times, or not at all |
+| 2 | `messageSent` | The provider accepted the message (this event) |
+| 2 | [`messageFailed`](/docs/webhooks/messagefailed) | Sent instead of `messageSent` when EmailEngine gives up |
+| 3 | [`messageBounce`](/docs/webhooks/messagebounce) | The message was accepted, and a bounce for it arrived later in a monitored mailbox |
 
 ## Version History
 

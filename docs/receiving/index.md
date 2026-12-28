@@ -1,7 +1,7 @@
 ---
 title: Receiving Emails
 sidebar_position: 1
-description: "Receiving and processing email with EmailEngine: webhooks, real-time notifications, and mailbox operations"
+description: "Receive and process email with EmailEngine: how new mail is detected on each backend, a webhook quick start, and where each receiving feature is documented"
 keywords:
   - receiving emails
   - email webhooks
@@ -12,139 +12,31 @@ keywords:
 
 # Receiving Emails with EmailEngine
 
-EmailEngine watches connected mailboxes and reports what arrives, so a support desk, an analytics pipeline, or an automated workflow can act on new mail as it lands rather than polling for it.
+EmailEngine watches the connected mailboxes and posts a webhook to your application when a message arrives, changes or disappears. The API then reads, searches and changes the messages. Both work the same way for IMAP, Gmail API and Microsoft Graph accounts.
 
-## Why EmailEngine for Receiving Emails?
+## What Do You Need?
 
-**Real-Time Processing**
-- Webhook notifications for new messages
-- No polling required - EmailEngine keeps the mailbox connection open and watches for changes
-- Process messages as they arrive
-
-**Multi-Provider Support**
-- Works with any IMAP server
-- Native Gmail API support with Cloud Pub/Sub
-- Native Microsoft Graph API support with push notifications
-- Unified API regardless of the underlying protocol
-
-**Message Access**
-- Full message content (headers, body, attachments)
-- Message metadata (flags, labels, folder location)
-- Threading information (message IDs, references)
-- Attachment download capabilities
-
-**Reliable Synchronization**
-- Tracks message additions, updates, and deletions
-- Handles folder changes and mailbox resets
-- Reconnects after connection failures
-- Maintains state across restarts
-
-## How EmailEngine Receives Messages
-
-EmailEngine uses different mechanisms depending on the account type:
-
-### IMAP Accounts
-
-For IMAP accounts, EmailEngine:
-
-1. **Establishes persistent connections** to the mail server
-2. **Uses the IDLE command** when the server supports it, so the server announces changes in the watched folder
-3. **Falls back to NOOP polling** when IDLE is unavailable
-4. **Tracks message UIDs** to detect new messages, updates, and deletions (see [IMAP indexers](/docs/accounts/imap-indexers) for what the fast indexer skips)
-5. **Emits webhooks** for all detected changes
-
-### Gmail API Accounts
-
-For Gmail accounts using the Gmail API:
-
-1. **Subscribes to Cloud Pub/Sub** for push notifications
-2. **Receives instant updates** from Google servers
-3. **Fetches message details** when notified
-4. **Emits webhooks** with complete message data
-
-### Microsoft Graph API Accounts
-
-For Outlook/Office 365 accounts using Graph API:
-
-1. **Creates Graph API subscriptions** for mailbox events
-2. **Receives push notifications** from Microsoft servers
-3. **Fetches message details** when notified
-4. **Runs a recovery pass** every 10 minutes by default (`EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`), which catches new messages whose notification Graph dropped
-5. **Emits webhooks** with complete message data
-
-## Core Concepts
-
-### Webhooks vs Polling
-
-**Webhooks (Recommended)**
-- EmailEngine pushes notifications to your application
-- Your application learns about a message as soon as EmailEngine sees it
-- No need to repeatedly check for new messages
-
-**API Polling (Alternative)**
-- Your application periodically requests message lists
-- Useful when webhooks cannot be configured
-- Higher latency, and every poll costs a request against the mail server
-
-### Message States
-
-Messages in EmailEngine have several properties you can track:
-
-**Flags**
-- `\Seen` - Message has been read
-- `\Answered` - Reply has been sent
-- `\Flagged` - Message is flagged/starred
-- `\Draft` - Message is a draft
-- `\Deleted` - Message is marked for deletion
-
-**Labels (Gmail)**
-- System labels: `\Inbox`, `\Sent`, `\Trash`, etc.
-- Custom labels: User-created categories
-
-**Folder Location**
-- Messages can exist in multiple folders (some providers)
-- Special-use folders detected automatically
-- Custom folder hierarchies supported
-
-## Common Use Cases
-
-### Customer Support Systems
-
-Receive support emails in real-time and:
-- Create tickets automatically
-- Assign to appropriate team members
-- Track response times
-- Monitor customer communication
-
-### Email Analytics
-
-Process all emails to:
-- Extract sentiment and topics
-- Generate summaries with AI
-- Build searchable indexes
-- Track conversation threads
-
-### Automated Workflows
-
-Trigger actions based on email content:
-- Process order confirmations
-- Extract invoice data
-- Monitor shipping notifications
-- Respond to specific keywords
-
-### Backup and Archival
-
-Continuously export emails to:
-- External storage systems
-- Vector databases for AI search
-- Compliance archives
-- Business intelligence tools
+| Task | Page |
+| --- | --- |
+| Get notified about new mail | [Webhooks](/docs/webhooks/overview) |
+| Analyze, index or archive every message as it arrives | [Continuous processing](/docs/receiving/continuous-processing) |
+| Get a summary, the sentiment and a risk score with each new message | [AI processing](/docs/receiving/ai-processing) |
+| List, read, move, delete and flag messages | [Message operations](/docs/receiving/message-operations) |
+| Find messages | [Searching](/docs/receiving/searching) |
+| Show a message in a web page, or hand its text to a program | [Web-safe HTML and Markdown](/docs/receiving/web-safe-html) |
+| Download files and inline images | [Attachments](/docs/receiving/attachments) |
+| List and manage folders, find the Sent or Trash folder | [Mailbox operations](/docs/receiving/mailbox-operations) |
+| Know when a recipient answered | [Tracking replies](/docs/receiving/tracking-replies) |
+| Know when a message was deleted or moved | [Tracking deleted messages](/docs/receiving/tracking-deleted) |
+| Get the mail that is already in the mailbox, in bulk | [Exporting messages](/docs/receiving/exporting) |
+| Choose between `id`, `emailId`, `threadId` and `messageId` | [Message IDs](/docs/receiving/ids-explained) |
+| Read an account with a standard IMAP client | [IMAP proxy server](/docs/receiving/imap-proxy-server) |
 
 ## Quick Start
 
 ### 1. Enable Webhooks
 
-Configure EmailEngine to send webhooks to your application:
+Tell EmailEngine where to send webhooks, which events to send, and what a new message carries. `webhookEvents` has no default, so nothing is delivered until it is set:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -165,16 +57,20 @@ Set up an endpoint to receive webhooks:
 
 ```javascript
 // Node.js with Express
+const express = require('express');
+const app = express();
+
+app.use(express.json({ limit: '50mb' }));
+
 app.post('/webhooks', async (req, res) => {
   const event = req.body;
 
-  // Acknowledge receipt immediately
-  res.json({ success: true });
-
-  // Process the event asynchronously
   if (event.event === 'messageNew') {
     await processNewMessage(event);
   }
+
+  // Answer once the event is handled
+  res.json({ success: true });
 });
 
 async function processNewMessage(event) {
@@ -182,23 +78,27 @@ async function processNewMessage(event) {
   const { id, subject, from, text } = data;
 
   console.log(`New message in ${account}:`);
-  console.log(`From: ${from.address}`);
+  console.log(`From: ${from?.address}`);
   console.log(`Subject: ${subject}`);
   console.log(`Message ID: ${id}`);
 
-  // Text content is only included when the notifyText setting is on;
-  // with notifyWebSafeHtml also on, text.html is the sanitized version
+  // text is included because notifyText is on, and
+  // text.html is the sanitized version because notifyWebSafeHtml is on
   if (text && text.html) {
     console.log(`HTML content: ${text.html.length} characters`);
   }
 
   // Your processing logic here
 }
+
+app.listen(3000);
 ```
+
+EmailEngine delivers an event again when it gets no `2xx` answer within 30 seconds, so this handler suits quick work only. [Continuous processing](/docs/receiving/continuous-processing#consuming-the-feed) shows one that stores the event first and does the work outside the request.
 
 ### 3. Fetch Full Message Details
 
-If you need more than the webhook carries, fetch the message with the [Get Message API endpoint](/docs/api/get-v-1-account-account-message-message). Add `textType=*` to include the body, which is not returned by default:
+If you need more than the webhook carries, fetch the message with the [Get Message API endpoint](/docs/api/get-v-1-account-account-message-message). Add `textType` to include the body, which is not returned by default: `*` for the original text and HTML, or `markdown` for a [Markdown rendering](/docs/receiving/web-safe-html#requesting-markdown):
 
 ```javascript
 async function fetchFullMessage(accountId, messageId) {
@@ -218,7 +118,7 @@ async function fetchFullMessage(accountId, messageId) {
 
 ### 4. Download Attachments
 
-Process message attachments using the [Get Attachment API endpoint](/docs/api/get-v-1-account-account-attachment-attachment):
+The message lists its attachments with an `id` each. Fetch one with the [Get Attachment API endpoint](/docs/api/get-v-1-account-account-attachment-attachment):
 
 ```javascript
 async function downloadAttachment(accountId, attachmentId) {
@@ -235,23 +135,19 @@ async function downloadAttachment(accountId, attachmentId) {
 }
 ```
 
-## Receiving Section Guide
+## How New Messages Are Detected
 
-This section covers all aspects of receiving and processing emails:
+EmailEngine keeps watching every connected account and picks up where it left off after a restart or a lost connection. How it learns about a change depends on the backend:
 
-1. **[Webhooks](/docs/webhooks/overview)** - Setting up real-time notifications
-2. **[Mailbox Operations](/docs/receiving/mailbox-operations)** - Working with folders and mailboxes
-3. **[Message Operations](/docs/receiving/message-operations)** - Listing, fetching, and managing messages
-4. **[Web-Safe HTML](/docs/receiving/web-safe-html)** - Displaying message HTML safely in a web page
-5. **[Searching](/docs/receiving/searching)** - Finding messages with search queries
-6. **[Attachments](/docs/receiving/attachments)** - Handling message attachments
-7. **[Tracking Replies](/docs/receiving/tracking-replies)** - Detecting and handling reply emails
-8. **[Tracking Deleted Messages](/docs/receiving/tracking-deleted)** - Monitoring message deletions
-9. **[Continuous Processing](/docs/receiving/continuous-processing)** - Building real-time email processing pipelines
-10. **[Exporting Messages](/docs/receiving/exporting)** - Bulk export with concurrency tuning
-11. **[Message IDs](/docs/receiving/ids-explained)** - What the id, emailId, threadId and Message-ID identifiers are and when each is stable
-12. **[AI Processing](/docs/receiving/ai-processing)** - The summary, sentiment and risk checks EmailEngine can add to a new message
-13. **[IMAP Proxy Server](/docs/receiving/imap-proxy-server)** - Reading an account with a standard IMAP client through EmailEngine
+| Backend | Main channel | Safety net |
+| --- | --- | --- |
+| IMAP | A connection that stays open. The server announces changes in the main folder with IDLE, or EmailEngine polls with NOOP when the server has no IDLE | Every folder is compared with the server on a resync cycle, 15 minutes by default. This is also how changes in the other folders are found, unless a folder has a [sub-connection](/docs/accounts/managing-accounts#enable-sub-connections) of its own |
+| Gmail API | Push notifications through Google Cloud Pub/Sub, when they are set up | Polling every 10 minutes by default when no notification arrives |
+| Microsoft Graph | Change notifications from a Graph subscription | A pass every 10 minutes by default, which finds new messages whose notification was dropped |
+
+What is reported also depends on the [IMAP indexer](/docs/accounts/imap-indexers): the fast one reports new messages only. [Missed changes](/docs/receiving/continuous-processing#missed-changes) lists the settings behind the intervals.
+
+An application that cannot receive webhooks can poll the [message listing](/docs/receiving/message-operations#listing-messages) or [search](/docs/receiving/searching) instead. Messages are then seen later, and every poll costs a request against the mail server.
 
 ## See Also
 

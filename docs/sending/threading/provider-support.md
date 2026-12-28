@@ -32,7 +32,7 @@ A Gmail account over IMAP:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/gmail/messages?path=INBOX" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -179,7 +179,7 @@ Plan for client-side threading: building thread relationships from headers, sear
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 Two fields of the [account response](/docs/api/get-v-1-account-account) settle it together:
@@ -191,7 +191,7 @@ Two fields of the [account response](/docs/api/get-v-1-account-account) settle i
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 If the entries have no `threadId`, the backend assigns none, and threads have to be built from headers.

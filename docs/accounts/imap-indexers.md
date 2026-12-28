@@ -1,141 +1,86 @@
 ---
 title: IMAP Indexers
 sidebar_position: 11
-description: Understanding full and fast indexing strategies for IMAP accounts
+description: Choose between the full indexer, which detects every change in an IMAP mailbox, and the fast indexer, which detects only new messages
 ---
 
 # IMAP Indexers
 
-EmailEngine uses an indexing strategy to track email changes in IMAP accounts. The indexer determines how EmailEngine detects new, updated, and deleted messages, affecting both webhook notifications and Redis storage usage.
+EmailEngine keeps an index of every IMAP mailbox in Redis and finds changes by comparing the index with the server. The `imapIndexer` setting of an account decides how much is indexed: `full` detects every change, `fast` detects only new messages and stores almost nothing.
 
-:::note[IMAP Only]
-Indexers apply to accounts that sync over IMAP: password accounts and OAuth2 accounts whose application uses the **IMAP and SMTP** connection. Gmail API and MS Graph accounts use the change detection mechanisms of those APIs and have no indexer setting.
+| | `full` (default) | `fast` |
+|---|---|---|
+| New messages ([`messageNew`](/docs/webhooks/messagenew)) | Detected | Detected |
+| Deleted messages ([`messageDeleted`](/docs/webhooks/messagedeleted)) | Detected | Not detected |
+| Flag changes, such as read or starred ([`messageUpdated`](/docs/webhooks/messageupdated)) | Detected | Not detected |
+| Message moved to another folder | Reported as deleted in one folder and new in the other | Reported only as new in the target folder |
+| Stored in Redis | One entry for every message | The next expected UID of every folder |
+| First sync | Reads the flags of every message | Reads the status of every folder |
+
+Choose `full` when your application mirrors a mailbox, such as a CRM or a mail client. Choose `fast` when it only processes incoming mail, or when large mailboxes take too much Redis memory.
+
+:::note[IMAP only]
+Indexers apply to accounts that sync over IMAP: accounts with a password, and OAuth2 accounts whose application uses the **IMAP and SMTP** connection. Gmail API and Microsoft Graph accounts find changes through those APIs and have no indexer.
 :::
 
-## Indexing Strategies
+## How They Work
 
-The setting is `imapIndexer` and accepts two values, `full` and `fast`. The [OpenAPI spec](/docs/api-reference/openapi-spec) describes them as:
+The **full** indexer stores the UID, flags, modification sequence and date of every message, and for Gmail the message ID and labels as well. It handles the notifications a server sends about deleted and changed messages as they arrive, and compares the stored entries with the mailbox on every sync.
 
-- `full`: Track every change, including deletions. Slower but complete
-- `fast`: Detect new messages only. Cheaper, but deletions and flag changes are missed
+The **fast** indexer stores only the UID that the next new message in a folder will get. Every message with that UID or a higher one is new. Notifications about deleted and changed messages are ignored, because there is nothing stored to compare them with.
 
-### Full Indexer (Default)
-
-The full indexer maintains a complete reference of all emails in each mailbox, stored in Redis.
-
-**How it works:**
-- Stores an entry for every message in each folder: UID, flags, MODSEQ, internal date, and for Gmail the email ID and labels
-- Compares the current mailbox state against the stored entries on each sync
-- Acts on untagged `EXPUNGE`, `VANISHED`, and `FETCH` responses from the server, so deletions and flag changes are detected as they happen
-
-**Capabilities:**
-
-| Event | Detected |
-|-------|----------|
-| New messages | Yes |
-| Deleted messages | Yes |
-| Flag changes (read/unread, starred, etc.) | Yes |
-| Message moves between folders | Yes (as delete + new) |
-
-**Trade-offs:**
-- Higher Redis memory usage (one entry per message)
-- Slower initial sync (every message is indexed)
-- Complete change detection
-
-**Best for:**
-- Applications that need to track all email changes
-- CRM integrations requiring deletion and flag sync
-- Full mailbox synchronization use cases
-
-### Fast Indexer
-
-The fast indexer only tracks the next expected UID (`UIDNEXT`) of each mailbox.
-
-**How it works:**
-- Stores the last known `UIDNEXT` for each folder
-- Detects new messages by looking for UIDs at or above the stored value
-- Ignores untagged `EXPUNGE` and `FETCH` responses, because there is no per-message index to compare them against
-
-**Capabilities:**
-
-| Event | Detected |
-|-------|----------|
-| New messages | Yes |
-| Deleted messages | No |
-| Flag changes (read/unread, starred, etc.) | No |
-| Message moves between folders | Partial (new in destination only) |
-
-**Trade-offs:**
-- Minimal Redis memory usage
-- Faster initial sync (no per-message fetch)
-- Limited change detection
-
-**Best for:**
-- Processing pipelines that only need new emails
-- High-volume accounts where storage is a concern
-- Feed-forward processing (AI analysis, archival)
-
-## Comparison
-
-| Feature | Full Indexer | Fast Indexer |
-|---------|--------------|--------------|
-| `messageNew` webhooks | Yes | Yes |
-| `messageDeleted` webhooks | Yes | No |
-| `messageUpdated` webhooks | Yes | No |
-| Redis storage | One entry per message | One value per folder |
-| Initial sync | Fetches every message | Reads the folder status only |
-
-## Configuration
+## Setting the Indexer
 
 ### Global Default
 
-Set the default indexer for new IMAP accounts with the [settings API](/docs/api/post-v-1-settings):
+Set the indexer that new accounts get with the [settings API](/docs/api/post-v-1-settings):
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "imapIndexer": "full"
   }'
 ```
 
-Or in the admin interface: **Configuration** > **Email processing**, card **IMAP accounts**, field **Indexing method**.
+In the admin interface it is **Indexing method** in the **IMAP accounts** card, under **Configuration** > **Email processing**.
 
-:::info[New Accounts Only]
-The indexer is copied onto the account when the account is created: an account registered without `imapIndexer` gets the global value at that moment, and keeps it. Changing the global default afterwards affects only accounts created later. To move an existing account to a different indexer, use the [flush API](/docs/api/put-v-1-account-account-flush) described below.
-:::
+The value is copied to an account when the account is registered. Changing the default later affects only accounts registered after that.
 
-### Per-Account Setting
+### New Account
 
-Set the indexer when creating an account:
+Send `imapIndexer` when you register the account. `notifyFrom` with a date in the past also reports the messages received since then as new:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
+    "name": "John Doe",
+    "email": "user@example.com",
+    "imapIndexer": "fast",
+    "notifyFrom": "2026-01-01T00:00:00.000Z",
     "imap": {
       "host": "imap.example.com",
       "port": 993,
       "secure": true,
       "auth": {
         "user": "user@example.com",
-        "pass": "password"
+        "pass": "password123"
       }
-    },
-    "imapIndexer": "fast"
+    }
   }'
 ```
 
-### Changing Indexer for Existing Account
+### Existing Account {#changing-indexer-for-existing-account}
 
-Use the [flush API](/docs/api/put-v-1-account-account-flush) to change the indexer for an existing account:
+An existing account changes its indexer through a [flush](/docs/accounts/managing-accounts#flushing-accounts), because the stored index has to be built again:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123/flush \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "flush": true,
@@ -143,88 +88,15 @@ curl -X PUT https://emailengine.example.com/v1/account/user123/flush \
   }'
 ```
 
-The response is `{"flush": true}`. The account is paused, its folder listing and per-folder index are deleted from Redis, the new indexer is stored, and the account resumes and rebuilds the index with the new strategy.
+The response is `{"flush": true}`. The account is paused for a few seconds while its index is deleted, then it reconnects, builds the new index, and sends [`accountInitialized`](/docs/webhooks/accountinitialized) again. Messages that are already in the mailbox are not reported as new, unless the request carries a `notifyFrom` date in the past.
 
-:::warning[Index Reset]
-A flush rebuilds the index from scratch. During re-indexing:
-- The account shows as `syncing` until the rebuild completes, then emits [`accountInitialized`](/docs/webhooks/accountinitialized) again
-- `notifyFrom` is reset to the time of the flush unless the request carries its own value, so messages that were already in the mailbox do not produce `messageNew` webhooks by default
-- Normal operations resume after the sync completes
-:::
+## Checking the Indexer of an Account
 
-## Use Cases
-
-### Email Processing Pipeline
-
-For pipelines that only process incoming emails (AI analysis, vector embeddings, archival):
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "pipeline-account",
-    "imapIndexer": "fast",
-    "notifyFrom": "2024-01-01T00:00:00.000Z",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": { "user": "user@example.com", "pass": "password" }
-    }
-  }'
-```
-
-### CRM Integration
-
-For CRM systems that need complete email sync including deletions:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "crm-account",
-    "imapIndexer": "full",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": { "user": "user@example.com", "pass": "password" }
-    }
-  }'
-```
-
-### Processing Existing Emails
-
-To trigger webhooks for existing emails (for example, an initial data import), flush the account with a `notifyFrom` in the past:
-
-```bash
-curl -X PUT https://emailengine.example.com/v1/account/user123/flush \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "flush": true,
-    "notifyFrom": "1970-01-01T00:00:00.000Z"
-  }'
-```
-
-This triggers `messageNew` webhooks for every message in the account that is newer than `notifyFrom`, which for this value means all of them.
-
-## Monitoring
-
-Check the current indexer setting for an account:
-
-```bash
-curl https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-The response includes the `imapIndexer` field showing the active strategy.
+[`GET /v1/account/{account}`](/docs/api/get-v-1-account-account) returns the indexer of an IMAP account as `imapIndexer`.
 
 ## See Also
 
-- [Managing accounts](/docs/accounts/managing-accounts) - Account creation, updates, and the account lifecycle
-- [Continuous Email Processing](/docs/receiving/continuous-processing) - Building email processing pipelines
-- [Webhooks](/docs/webhooks/overview) - Webhook event reference
-- [Flush API](/docs/api/put-v-1-account-account-flush) - API reference for flush operations
+- [Managing accounts](/docs/accounts/managing-accounts) - Registering, flushing and updating accounts
+- [Continuous email processing](/docs/receiving/continuous-processing) - Building a pipeline on `messageNew` webhooks
+- [Performance tuning](/docs/advanced/performance-tuning) - Other ways to lower the load of large mailboxes
+- [Webhooks overview](/docs/webhooks/overview) - The events an account sends

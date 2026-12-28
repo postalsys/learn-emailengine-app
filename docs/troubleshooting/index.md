@@ -6,53 +6,67 @@ sidebar_position: 1
 
 # Troubleshooting EmailEngine
 
-What to check when EmailEngine, an account, a webhook, or a submission is not behaving. The API calls below use `https://emailengine.example.com` for the instance and `TOKEN` for an access token; replace both.
+What to check when EmailEngine, a webhook or a group of accounts does not work. For a single account that does not connect or sync, start from [Account troubleshooting](/docs/accounts/troubleshooting).
 
-:::tip[Quick Diagnostic]
+The API calls on this page use `https://emailengine.example.com` for the instance and `TOKEN` for an access token; replace both. The log commands are for a SystemD service. With Docker, read `docker logs emailengine` instead, and with Docker Compose, `docker compose logs emailengine`.
 
-1. Check the health endpoint: `curl https://emailengine.example.com/health`
-2. Check the logs: `journalctl -u emailengine -n 100` or `docker logs emailengine`
-3. Check Redis: `redis-cli ping`
-4. Open the account in the admin interface and read its state and last error
+Where a solution names an environment variable, set it where the service gets its configuration, such as the [environment file](/docs/deployment/systemd#3-write-the-environment-file) of the systemd unit or the `environment` section of the Compose file, and restart EmailEngine.
 
-:::
+## Start Here
 
-## Quick Diagnostic Checklist
+1. **Is it running?** The health check needs no token, and answers `{"success":true}` when the workers and Redis are up. Otherwise the error names what is missing:
 
-Use this checklist for initial troubleshooting:
+   ```bash
+   curl https://emailengine.example.com/health
+   ```
 
-- [ ] EmailEngine service is running
-- [ ] Redis is running and accessible
-- [ ] Redis has available memory
-- [ ] Network connectivity to IMAP/SMTP servers
-- [ ] Firewall not blocking required ports
-- [ ] Valid credentials for email accounts
-- [ ] OAuth2 tokens not expired
-- [ ] Sufficient disk space
-- [ ] System has adequate RAM
-- [ ] No conflicting processes on ports
+2. **What needs attention?** Since v2.99.0 the instance health lists the problems EmailEngine knows about, among them a missing license, stopped workers, paused queues, failing webhooks, and OAuth2 applications whose requests are refused:
 
-## Common Issues by Category
+   ```bash
+   curl https://emailengine.example.com/v1/instance/health \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '{status, issues}'
+   ```
 
-### Connection Issues
+   ```json
+   {
+     "status": "error",
+     "issues": [
+       {
+         "area": "oauth2Apps",
+         "severity": "error",
+         "message": "Token requests of 1 OAuth2 application are refused"
+       }
+     ]
+   }
+   ```
 
-#### EmailEngine Won't Start
+3. **Which accounts have a problem?** Click **Needs attention** on the dashboard, or count the accounts by state:
+
+   ```bash
+   curl https://emailengine.example.com/v1/stats \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.connections'
+   ```
+
+4. **What do the logs say?** Errors have level 50, and fatal errors level 60:
+
+   ```bash
+   journalctl -u emailengine --since "1 hour ago" -o cat | grep -E '"level":(50|60)'
+   ```
+
+## Startup Issues
+
+### EmailEngine Won't Start
 
 **Symptom:** Service fails to start or exits immediately
 
 **Diagnostic steps:**
 
 ```bash
-# Check if process is running
-ps aux | grep emailengine
-
-# Check logs
+# The last log lines name the reason
 journalctl -u emailengine -n 50
-# Or for Docker
-docker logs emailengine
 
-# Check the installed version
-emailengine version
+# With Docker
+docker logs --tail 50 emailengine
 ```
 
 **Common causes and solutions:**
@@ -94,12 +108,11 @@ emailengine version
    **Solution:**
 
    ```bash
-   # Find process using port
-   sudo lsof -i :3000
-   sudo netstat -tulpn | grep :3000
+   # Find the process that uses the port
+   sudo ss -ltnp 'sport = :3000'
 
-   # Kill process or use different port
-   export EENGINE_PORT=3001
+   # Or run EmailEngine on another port
+   EENGINE_PORT=3001
    ```
 
    `EENGINE_HOST` changes the bind address the same way. The built-in SMTP server, which starts on `127.0.0.1:2525`, and the IMAP proxy are separate listeners with their own port settings.
@@ -126,7 +139,7 @@ emailengine version
 
    The packaged builds (Docker image, macOS installer, Linux and Windows binaries) bundle their own Node.js runtime.
 
-#### EmailEngine Hangs Instead of Exiting
+### EmailEngine Hangs Instead of Exiting
 
 **Symptom:** after a fatal error, or when it is told to stop, the EmailEngine process stays alive but does nothing. It uses no CPU, writes no further log lines and no longer answers the API, and because it never exits, Docker or systemd does not restart it.
 
@@ -140,14 +153,15 @@ emailengine version
 # npm global install
 node --no-concurrent-recompilation --no-concurrent-sparkplug "$(which emailengine)"
 
-# Source checkout, from its directory
-node --no-concurrent-recompilation --no-concurrent-sparkplug server.js
+# Source installation in /opt/emailengine
+cd /opt/emailengine
+node --no-concurrent-recompilation --no-concurrent-sparkplug --env-file=.env app/server.js
 ```
 
 ```ini
 [Service]
-# Replaces ExecStart=/usr/bin/npm start
-ExecStart=/usr/bin/node --no-concurrent-recompilation --no-concurrent-sparkplug server.js
+# Replaces ExecStart=/usr/bin/node app/server.js
+ExecStart=/usr/bin/node --no-concurrent-recompilation --no-concurrent-sparkplug app/server.js
 ```
 
 For Docker, replace the container's command; the image's entrypoint stays as it is:
@@ -155,7 +169,7 @@ For Docker, replace the container's command; the image's entrypoint stays as it 
 ```bash
 docker run -d \
   --name emailengine \
-  -p 3000:3000 \
+  -p 127.0.0.1:3000:3000 \
   -e EENGINE_REDIS="redis://redis-host:6379/8" \
   postalsys/emailengine:v2 \
   node --no-concurrent-recompilation --no-concurrent-sparkplug /emailengine/server.js
@@ -178,20 +192,51 @@ The prebuilt binaries cannot take these flags.
 
 The workaround has a cost. Every thread then compiles its code itself instead of in the background, so it runs slower until that code is optimized: parsing messages on two CPUs took about 35% longer at first, and the difference fell to about 5% as the code warmed up. Use it on an instance that has shown this hang, and drop it once a Node.js release carries the fix.
 
-#### Accounts Stay Disconnected
+## API and Admin Interface Issues
+
+### API Requests Are Refused
+
+**Symptom:** Every API request, or every request for one account, answers with an error
+
+The `code` in the response body names the reason:
+
+| Status | `code` | Reason | What to do |
+| --- | --- | --- | --- |
+| 401 | `InvalidToken`, or none | The access token is missing, wrong or expired | [Create a token](/docs/api-reference/access-tokens#creating-tokens) and send it as `Authorization: Bearer TOKEN` |
+| 403 | `LicenseRequired` | No license is registered, or the trial has ended | [Activate a license](/docs/licensing#activate-a-license) |
+| 403 | `ESubscriptionSuspended` | EmailEngine is paused by its license, for example over an unpaid invoice | Open the **License** page, which says why and how to resume. See [Payment window](/docs/licensing#payment-window) |
+| 403 | `EAccountLimit` | The account is above the number of accounts the license allows | Delete an older account, or move to a larger plan. See [Limited licenses](/docs/licensing#limited-licenses-developer-plan-and-starter) |
+
+[Error codes](/docs/api-reference/error-codes) lists the other codes. Since v2.97.0 every response carries an `X-Request-Id` header. The log records of the request have the same value in `req.id`:
+
+```bash
+journalctl -u emailengine | grep "b7898922-f03d-4231-9e83-92f96ca8ea5c"
+```
+
+### Admin Pages Load Without Their Scripts
+
+**Symptom:** Behind a CDN or proxy, admin pages render but buttons, forms and the account picker do nothing, and the browser console reports Content-Security-Policy violations
+
+**Cause:** Since v2.79.9 the admin pages carry a nonce-based Content-Security-Policy, and a CDN feature that rewrites the HTML (Cloudflare Rocket Loader, for example) re-creates the script elements without the nonce, so the browser refuses them.
+
+**Solution:** turn the rewriting feature off for the hostname EmailEngine is served from. `EENGINE_CSP_MODE=report-only` shows what the policy would block without blocking it, and `EENGINE_CSP_MODE=off` restores the pre-v2.79.9 behavior at the cost of the protection. See [CDNs that rewrite the page](/docs/deployment/security#csp-and-html-rewriting).
+
+## Account Connection Issues
+
+### Accounts Stay Disconnected
 
 **Symptom:** Most or all accounts show `disconnected` or `connectError` and do not recover
 
 **Diagnostic steps:**
 
 ```bash
-# Check every account's state
-curl https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer TOKEN" | jq '.accounts[] | {account, state}'
+# List the accounts that cannot connect, with the reason
+curl "https://emailengine.example.com/v1/accounts?state=connectError" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.accounts[] | {account, state, lastError}'
 
 # Check one account
 curl https://emailengine.example.com/v1/account/user@example.com \
-  -H "Authorization: Bearer TOKEN" | jq '{state, lastError, authFailureDisabledAt}'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '{state, lastError, authFailureDisabledAt}'
 
 # Check logs for connection errors
 journalctl -u emailengine | grep -i "ECONNREFUSED\|ETIMEDOUT\|ENOTFOUND"
@@ -227,12 +272,12 @@ journalctl -u emailengine | grep -i "ECONNREFUSED\|ETIMEDOUT\|ENOTFOUND"
    **Test IMAP connection:**
 
    ```bash
-   # Test IMAP host reachability
-   telnet imap.gmail.com 993
-   openssl s_client -connect imap.gmail.com:993
+   # IMAP over TLS: a greeting that starts with "* OK" means the server is reachable.
+   # Press Ctrl+C to close the connection
+   openssl s_client -connect imap.gmail.com:993 -crlf -quiet
 
-   # Test SMTP
-   telnet smtp.gmail.com 587
+   # SMTP with STARTTLS
+   openssl s_client -connect smtp.gmail.com:587 -starttls smtp -crlf -quiet
    ```
 
    **Check firewall:**
@@ -264,82 +309,38 @@ journalctl -u emailengine | grep -i "ECONNREFUSED\|ETIMEDOUT\|ENOTFOUND"
 
    ```bash
    # Increase IMAP worker threads
-   export EENGINE_WORKERS=8
-
-   # Check resource usage
-   top -p $(pgrep -f emailengine | head -1)
+   EENGINE_WORKERS=8
    ```
 
-5. **The server accepted the login but could not serve the mailbox**
+If a single account is affected, or the accounts of one provider, start from [Account troubleshooting](/docs/accounts/troubleshooting#problems-by-state). It explains each state, among them `unset`, which an account reaches when EmailEngine has [switched it off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) after three days of rejected logins.
 
-   Since v2.80.1 a login the server could not complete for a reason of its own is reported as `connectError`, not `authenticationError`: an RFC 5530 `[UNAVAILABLE]`, `[SERVERBUG]`, `[INUSE]` or `[LIMIT]` response, or Exchange Online's `User is authenticated but not connected.`, which it also answers permanently when IMAP is disabled for the mailbox. One `connectError` webhook carries the server's text, `lastError.response` on the account holds it, and the reconnect loop keeps retrying. For the Exchange Online case, enable IMAP for the mailbox or move the account to the Graph API backend.
+### IMAP Connection Timeouts
 
-#### Account Switched Off After Authentication Failures
+**Symptom:** Accounts connect, but the connections time out often
 
-**Symptom:** An account shows `unset` in the API and a **Syncing switched off** badge in the accounts list, and `PUT /v1/account/{account}/reconnect` returns `{"reconnect": false}`
-
-When credentials keep being rejected for longer than `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME` (3 days by default), EmailEngine stops connecting the account rather than retrying a dead password or grant forever.
-
-**Diagnostic:**
+**Diagnostic:** measure the network path from the host EmailEngine runs on, and [record the log of one affected account](/docs/accounts/troubleshooting#the-account-log) to see which command the server did not answer:
 
 ```bash
-curl https://emailengine.example.com/v1/account/user@example.com \
-  -H "Authorization: Bearer TOKEN" | jq '{state, authFailureDisabledAt, disabled: .imap.disabled}'
-```
-
-`authFailureDisabledAt` (since v2.79.4) is the time EmailEngine switched the account off. It is `null` when the operator disabled the account deliberately, in which case `imap.disabled` is the setting to clear. To find every parked account at once, the same field is on each entry of `GET /v1/accounts`.
-
-**Solution:** supply working credentials, or resume with the stored ones. Re-authorizing an OAuth2 account, saving new IMAP settings, or **Resume syncing** on the account page all lift it; which forms of `PUT /v1/account/{account}` count has changed between releases. [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) is the canonical description of the mechanism, the recovery paths and the per-version differences, and [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) is the setting behind the window.
-
-#### IMAP Connection Timeouts
-
-**Symptom:** Accounts connect but frequently time out
-
-**Diagnostic:**
-
-```bash
-# Enable protocol logging (writes the raw IMAP conversation, credentials included)
-export EENGINE_LOG_RAW=true
-export EENGINE_LOG_LEVEL=trace
-
-# Check logs for timeouts
-journalctl -u emailengine | grep -i timeout
-
-# Measure network latency
-ping imap.gmail.com
-traceroute imap.gmail.com
+# Latency and packet loss on the way to the server
+mtr --report --report-cycles 100 imap.gmail.com
 ```
 
 **Solutions:**
 
-1. **Raise the IMAP socket timeout:**
+1. **Raise the IMAP socket timeout** for servers that are slow to answer:
 
    ```bash
    # Milliseconds or a duration string; unset by default
-   export EENGINE_IMAP_SOCKET_TIMEOUT=120s
+   EENGINE_IMAP_SOCKET_TIMEOUT=120s
    ```
 
-2. **Check network quality:**
+2. **Route the accounts through a proxy** if the direct path is the problem, with the `proxy` field shown above
 
-   ```bash
-   # Test packet loss
-   mtr -c 100 imap.gmail.com
+3. **Look for a firewall or load balancer that drops idle connections** when the interval between the drops is always the same. See [The account reconnects every few minutes](/docs/accounts/troubleshooting#idle-timeout-issues)
 
-   # Check firewall interference
-   sudo iptables -L -v
-   ```
+## OAuth2 Authentication Issues
 
-3. **Route through a proxy if the direct path is the problem:**
-
-   ```json
-   {
-     "proxy": "socks5://proxy.example.com:1080"
-   }
-   ```
-
-### OAuth2 Authentication Issues
-
-#### OAuth2 Flow Fails
+### OAuth2 Flow Fails
 
 **Symptom:** OAuth2 authentication page shows error or redirect fails
 
@@ -348,11 +349,11 @@ traceroute imap.gmail.com
 ```bash
 # List OAuth2 applications
 curl https://emailengine.example.com/v1/oauth2 \
-  -H "Authorization: Bearer TOKEN" | jq '.'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.'
 
 # Check one application (use the app ID from the listing)
 curl https://emailengine.example.com/v1/oauth2/AAABhaBPHscAAAAH \
-  -H "Authorization: Bearer TOKEN" | jq '.'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.'
 
 # Check that the provider's token endpoint is reachable
 curl -I https://oauth2.googleapis.com/token
@@ -373,33 +374,13 @@ The `curl` check tests the host's direct path. EmailEngine itself sends OAuth2 t
 
 2. **Incorrect redirect URI**
 
-   **Solution:**
+   The redirect URI is built from the **Service URL** (`serviceUrl`), which is set on **Configuration > General**. For `https://emailengine.example.com` it is `https://emailengine.example.com/oauth`, and the provider has to have exactly this address registered. See [Redirect URL does not match](/docs/accounts/troubleshooting#redirect_uri_mismatch-error).
 
-   Set EmailEngine's service URL correctly - it is the `serviceUrl` setting (set on **Configuration > General** in the admin interface, or via the `EENGINE_SETTINGS` JSON), not a standalone environment variable. The OAuth2 redirect URI is derived from it.
+3. **Missing scopes**
 
-   ```bash
-   # Provide serviceUrl through prepared settings
-   export EENGINE_SETTINGS='{"serviceUrl":"https://emailengine.example.com"}'
+   The provider has to allow every scope that the application requests. The page of the application lists them in the **Access and scopes** card, and [OAuth2 scopes](/docs/accounts/oauth2-setup#oauth2-scopes) says which ones each kind of connection needs.
 
-   # Verify the redirect URI registered in the OAuth2 provider
-   # Should match: https://emailengine.example.com/oauth
-   ```
-
-3. **OAuth2 scopes insufficient**
-
-   The scopes EmailEngine requests depend on the application's base scope. The provider console has to allow them:
-
-   **Gmail:**
-
-   - IMAP backend: `https://mail.google.com/`
-   - Gmail API backend: `https://www.googleapis.com/auth/gmail.modify`
-
-   **Microsoft 365** (the global cloud; the GCC High, DoD, and China clouds use their own hostnames for the same scopes):
-
-   - IMAP backend: `https://outlook.office.com/IMAP.AccessAsUser.All`, `https://outlook.office.com/SMTP.Send`, `offline_access`, `openid`, `profile`
-   - Graph API backend: `https://graph.microsoft.com/Mail.ReadWrite`, `https://graph.microsoft.com/Mail.Send`, `https://graph.microsoft.com/User.Read`, `offline_access`
-
-#### Token Refresh Fails
+### Token Refresh Fails
 
 **Symptom:** Accounts work initially but stop after token expiry
 
@@ -408,7 +389,7 @@ The `curl` check tests the host's direct path. EmailEngine itself sends OAuth2 t
 ```bash
 # Check token expiry
 curl https://emailengine.example.com/v1/account/user@example.com \
-  -H "Authorization: Bearer TOKEN" | jq '.oauth2 | {expires, scope, provider}'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.oauth2 | {expires, scope, provider}'
 
 # Check logs for refresh errors
 journalctl -u emailengine | grep -i "refresh\|invalid_grant"
@@ -419,42 +400,54 @@ journalctl -u emailengine | grep -i "refresh\|invalid_grant"
 1. **Refresh token expired or revoked:**
 
    - Re-authorize the account
-   - An account that has been failing for three days is switched off; see [Account switched off after authentication failures](#account-switched-off-after-authentication-failures)
+   - An account that has been failing for three days is [switched off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures)
 
-2. **OAuth2 app disabled:**
+2. **Client secret expired, or the application was disabled:**
 
-   - Verify app status in provider console
-   - Check for security alerts
+   - This fails every account of the application at once. Check the application and its secret at the provider
+   - A Microsoft client secret has an end date. EmailEngine warns before it passes since v2.96.0; see [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry)
 
 3. **Encryption secret changed:**
    - Tokens encrypted with the previous `EENGINE_SECRET` cannot be decrypted with the new one
    - Restore the previous secret, or re-encrypt the data with `emailengine encrypt` as described in [Secret encryption](/docs/deployment/encryption#changing-encryption-secret), before re-authorizing every account
 
-### Webhook Delivery Issues
+## Webhook Delivery Issues
 
-#### Webhooks Not Delivered
+### Webhooks Not Delivered
 
-**Symptom:** Events occur but webhooks aren't received
+**Symptom:** Something happens in a mailbox, but your application receives no webhook
 
-**Diagnostic:**
+**Diagnostic steps:**
 
-```bash
-# Check webhook configuration
-curl https://emailengine.example.com/v1/settings?webhooks=true\&webhooksEnabled=true\&webhookEvents=true \
-  -H "Authorization: Bearer TOKEN"
+1. Check that webhooks are on, that a URL is set, and that the event is selected:
 
-# Check webhook queue
-curl https://emailengine.example.com/v1/settings/queue/notify \
-  -H "Authorization: Bearer TOKEN"
+   ```bash
+   curl "https://emailengine.example.com/v1/settings?webhooks=true&webhooksEnabled=true&webhookEvents=true" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+   ```
 
-# Test webhook endpoint
-curl -X POST https://your-app.com/webhooks \
-  -H "Content-Type: application/json" \
-  -d '{"test": true}'
+2. Send a test to the global webhook URL (since v2.86.0). The response says whether the receiver accepted it, and why not:
 
-# Check logs
-journalctl -u emailengine | grep -i webhook
-```
+   ```bash
+   curl -X POST https://emailengine.example.com/v1/webhooks/test \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"event": "test"}'
+   ```
+
+   The admin interface has the same test as **Send test webhook** on **Configuration > Webhooks**.
+
+3. List the deliveries that failed for good (since v2.86.0), and those that wait for another attempt (since v2.99.0). Each entry says why the last attempt failed:
+
+   ```bash
+   curl https://emailengine.example.com/v1/webhooks/failed \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.deliveries'
+
+   curl "https://emailengine.example.com/v1/webhooks/queued?state=delayed" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.deliveries'
+   ```
+
+   Once the receiver works, [retry a failed delivery](/docs/api/post-v-1-webhooks-failed-delivery-retry), or use the **Failed** tab of the webhooks queue under **Queues** in the admin interface.
 
 **Common causes:**
 
@@ -462,122 +455,99 @@ journalctl -u emailengine | grep -i webhook
 
    `webhookEvents` is an allowlist with no default: with nothing selected, nothing is delivered. `["*"]` selects every event.
 
-   **Solution:**
-
    ```bash
    curl -X POST https://emailengine.example.com/v1/settings \
-     -H "Authorization: Bearer TOKEN" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"webhooks": "https://your-app.com/webhooks", "webhooksEnabled": true, "webhookEvents": ["*"]}'
+     -d '{
+       "webhooks": "https://your-app.com/webhooks",
+       "webhooksEnabled": true,
+       "webhookEvents": ["*"]
+     }'
    ```
 
-2. **Webhook endpoint unreachable**
+2. **The receiver cannot be reached**
 
-   **Test from EmailEngine server:**
+   Test the connection from the server EmailEngine runs on. In a container, `localhost` is the container itself and not the host:
 
    ```bash
    curl -I https://your-app.com/webhooks
-
-   # Check DNS
-   nslookup your-app.com
-
-   # Check firewall
-   telnet your-app.com 443
    ```
 
-3. **Webhook timeout**
+3. **The receiver is too slow**
 
-   Each delivery attempt is capped at 30 seconds. A receiver that needs longer than that has to acknowledge first and do the work afterwards. If the endpoint is genuinely slow and you cannot change it, raise the cap at startup:
+   A delivery attempt ends after 30 seconds. Answer first and do the work afterwards. If you cannot change the receiver, raise the limit at startup with `EENGINE_WEBHOOK_TIMEOUT=60s`.
 
-   ```bash
-   EENGINE_WEBHOOK_TIMEOUT=60s
-   ```
+4. **The certificate of the receiver is not valid**
 
-   A failed delivery is retried with exponential backoff: 10 attempts in total, the first retry after 5 seconds, by default. Since v2.86.0 the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings (**Configuration > Webhooks**) change both; a change applies to events queued after it.
-
-4. **TLS certificate issues**
-
-   The webhook destination's certificate has to validate against the system's trust store. Check the chain the endpoint serves:
+   The certificate has to validate, and no setting turns this off for webhooks. Check the chain the endpoint serves, and fix it at the endpoint:
 
    ```bash
    openssl s_client -connect your-app.com:443 -servername your-app.com
    ```
 
-   A self-signed or incomplete chain is fixed at the endpoint; there is no setting that disables verification for webhooks.
+5. **EmailEngine refuses the destination**
 
-5. **Destination refused by EmailEngine**
+   `EEGRESSBLOCKED` means that the address is blocked, by default the link-local range that cloud providers use for instance metadata. `EREDIRECTNOTFOLLOWED` means that the endpoint answered with a redirect. Neither is retried. Set the webhook URL to the final address of the endpoint, or adjust `EENGINE_WEBHOOK_EGRESS_POLICY`; see [Blocked destinations and redirects](/docs/webhooks/overview#blocked-destinations-and-redirects).
 
-   The webhook error flag on the account or configuration page shows `EEGRESSBLOCKED` (the destination resolves to a blocked address, by default the link-local range used by cloud instance metadata) or `EREDIRECTNOTFOLLOWED` (the endpoint answered with a redirect, which is not followed).
+A failed delivery is attempted 10 times in total by default, with growing delays. [Delivery and Retries](/docs/webhooks/overview#delivery-and-retries) describes the schedule and the settings that change it.
 
-   **Solution:** point the webhook at the endpoint's final, routable URL, or adjust `EENGINE_WEBHOOK_EGRESS_POLICY`. See [Blocked destinations and redirects](/docs/webhooks/overview#blocked-destinations-and-redirects).
+### Webhooks Delayed
 
-#### Webhooks Delayed
+**Symptom:** Webhooks arrive, but long after the event
 
-**Symptom:** Webhooks delivered but with significant delay
-
-**Diagnostic:**
+**Diagnostic:** read the state of the webhook queue:
 
 ```bash
-# Check queue status
 curl https://emailengine.example.com/v1/settings/queue/notify \
-  -H "Authorization: Bearer TOKEN" | jq
-
-# Check backlog (the key prefix is empty unless EENGINE_REDIS_PREFIX is set)
-redis-cli LLEN "bull:notify:wait"
-
-# Monitor webhook processing
-journalctl -u emailengine -f | grep webhook
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-A growing `waiting` count means deliveries are being produced faster than they complete, so the fix is either fewer or cheaper deliveries, or more of them at once.
+```json
+{
+  "queue": "notify",
+  "jobs": {
+    "active": 1,
+    "delayed": 0,
+    "paused": 0,
+    "waiting": 1250
+  },
+  "paused": false
+}
+```
 
-**Solutions:**
+**Common causes:**
 
-1. **Deliver in parallel:**
-
-   One webhook worker processes one delivery at a time by default. Total concurrency is workers times per-worker concurrency:
-
-   ```bash
-   # 4 webhook worker threads
-   EENGINE_WORKERS_WEBHOOKS=4
-
-   # each handling 2 deliveries at a time, so 8 in flight
-   EENGINE_NOTIFY_QC=2
-   ```
-
-   Raise this only as far as the receiving endpoint can absorb; a slow receiver saturates at its own rate whatever EmailEngine does. [Webhook configuration](/docs/advanced/performance-tuning#webhook-configuration) has the sizing guidance.
-
-2. **Reduce the webhook payload:**
-
-   - Turn off `notifyText` and `notifyAttachments` on **Configuration > Webhooks**
-   - Fetch content on demand through the API instead
-
-3. **Deliver fewer events:**
-
-   - Narrow `webhookEvents` from `["*"]` to the events the integration acts on
-   - Check Redis latency, which is added to every queue operation
-
-   Confirm the queue is not paused at all. `GET /v1/settings/queue/notify` reports `paused`; resume it with:
+1. **The queue is paused** (`paused` is `true`). Resume it:
 
    ```bash
    curl -X PUT https://emailengine.example.com/v1/settings/queue/notify \
-     -H "Authorization: Bearer TOKEN" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"paused": false}'
    ```
 
-### Performance Issues
+2. **Deliveries are paused for one receiver** (`delayed` grows). After an attempt that timed out or was slow, or when the receiver answered with `Retry-After`, EmailEngine holds every delivery to that receiver for up to 5 minutes; see [Pauses for a slow or busy receiver](/docs/webhooks/overview#pauses-for-a-slow-or-busy-receiver). Make the receiver answer faster.
 
-#### High Memory Usage
+3. **More events are produced than delivered** (`waiting` grows). One delivery runs at a time by default. Run more in parallel, as far as the receiver can take it; the total is the number of workers times the concurrency of each:
+
+   ```bash
+   # 4 webhook workers with 2 deliveries each: 8 at a time
+   EENGINE_WORKERS_WEBHOOKS=4
+   EENGINE_NOTIFY_QC=2
+   ```
+
+   You can also send fewer events by narrowing `webhookEvents`, and smaller ones by turning off `notifyText` and `notifyAttachments`. [Webhook configuration](/docs/advanced/performance-tuning#webhook-configuration) has sizing guidance.
+
+## Performance Issues
+
+### High Memory Usage
 
 **Symptom:** EmailEngine consumes excessive RAM
 
 **Diagnostic:**
 
 ```bash
-# Check memory usage
-ps aux | grep emailengine
-
 # Check the Node.js heap through the Prometheus metrics endpoint.
 # The token needs the "metrics" scope, which only the admin interface and
 # `emailengine tokens issue` can grant.
@@ -586,7 +556,7 @@ curl https://emailengine.example.com/metrics \
 
 # Check account count
 curl https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer TOKEN" | jq '.total'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.total'
 ```
 
 **Solutions:**
@@ -608,7 +578,7 @@ curl https://emailengine.example.com/v1/accounts \
 
    This is the young generation of each thread growing during startup, which on Node.js 24 is four times the size it was on Node.js 22. Releases since v2.85.0 cap it in the Docker image and the prebuilt binaries; on an npm or source install, or a Docker container started with its own `NODE_OPTIONS`, set `--max-semi-space-size=16`. See [Node.js heap](/docs/advanced/performance-tuning#the-young-generation).
 
-#### Slow Performance
+### Slow Performance
 
 **Symptom:** API requests slow, UI sluggish
 
@@ -627,7 +597,7 @@ top
 
 # Test API performance
 time curl https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Solutions:**
@@ -647,7 +617,7 @@ time curl https://emailengine.example.com/v1/accounts \
 
    ```bash
    # One IMAP worker thread per CPU core
-   export EENGINE_WORKERS=cpus
+   EENGINE_WORKERS=cpus
    ```
 
    [Performance tuning](/docs/advanced/performance-tuning) covers how many accounts a thread can carry.
@@ -662,19 +632,9 @@ time curl https://emailengine.example.com/v1/accounts \
    redis-cli SLOWLOG GET 10
    ```
 
-### Admin Interface Issues
+## Email Sync Issues
 
-#### Admin Pages Load Without Their Scripts
-
-**Symptom:** Behind a CDN or proxy, admin pages render but buttons, forms and the account picker do nothing, and the browser console reports Content-Security-Policy violations
-
-**Cause:** Since v2.79.9 the admin pages carry a nonce-based Content-Security-Policy, and a CDN feature that rewrites the HTML (Cloudflare Rocket Loader, for example) re-creates the script elements without the nonce, so the browser refuses them.
-
-**Solution:** turn the rewriting feature off for the hostname EmailEngine is served from. `EENGINE_CSP_MODE=report-only` shows what the policy would block without blocking it, and `EENGINE_CSP_MODE=off` restores the pre-v2.79.9 behavior at the cost of the protection. See [CDNs that rewrite the page](/docs/deployment/security#csp-and-html-rewriting).
-
-### Email Sync Issues
-
-#### Messages Not Syncing
+### Messages Not Syncing
 
 **Symptom:** New emails don't appear in EmailEngine
 
@@ -683,11 +643,11 @@ time curl https://emailengine.example.com/v1/accounts \
 ```bash
 # Check account state
 curl https://emailengine.example.com/v1/account/user@example.com \
-  -H "Authorization: Bearer TOKEN" | jq '.state'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.state'
 
 # Request a sync
 curl -X PUT https://emailengine.example.com/v1/account/user@example.com/sync \
-  -H "Authorization: Bearer TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"sync": true}'
 
@@ -703,7 +663,7 @@ journalctl -u emailengine | grep -i "sync\|idle"
 
 2. **The account shows `connected` but new messages in the main mailbox stop arriving (IMAP):**
 
-   Some servers keep the primary connection alive while its view of the mailbox stops moving. Since v2.82.0 `EENGINE_IMAP_STALE_CHECK_INTERVAL` (for example `1h`, off when unset) makes the resync pass compare the server's counter with what the primary connection has seen, and reconnects it when it has fallen behind. See [New messages stop arriving while the account shows connected](/docs/accounts/troubleshooting#new-messages-stop-arriving-while-the-account-shows-connected).
+   Some servers keep the primary connection alive while its view of the mailbox stops moving. EmailEngine checks for this by default only on servers known to need it. Turn the check on for the others with `EENGINE_IMAP_STALE_CHECK_INTERVAL` (since v2.82.0); see [New messages stop arriving while the account shows connected](/docs/accounts/troubleshooting#new-messages-stop-arriving-while-the-account-shows-connected).
 
 3. **Single messages missing on a Microsoft Graph account:**
 
@@ -717,7 +677,7 @@ journalctl -u emailengine | grep -i "sync\|idle"
    - Check the account's `path` setting, which lists the folders EmailEngine syncs; `"*"` means all of them
    - Add the folder, or set `path` to `"*"`
 
-#### Deleted Messages Re-appear
+### Deleted Messages Reappear
 
 **Symptom:** Deleted emails come back after sync, or turn up under a different message ID
 
@@ -728,197 +688,69 @@ journalctl -u emailengine | grep -i "sync\|idle"
 ```bash
 # Find the Trash folder
 curl https://emailengine.example.com/v1/account/user123/mailboxes \
-  -H "Authorization: Bearer TOKEN" | jq '.mailboxes[] | select(.specialUse=="\\Trash")'
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '.mailboxes[] | select(.specialUse=="\\Trash")'
 
 # Delete outright, wherever the message currently is (IMAP accounts only)
 curl -X DELETE "https://emailengine.example.com/v1/account/user123/message/AAAAAQAACnA?force=true" \
-  -H "Authorization: Bearer TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 `force` has no effect on a Gmail API account: those always move the message to Trash.
 
-## Step-by-Step Diagnostic Procedures
-
-### Procedure 1: Complete Health Check
-
-```bash
-#!/bin/bash
-echo "=== EmailEngine Health Check ==="
-
-# 1. Check service
-echo "1. Service status:"
-systemctl is-active emailengine
-
-# 2. Check Redis
-echo "2. Redis status:"
-redis-cli ping
-
-# 3. Check health endpoint
-echo "3. Health endpoint:"
-curl -s https://emailengine.example.com/health | jq
-
-# 4. Check memory
-echo "4. Redis memory:"
-redis-cli INFO memory | grep -E "used_memory_human|maxmemory_human"
-
-# 5. Check accounts
-echo "5. Account status:"
-curl -s https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer TOKEN" | \
-  jq '[.accounts[] | {account: .account, state: .state}]'
-
-# 6. Check logs for errors
-echo "6. Recent errors:"
-journalctl -u emailengine --since "5 minutes ago" | grep '"level":50'
-```
-
-### Procedure 2: Network Connectivity Test
-
-```bash
-#!/bin/bash
-echo "=== Network Connectivity Test ==="
-
-# Test IMAP
-echo "Testing IMAP (Gmail):"
-timeout 5 bash -c "</dev/tcp/imap.gmail.com/993" && echo "OK" || echo "FAILED"
-
-# Test SMTP
-echo "Testing SMTP (Gmail):"
-timeout 5 bash -c "</dev/tcp/smtp.gmail.com/587" && echo "OK" || echo "FAILED"
-
-# Test Redis
-echo "Testing Redis:"
-redis-cli ping
-
-# Test webhook endpoint
-echo "Testing webhook:"
-curl -I -s https://your-app.com/webhooks | head -1
-```
-
-### Procedure 3: Account Connection Test
-
-```bash
-#!/bin/bash
-ACCOUNT="user@example.com"
-TOKEN="your-api-token"
-
-echo "=== Account Connection Test ==="
-
-# 1. Get account info
-echo "1. Account info:"
-curl -s "https://emailengine.example.com/v1/account/$ACCOUNT" \
-  -H "Authorization: Bearer $TOKEN" | jq '{state, lastError, authFailureDisabledAt}'
-
-# 2. Request a reconnect (answers {"reconnect": false} for an account that was switched off)
-echo "2. Testing reconnection:"
-curl -X PUT "https://emailengine.example.com/v1/account/$ACCOUNT/reconnect" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"reconnect": true}'
-
-# 3. Wait and check
-sleep 10
-echo "3. New state:"
-curl -s "https://emailengine.example.com/v1/account/$ACCOUNT" \
-  -H "Authorization: Bearer $TOKEN" | jq '.state'
-```
-
-## Log Analysis Tips
+## Reading the Logs
 
 EmailEngine writes one JSON object per line. `level` is numeric: 30 is info, 40 warning, 50 error, 60 fatal.
 
-### Useful Log Commands
-
 ```bash
-# View logs in real-time
-journalctl -u emailengine -f
+# Follow the log
+journalctl -u emailengine -f -o cat
 
-# Last 100 lines
-journalctl -u emailengine -n 100
+# Entries of one account
+journalctl -u emailengine -o cat | grep '"account":"user123"'
 
-# Errors only
-journalctl -u emailengine | grep '"level":50'
+# Network errors
+journalctl -u emailengine -o cat | grep -E "ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET"
 
-# Specific time range
-journalctl -u emailengine --since "1 hour ago"
+# Rejected logins
+journalctl -u emailengine -o cat | grep '"msg":"Failed to authenticate"'
 
-# Export logs
-journalctl -u emailengine --since "today" > emailengine-$(date +%Y%m%d).log
-
-# Entries for one account
-journalctl -u emailengine | grep '"account":"user@example.com"'
-
-# Count errors
-journalctl -u emailengine --since "1 hour ago" | grep -c '"level":50'
+# Failed webhook deliveries
+journalctl -u emailengine -o cat | grep '"msg":"Failed posting webhook"'
 ```
 
-### Log Patterns to Look For
-
-**Connection issues** (the `code` of the attached error):
-
-```
-grep -i "ECONNREFUSED\|ETIMEDOUT\|ENOTFOUND\|ECONNRESET" emailengine.log
-```
-
-**Authentication failures** (the IMAP client logs one line per rejected login, and the attached error carries the flag):
-
-```
-grep '"msg":"Failed to authenticate"\|"authenticationFailed":true' emailengine.log
-```
-
-**Webhook failures**:
-
-```
-grep '"msg":"Failed posting webhook"' emailengine.log
-```
+[Logging](/docs/advanced/logging) covers log levels, the log of a single account, and sending logs to other systems.
 
 ## Getting Help
 
 ### Information to Collect
 
-When requesting support, provide:
+When you ask for [support](/docs/support), include:
 
-1. **EmailEngine version:**
+- **Versions:** the **Software versions** panel at the bottom of the dashboard, which lists EmailEngine, Node.js, Redis and the main libraries, or the output of `GET /v1/stats`
+- **How it is installed:** Docker, SystemD, a hosting platform, and what is in front of it, such as a reverse proxy or a CDN
+- **Instance health:** the output of `GET /v1/instance/health` (since v2.99.0). It contains no hostnames, addresses or keys
+- **The account:** the provider, the type of authentication, and the `state` and `lastError` of the account:
 
-   ```bash
-   emailengine version
-   ```
+  ```bash
+  curl https://emailengine.example.com/v1/account/user123 \
+    -H "Authorization: Bearer YOUR_ACCESS_TOKEN" | jq '{type, state, lastError}'
+  ```
 
-2. **System information:**
+- **The failed request:** the endpoint, the response, and its `X-Request-Id` header
+- **Log lines** from the time of the problem:
 
-   ```bash
-   uname -a
-   node --version
-   redis-server --version
-   ```
+  ```bash
+  journalctl -u emailengine --since "1 hour ago" -o cat > emailengine.log
+  ```
 
-3. **Configuration:**
+- **Configuration:** the environment variables or the configuration file
 
-   The environment variables or the TOML file the service runs with, for example `/etc/emailengine/config.toml` on a [SystemD install](/docs/deployment/systemd). Remove `EENGINE_SECRET`, passwords, and license keys before sharing.
-
-4. **Logs:**
-
-   ```bash
-   journalctl -u emailengine -n 200 > logs.txt
-   ```
-
-5. **Account state:**
-   ```bash
-   curl https://emailengine.example.com/v1/accounts \
-     -H "Authorization: Bearer TOKEN" | \
-     jq '[.accounts[] | {account, state, lastError}]'
-   ```
-
-### Support Channels
-
-- **Documentation:** [learn.emailengine.app](https://learn.emailengine.app)
-- **GitHub Issues:** [github.com/postalsys/emailengine/issues](https://github.com/postalsys/emailengine/issues)
-- **Email support:** [support@postalsys.com](mailto:support@postalsys.com), see [Support](/docs/support)
+Remove `EENGINE_SECRET`, passwords, access tokens and the license key before you send anything. Logs written with `EENGINE_LOG_RAW=true` contain message content, and before v2.84.2 also OAuth2 secrets.
 
 ## See Also
 
-- [Account troubleshooting](/docs/accounts/troubleshooting) - Connection, authentication, and sync failures
+- [Account troubleshooting](/docs/accounts/troubleshooting) - Connection, authentication and sync failures of one account
 - [Error codes](/docs/api-reference/error-codes) - What a given code means and whether to retry
 - [Logging](/docs/advanced/logging) - Turning up detail on the server or one account
-- [Monitoring](/docs/advanced/monitoring) - Health checks and metrics
-- [Support](/docs/support) - What to include when you ask for help
+- [Monitoring](/docs/advanced/monitoring) - Health checks, metrics and alerts
+- [Support](/docs/support) - Support channels, and which one each plan includes

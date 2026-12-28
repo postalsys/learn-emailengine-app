@@ -19,7 +19,7 @@ import Price from '@site/src/components/Price';
 
 # Email API for Application Integration
 
-EmailEngine exposes a **REST API for email integration**. Add sending, receiving, and mailbox management to an application without implementing IMAP or SMTP.
+EmailEngine exposes a **REST API for email integration**: sending, receiving and mailbox management for the accounts of your users, without implementing IMAP, SMTP or a provider API. It is self-hosted, so the examples address your own deployment at `emailengine.example.com`.
 
 ## Email API Features
 
@@ -45,7 +45,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/submit" \
 
 ### Receive Emails in Real-Time
 
-Webhooks fire when emails arrive. No polling is required: EmailEngine keeps a connection open to each mailbox and pushes events to your application.
+EmailEngine keeps a connection or a subscription open to each mailbox and posts a webhook to your application when a message arrives. The payload is shortened here:
 
 ```json
 {
@@ -97,7 +97,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 Search messages, manage folders, update flags, and download attachments through the same REST API.
 
 ```bash
-# Search a folder. The terms go in the request body, not the query string
+# Search a folder. The search terms go in the request body
 curl -X POST "https://emailengine.example.com/v1/account/user123/search?path=INBOX" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
@@ -113,20 +113,6 @@ curl "https://emailengine.example.com/v1/account/user123/attachment/AAAAAQAACnAy
   -o invoice.pdf
 ```
 
-## Why Choose EmailEngine's Email API?
-
-| Feature | EmailEngine | Per-Mailbox APIs (Nylas, etc.) |
-|---------|-------------|-------------------------------|
-| **Pricing** | By plan: Business has no mailbox limit<Price />, Starter covers 25 accounts per server, the Developer plan is free for development | Per mailbox/month |
-| **Data Location** | Your servers | Third-party cloud |
-| **Webhooks** | Real-time | Real-time |
-| **Account Limits** | None on Business; 25 per server on Starter, 5 on the Developer plan | Based on plan |
-| **Setup** | Self-hosted | Managed service |
-
-The difference that matters at scale is the shape of the bill rather than its size: a per-mailbox service charges for each mailbox you connect, and an EmailEngine Business subscription charges one annual fee<Price /> whatever the count. See [Licensing](/docs/licensing#plans) for the plans. Where the crossover falls depends on the current price of both, so check each vendor's own page.
-
-[Compare EmailEngine vs Nylas →](/docs/comparison/emailengine-vs-nylas)
-
 ## Supported Email Providers
 
 EmailEngine works with any email service:
@@ -141,133 +127,51 @@ EmailEngine works with any email service:
 ## API Capabilities
 
 ### Core Operations
+
 - **Send emails** - Single emails, bulk sending, mail merge
-- **Receive emails** - Real-time webhooks, message listing
-- **Search** - Full-text and header-based search
+- **Receive emails** - Webhooks and message listing
+- **Search** - By sender, subject, body, date, flags and other headers
 - **Attachments** - Upload, download, inline images
 - **Threading** - Conversation tracking where the provider exposes it (Gmail, Microsoft Graph, Yahoo and AOL); see [provider support](/docs/sending/threading/provider-support)
 
 ### Account Management
+
 - **OAuth2 flows** - Built-in authorization for Gmail and Microsoft
 - **Connection handling** - Reconnection with backoff after a dropped connection
 - **Multi-account** - One instance serves many accounts; see [performance tuning](/docs/advanced/performance-tuning) for sizing
 
-### Advanced Features
+### Sending Features
+
 - **Bounce detection** - Automatic bounce and complaint handling
 - **Delivery tracking** - Open and click tracking
 - **Templates** - Mail merge with variable substitution
 - **Scheduling** - Delayed sending
 
 ### Calendars, Contacts and Tasks
+
 - **Calendars** - List calendars and read, create, change and delete events
 - **Contacts and tasks** - The address books and task lists of the same account
 - **Webhooks** - Events when a calendar event, contact or task changes
 
 Microsoft 365 and Outlook accounts use Microsoft Graph, Google accounts the Google APIs, and other accounts CalDAV and CardDAV. See [Calendars and Contacts](/docs/calendars-contacts).
 
+## Pricing
+
+EmailEngine is priced by plan and not per mailbox. The Business plan<Price monthly /> has no limit on mailboxes, servers or API calls, Starter<Price tier="starter" monthly /> covers 25 accounts on each of up to 6 servers, and the Developer plan is free for development and testing. [Licensing](/docs/licensing#plans) compares the plans, and the comparisons with [Nylas](/docs/comparison/emailengine-vs-nylas) and [Unipile](/docs/comparison/emailengine-vs-unipile) cover the managed services that charge per account.
+
 ## Get Started
 
-The examples above address a deployed instance at `emailengine.example.com`. The walkthrough below runs one locally, so it calls `http://localhost:3000`.
+The [Quick Start](/docs/getting-started/quick-start) installs EmailEngine with Docker, connects a test mailbox, sends a message and receives it back as a webhook. To use an existing deployment, start from the [API reference](/docs/api-reference) and these pages:
 
-### 1. Install EmailEngine
-
-```bash
-# Docker (Redis running on the Docker host)
-docker run -p 3000:3000 \
-  --add-host=host.docker.internal:host-gateway \
-  --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
-  postalsys/emailengine:v2
-
-# Or download the Linux x64 binary
-wget https://go.emailengine.app/emailengine.tar.gz
-tar xzf emailengine.tar.gz
-./emailengine
-```
-
-[Full installation guide →](/docs/installation)
-
-### 2. Register an Email Account
-
-```bash
-curl -X POST http://localhost:3000/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "my-account",
-    "name": "My Gmail Account",
-    "email": "user@gmail.com",
-    "oauth2": {
-      "provider": "AAABlf_0iLgAAAAQ",
-      "refreshToken": "1//0gExampleRefreshTokenFromGoogle",
-      "auth": { "user": "user@gmail.com" }
-    }
-  }'
-```
-
-`provider` is the ID of an OAuth2 application you registered in EmailEngine, not the name of the provider, and `refreshToken` is what that application's authorization flow handed back. The [account setup guide](/docs/accounts/managing-accounts) covers where both come from, and [hosted authentication](/docs/accounts/hosted-authentication) covers letting EmailEngine collect them for you.
-
-### 3. Send Your First Email
-
-```bash
-curl -X POST http://localhost:3000/v1/account/my-account/submit \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": [{"address": "recipient@example.com"}],
-    "subject": "Hello from EmailEngine",
-    "text": "This is my first email via the API!"
-  }'
-```
-
-[Sending guide →](/docs/sending/transactional-service)
-
-### 4. Set Up Webhooks
-
-Configure webhooks to receive event notifications. `webhookEvents` is an allowlist with no default, so name the events you want, or `["*"]` for all of them:
-
-```bash
-curl -X POST http://localhost:3000/v1/settings \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooks": "https://yourapp.com/webhooks/email",
-    "webhooksEnabled": true,
-    "webhookEvents": ["messageNew", "messageSent", "messageDeliveryError"]
-  }'
-```
-
-[Webhooks guide →](/docs/webhooks/overview)
-
-## Email API Documentation
-
-- [API Reference](/docs/api-reference) - Complete endpoint documentation
-- [Sending API](/docs/api-reference/sending-api) - Email submission endpoints
-- [Messages API](/docs/api-reference/messages-api) - Read and manage emails
-- [Accounts API](/docs/api-reference/accounts-api) - Account management
-- [Webhooks Reference](/docs/api-reference/webhooks-api) - Event notifications
-
-## Use Cases
-
-### CRM Email Integration
-Integrate customer email communications directly into your CRM. Track conversations, send follow-ups, and manage relationships.
-[CRM integration guide →](/docs/integrations/crm)
-
-### Transactional Email
-Send receipts, notifications, and automated emails from user accounts rather than a shared sending domain.
-[Transactional email guide →](/docs/sending/transactional-service)
-
-### Customer Support
-Build email into your help desk. Manage support inboxes, track threads, and send templated responses.
-[Support integration examples →](/docs/integrations/crm)
-
-### AI Email Processing
-Connect email to AI systems for summarization, classification, and automated responses.
-[AI integration guide →](/docs/receiving/ai-processing)
+- [Sending API](/docs/api-reference/sending-api) - The submit endpoint and its options
+- [Messages API](/docs/api-reference/messages-api) - Listing, reading and changing messages
+- [Accounts API](/docs/api-reference/accounts-api) - Registering and managing accounts
+- [Webhooks API](/docs/api-reference/webhooks-api) - Configuring where events go
 
 ## See Also
 
 - [Introduction](/docs/getting-started/introduction) - What EmailEngine is and how it fits an application
-- [Quick Start](/docs/getting-started/quick-start) - The same four steps with the responses shown
+- [Quick Start](/docs/getting-started/quick-start) - From an empty machine to a sent and a received message
 - [API Reference](/docs/api-reference) - Authentication, conventions, and error handling
 - [IMAP API](/docs/imap-api) - The same API described from the IMAP side
 - [Licensing](/docs/licensing) - Trial terms and what a production license covers

@@ -6,7 +6,7 @@ description: "Webhook event triggered when email flags or labels change on a mes
 
 # messageUpdated
 
-The `messageUpdated` webhook event is triggered when EmailEngine detects that the flags or labels on a message have changed. This event enables real-time synchronization of message state changes with external systems.
+The `messageUpdated` webhook event is triggered when EmailEngine detects that the flags or labels on a message have changed. It carries what changed and the full list of flags or labels after the change.
 
 ## When This Event is Triggered
 
@@ -97,7 +97,7 @@ User-defined labels are reported by name in `added` and `deleted`, and by Gmail 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:43:46.195Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "INBOX",
   "specialUse": "\\Inbox",
   "event": "messageUpdated",
@@ -114,36 +114,13 @@ User-defined labels are reported by name in `added` and `deleted`, and by Gmail 
 }
 ```
 
-### IMAP Account - Message Flagged and Read
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "user123",
-  "date": "2025-10-17T07:15:22.456Z",
-  "path": "INBOX",
-  "specialUse": "\\Inbox",
-  "event": "messageUpdated",
-  "data": {
-    "id": "AAAADAAABy8",
-    "uid": 1845,
-    "changes": {
-      "flags": {
-        "added": ["\\Seen", "\\Flagged"],
-        "value": ["\\Seen", "\\Flagged"]
-      }
-    }
-  }
-}
-```
-
 ### IMAP Account - Message Unflagged
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T08:30:15.789Z",
+  "date": "2026-12-15T08:30:15.789Z",
   "path": "INBOX",
   "specialUse": "\\Inbox",
   "event": "messageUpdated",
@@ -168,7 +145,7 @@ A user label named `Customers` (label ID `Label_42`) added to a message in the I
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user",
-  "date": "2025-10-17T09:45:30.123Z",
+  "date": "2026-12-15T09:45:30.123Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageUpdated",
@@ -193,7 +170,7 @@ Removing `INBOX` and `UNREAD` in one change:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user",
-  "date": "2025-10-17T10:00:00.000Z",
+  "date": "2026-12-15T10:00:00.000Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageUpdated",
@@ -222,7 +199,7 @@ Only the full flag list is reported:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user",
-  "date": "2025-10-17T11:20:45.678Z",
+  "date": "2026-12-15T11:20:45.678Z",
   "path": "Inbox",
   "specialUse": "\\Inbox",
   "event": "messageUpdated",
@@ -273,15 +250,9 @@ async function handleMessageUpdated(event) {
 
 ## Important Considerations
 
-### Changes Object Structure
+### Optional Members
 
-The `changes` object only includes what changed:
-
-- If only flags changed, `changes.labels` is absent
-- If only labels changed, `changes.flags` is absent
-- Within each, `added` and `deleted` are present only when they have entries, and MS Graph accounts never send them
-
-Always check for the existence of these fields before accessing them:
+A member of `changes` that did not change is absent, and so is an empty `added` or `deleted` list, so check for each before reading it:
 
 ```javascript
 const flagsAdded = data.changes.flags?.added || [];

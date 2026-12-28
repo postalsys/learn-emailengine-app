@@ -83,7 +83,7 @@ Open **API permissions**, select **Add a permission**, then **Microsoft Graph**.
 
 Choose **Application permissions**, not **Delegated permissions**, and add `Mail.ReadWrite` and `Mail.Send`, plus the calendar, contacts and tasks permissions and `User.Read.All` if you want them (see the table above). The delegated `User.Read` that a new registration carries is not used and can be removed.
 
-Then select **Grant admin consent for *your organization***. Application permissions do nothing until an administrator has consented to them: the **Status** column of every permission should show it as granted for your organization. Only an administrator allowed to consent to application permissions can do this.
+Then select **Grant admin consent for *your organization***. Application permissions do nothing until an administrator has consented to them: the **Status** column of every permission should show it as granted for your organization. Only an administrator allowed to consent to application permissions can do this; see [Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent).
 
 ![API permissions of an Entra app registration: Mail.ReadWrite, Mail.Send and User.Read.All as Application permissions, each granted for the organization](/img/screenshots/microsoft-entra/12-application-permissions-granted.png)
 
@@ -110,17 +110,17 @@ Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Ou
 
 Select **Register app**. The form has no **Connection** card (the connection is always MS Graph API), no **Redirect URL** and no **Sign-in** card, since application access is never offered on the hosted authentication form.
 
-![The Outlook (application) app form: Access card with Mail at Full access for every mailbox of the tenant, Calendars, Contacts and Tasks off, a note on the optional User.Read.All permission, the Credentials card with the Directory (tenant) ID, and the Change notifications card](/img/screenshots/providers/outlook-service-app-form.png)
+![The Outlook (application) app form: Access card with Mail at Full access for every mailbox of the tenant, Calendars, Contacts and Tasks off, a note on the optional User.Read.All permission, and the Credentials card with the Directory (tenant) ID](/img/screenshots/providers/outlook-service-app-form.png)
 
 The registered app's page has an **Add account** button, the **Provider ID**, the application permissions under **Access and scopes**, when the client secret expires, and an **Adding accounts** card with a ready `curl` command:
 
-![A registered Outlook (application) app: Add account, Edit app and Verify setup buttons, the Provider ID, the application permissions Mail.ReadWrite and Mail.Send, Client secret expires not checked yet, and the Adding accounts card](/img/screenshots/providers/outlook-service-app-page.png)
+![A registered Outlook (application) app: Add account, Edit app and Verify setup buttons, the Provider ID, the application permissions Mail.ReadWrite and Mail.Send, and the Credentials card](/img/screenshots/providers/outlook-service-app-page.png)
 
 ### Option B: API
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Microsoft 365 service",
@@ -136,6 +136,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
 - `cloud` defaults to `global`; the other values are `gcc-high`, `dod` and `china`.
 - `redirectUrl` is not accepted for this provider, and `baseScopes`, `extraScopes` and `skipScopes` have no effect.
 - `calendarAccess`, `contactsAccess` and `tasksAccess` (`none`, `read`, `write`) set the **Access** card.
+- `clientSecretExpiresAt` is the expiry date of the client secret (since v2.96.0), used only while EmailEngine cannot read the date from Microsoft Entra itself.
 
 **Response:**
 
@@ -161,7 +162,7 @@ The verifier only reads; it changes no mailbox and sends no mail.
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2/AAABopdD7zwAAAAX/verify" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"account": "jane@contoso.com"}'
 ```
@@ -198,7 +199,7 @@ The hosted authentication form does not offer application access apps, because n
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "jane",
@@ -232,7 +233,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 ```bash
 curl "https://emailengine.example.com/v1/account/jane" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened):
@@ -286,7 +287,7 @@ An application access account has no per-account grant. Deleting it with `revoke
 | The account fails with `MissingTargetUser` | The account was registered without `oauth2.auth.user` | Set `oauth2.auth.user` to the mailbox address |
 | The log warns that the mailbox owner profile could not be read | `User.Read.All` is not granted, so the locale is not detected | Add `User.Read.All` as an application permission, or ignore it |
 | The account reports `connectError` with `SubscriptionSetupError` | Graph refused the change subscription and the mailbox cannot be read | See [Subscription failures](./ms-graph-api#subscription-failures) |
-| The account is connected, but new mail arrives only every few minutes | Graph cannot reach the notification endpoints, or the Service URL is not set | Make `{serviceUrl}/oauth/msg/notification` and `/oauth/msg/lifecycle` reachable, or set `notificationBaseUrl` |
+| The account is connected, but new mail arrives only every few minutes | Graph cannot reach the notification endpoints, or the Service URL is not set | Make the [two endpoints](./ms-graph-api#change-notifications) reachable, or set `notificationBaseUrl` |
 | `oauth-token` answers 403 `ApplicationCredentialToken` | The API token is bound to one account or restricted | Read the token with an unrestricted API token, or from the admin interface |
 | `DELETE ...?revoke=required` answers 409 | There is no per-account grant to revoke | Use `revoke=true`, or no `revoke` |
 
@@ -299,4 +300,3 @@ For any other failure, read the account's state with [`GET /v1/account/{account}
 - [Shared Mailboxes](./shared-mailboxes) - Shared mailboxes with application, delegated or direct access
 - [OAuth2 Token Management](/docs/accounts/oauth2-token-management) - Client secret expiry and reading tokens
 - [Microsoft identity platform: client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow) - Microsoft's reference for the grant
-- [Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent) - Microsoft's guide to admin consent

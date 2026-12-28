@@ -1,193 +1,28 @@
 ---
 title: Account Management
 sidebar_position: 1
-description: Add and manage email accounts in EmailEngine
+description: Choose how EmailEngine connects to a mailbox, and find the page for each account task
 ---
 
 # Account Management
 
-EmailEngine connects to email accounts via IMAP/SMTP or native APIs (Gmail API, Microsoft Graph). This section covers everything you need to know about adding, configuring, and managing accounts.
+EmailEngine connects to a mailbox over IMAP and SMTP, or through the provider's own API (Gmail API, Microsoft Graph). This page helps you choose the connection for an account and says where each account topic is documented.
 
-## Choosing Your Setup Method
-
-EmailEngine supports multiple ways to connect to email accounts, each with different trade-offs:
-
-### IMAP/SMTP (Standard Protocol)
-
-**Best for:** Self-hosted email servers, simple setup (except Gmail/Outlook)
-
-**Pros:**
-- Works with most email providers
-- Simple username/password authentication
-- Immediate setup
-
-**Cons:**
-- Requires username and password
-- Some providers block IMAP access
-- Gmail requires app-specific password (not regular password)
-- Outlook/Microsoft 365 not supported (OAuth2 required)
-
-**Supported Providers:**
-- Gmail (with app password)
-- Any IMAP/SMTP server (except Outlook/Microsoft 365)
-- Self-hosted email
-
-[Learn more about IMAP/SMTP accounts →](/docs/accounts/imap-smtp)
-
-### OAuth2 (IMAP/SMTP)
-
-**Best for:** Gmail, Outlook/Microsoft 365, and Mail.ru accounts at scale
-
-**Pros:**
-- No password storage
-- Automatic token refresh
-- Works with 2FA-enabled accounts
-- Better security and user experience
-- Required for Outlook/Microsoft 365 IMAP access
-
-**Cons:**
-- Requires OAuth app registration (Google Cloud console or Microsoft Entra ID)
-- OAuth app verification needed for production
-
-**Use Cases:**
-- SaaS applications connecting user Gmail/Outlook accounts
-- CRM systems syncing customer emails
-- Email automation tools
-
-**Setup Guides:**
-- [Gmail OAuth2 Setup →](/docs/accounts/gmail/gmail-imap)
-- [Outlook OAuth2 Setup (Delegated Access) →](/docs/accounts/microsoft-365/outlook-365)
-- [Outlook Application Access (Client Credentials) →](/docs/accounts/microsoft-365/outlook-client-credentials)
-- [Mail.ru OAuth2 Setup →](/docs/accounts/mail-ru)
-
-### Gmail API (Native)
-
-**Best for:** High-volume Gmail operations, when limited OAuth2 scopes are required
-
-**Pros:**
-- Generally faster than IMAP (except message listing)
-- Access to Gmail-specific features (labels, drafts)
-- Better threading support
-- No IMAP connection limits
-- Faster message fetching and sending
-- Can use granular OAuth2 scopes (`gmail.readonly`, `gmail.modify`, etc.)
-
-**Cons:**
-- Message listing slower than IMAP (due to data enrichment)
-- Real-time change notifications need a Cloud Pub/Sub app in the same Google Cloud project; without one, changes are checked about every 10 minutes
-- Only works with Gmail
-- More complex configuration
-
-**Use Cases:**
-- High-volume email processing
-- Applications needing Gmail-specific features
-- Systems requiring maximum performance
-- When Google requires limited OAuth2 scopes during app verification
-
-:::info[OAuth2 Scope Requirements]
-IMAP/SMTP requires the full `https://mail.google.com/` scope. Gmail API can use more limited scopes like `gmail.readonly` or `gmail.modify`. If Google's verification process requires you to use limited scopes, you must use Gmail API instead of IMAP/SMTP.
-:::
-
-[Gmail API Setup Guide →](/docs/accounts/gmail/gmail-api)
-
-### Microsoft Graph API (Native)
-
-**Best for:** Microsoft 365 and Outlook.com advanced features
-
-**Pros:**
-- Faster than IMAP
-- Access to Microsoft 365 features
-- Better integration with Outlook features
-- Supports shared mailboxes natively
-- Works with both Microsoft 365 and Outlook.com (Hotmail)
-
-**Cons:**
-- Very limited search capabilities compared to IMAP
-- Change notifications need two endpoints of the EmailEngine instance reachable over public HTTPS (EmailEngine creates the Graph subscriptions itself)
-- Only works with Microsoft accounts
-- More complex configuration
-
-**Use Cases:**
-- Enterprise applications on Microsoft stack
-- Shared mailbox management
-- Advanced Microsoft 365 integrations
-- Outlook.com and Hotmail accounts
-
-[Microsoft Graph Setup →](/docs/accounts/microsoft-365/outlook-365#choosing-imapsmtp-vs-ms-graph-api)
-
-### Microsoft 365 Application Access (Client Credentials)
-
-**Best for:** Enterprise deployments accessing mailboxes without interactive user login
-
-**Pros:**
-- No interactive user login required
-- Admin grants access once for the entire organization
-- Access any mailbox with the same app credentials
-- Ideal for automated workflows and service integrations
-
-**Cons:**
-- Microsoft 365 only (no personal accounts)
-- Requires Microsoft Entra admin privileges and admin consent
-- MS Graph API only (no IMAP/SMTP)
-- Client secret has maximum 2-year lifetime
-
-**Use Cases:**
-- Helpdesk and compliance systems
-- Shared mailbox management at scale
-- Automated email processing across an organization
-- Service integrations where interactive login is not possible
-
-[Outlook Application Access Setup →](/docs/accounts/microsoft-365/outlook-client-credentials)
-
-## How Credentials Are Stored
-
-EmailEngine stores email account credentials in Redis. Understanding this is important for security planning.
-
-### What Gets Stored
-
-- IMAP/SMTP passwords
-- OAuth2 access tokens
-- OAuth2 refresh tokens
-- OAuth2 application client secrets
-- Service account private keys
-
-:::info
-Email message content is **not stored** in Redis. EmailEngine fetches messages from the mail server on demand and only caches metadata for synchronization.
-:::
-
-### Default Behavior (Development)
-
-By default, credentials are stored in **cleartext** in Redis. This is acceptable for local development but **not recommended for production**.
-
-### Production Security (Required)
-
-Configure the `EENGINE_SECRET` environment variable to enable **AES-256-GCM encryption** for all sensitive data. Generate the secret once and store it permanently - for example in an `.env` file or a secrets manager:
-
-```bash
-# Generate the secret once and persist it
-echo "EENGINE_SECRET=$(openssl rand -hex 32)" >> .env
-```
-
-With encryption enabled, all credentials are encrypted before being written to Redis. The same secret value must be provided on every start.
-
-:::danger[Critical]
-If you lose the `EENGINE_SECRET`, encrypted credentials cannot be recovered and every account must be re-authenticated. Store this secret securely and include it in your backup strategy.
-:::
-
-[Complete security guide](/docs/support/security-faq) | [Encryption details](/docs/deployment/encryption)
-
-## Decision Tree: Which Method Should I Use?
+## Choosing a Connection
 
 ```mermaid
-graph TD
+graph LR
     Start{Which provider?}
-    Start -->|Gmail or Google Workspace| G1{Own mailbox,<br/>or your users'?}
+    Start -->|Gmail or Google Workspace| G1{Whose mailboxes?}
     Start -->|Microsoft 365 or Outlook| M1{Interactive login<br/>possible?}
-    Start -->|Yahoo, AOL, Verizon| YahooIMAP[IMAP and SMTP<br/>with an app password]
-    Start -->|iCloud| iCloudIMAP[IMAP and SMTP<br/>with an app-specific password]
-    Start -->|Anything else| OtherIMAP[IMAP and SMTP<br/>with the account password]
+    Start -->|Mail.ru| MR{Own mailbox,<br/>or your users'?}
+    Start -->|Anything else| OtherIMAP[IMAP and SMTP<br/>with the password<br/>the provider asks for]
+
+    MR -->|Own mailbox| OtherIMAP
+    MR -->|Users' mailboxes| MailRuOAuth2[Mail.ru OAuth2 over IMAP]
 
     G1 -->|Own mailbox| GmailIMAPApp[IMAP with an app password]
+    G1 -->|Every mailbox of a<br/>Workspace domain| GService[Google service account]
     G1 -->|Users' mailboxes| G2{Can Google verify<br/>your OAuth app for<br/>the full mail scope?}
     G2 -->|Yes| GmailOAuth2[Gmail OAuth2 over IMAP]
     G2 -->|No, only narrow scopes| GmailAPI[Gmail API]
@@ -198,58 +33,73 @@ graph TD
     M2 -->|No| OutlookOAuth2[Outlook OAuth2 over IMAP]
 ```
 
+| Connection | Accounts | Who grants access | Setup guide |
+|------------|----------|-------------------|-------------|
+| IMAP and SMTP with a password | Any IMAP server, except Microsoft-hosted mailboxes. Many large providers require an app password | The mailbox owner, by giving the password | [IMAP/SMTP accounts](/docs/accounts/imap-smtp) |
+| OAuth2 over IMAP and SMTP | Gmail and Google Workspace, Outlook.com and Microsoft 365, Mail.ru | Each user, on the provider's consent screen | [Gmail](/docs/accounts/gmail/gmail-imap), [Microsoft](/docs/accounts/microsoft-365/outlook-365), [Mail.ru](/docs/accounts/mail-ru) |
+| Gmail API | Gmail and Google Workspace | Each user, on Google's consent screen | [Gmail API](/docs/accounts/gmail/gmail-api) |
+| Microsoft Graph API | Outlook.com and Microsoft 365 | Each user, on Microsoft's consent screen | [Delegated access](/docs/accounts/microsoft-365/outlook-365#choosing-imapsmtp-vs-ms-graph-api) |
+| Google service account, over IMAP and SMTP or the Gmail API | Every mailbox of a Google Workspace domain | A Workspace administrator, through domain-wide delegation | [Google Service Accounts](/docs/accounts/gmail/google-service-accounts) |
+| Microsoft application access, over Microsoft Graph | Every mailbox of a Microsoft 365 organization | A Microsoft Entra administrator, through admin consent | [Outlook Application Access](/docs/accounts/microsoft-365/outlook-client-credentials) |
+
+### What the Choice Changes
+
+**IMAP and SMTP with a password** needs no application registered at the provider, so an account can be added at once. EmailEngine has to store the password, or ask an [authentication server](/docs/accounts/authentication-server) for it. Microsoft no longer accepts a password over IMAP for the mailboxes it hosts, and Google accepts only an app password.
+
+**OAuth2** stores tokens instead of a password, and works for accounts with two-step verification. You register an OAuth2 application with the provider first, and Google requires a verification of the application before it can be offered to the public. See [OAuth2 Setup](/docs/accounts/oauth2-setup).
+
+**The provider APIs** hold no IMAP connection open, so the connection limits of IMAP do not apply:
+
+- **Gmail API** can run on narrow scopes such as `gmail.readonly` or `gmail.modify`, while IMAP and SMTP always need the full `https://mail.google.com/` scope. Google may allow only narrow scopes when it verifies an application, and then the Gmail API is the only choice. Real-time change notifications need a [Cloud Pub/Sub app](/docs/accounts/gmail/gmail-pubsub) in the same Google Cloud project; without one, changes are checked about every 10 minutes. Listing messages is slower than over IMAP, because the details of each message are requested separately
+- **Microsoft Graph** needs two endpoints of the EmailEngine instance to be reachable over public HTTPS for its change notifications, and its [search](/docs/receiving/searching) supports fewer criteria than IMAP. Mail access can be narrowed to read-only or send-only
+
+**Service accounts and application access** need no sign-in by the mailbox owner, which suits helpdesk, compliance and other unattended services. Neither works for personal Gmail or Outlook.com accounts.
+
+## How Credentials Are Stored
+
+EmailEngine stores account credentials in Redis: IMAP and SMTP passwords, OAuth2 access and refresh tokens, and the client secrets and service account keys of OAuth2 applications. The content of synced messages is not stored there. EmailEngine fetches messages from the mail server on demand and keeps only the metadata it needs for syncing.
+
+Without `EENGINE_SECRET` these credentials are stored in cleartext. With it, EmailEngine encrypts them with AES-256-GCM before writing them to Redis. Set it before adding accounts to a production instance. Generate the value once and keep it, for example in an `.env` file or a secrets manager, because every start needs the same one:
+
+```bash
+echo "EENGINE_SECRET=$(openssl rand -hex 32)" >> .env
+```
+
+:::danger[Keep a copy of the secret]
+Credentials encrypted with a lost `EENGINE_SECRET` cannot be recovered, and every account has to be authenticated again. Include the secret in your backups.
+:::
+
+See [Encryption](/docs/deployment/encryption) for enabling it on an instance that already has accounts, and the [Security FAQ](/docs/support/security-faq) for what else is stored.
+
 ## Account Management Tasks
 
 The lifecycle of a registered account, from registration to deletion, is on [Managing Accounts](/docs/accounts/managing-accounts). In short:
 
-- **Adding accounts** - register through [`POST /v1/account`](/docs/api/post-v-1-account) with the credentials in the body, through a [hosted authentication form](/docs/accounts/hosted-authentication) that collects them from the user, or in the admin interface under **Accounts** > **Add account**, which opens the same hosted form. See [Adding accounts](/docs/accounts/managing-accounts#adding-accounts).
-- **Updating accounts** - [`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account) changes any field. The `imap`, `smtp` and `oauth2` objects are replaced whole unless they carry `"partial": true`. See [Updating accounts](/docs/accounts/managing-accounts#updating-accounts).
+- **Adding accounts** - register through [`POST /v1/account`](/docs/api/post-v-1-account) with the credentials in the body, through a [hosted authentication form](/docs/accounts/hosted-authentication) that collects them from the user, or in the admin interface under **Accounts** > **Add account**, which opens the same hosted form. A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) (Developer plan or Starter) caps the number of accounts. See [Adding accounts](/docs/accounts/managing-accounts#adding-accounts).
+- **Updating accounts** - [`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account) changes the stored settings. The `imap`, `smtp` and `oauth2` objects are replaced whole unless they carry `"partial": true`. See [Updating accounts](/docs/accounts/managing-accounts#updating-accounts).
 - **Account states** - what `init`, `connecting`, `syncing`, `connected`, `disconnected`, `authenticationError`, `connectError`, `paused` and `unset` mean, and what to do about each, is in [Account states](/docs/accounts/managing-accounts#account-states).
 - **Reconnecting** - [`PUT /v1/account/{account}/reconnect`](/docs/api/put-v-1-account-account-reconnect) with `{"reconnect": true}`. See [Reconnecting accounts](/docs/accounts/managing-accounts#reconnecting-accounts).
 - **Flushing** - [`PUT /v1/account/{account}/flush`](/docs/api/put-v-1-account-account-flush) rebuilds the index, optionally with a `notifyFrom` cutoff for webhooks and a different `imapIndexer`. See [Flushing accounts](/docs/accounts/managing-accounts#flushing-accounts).
 - **Deleting** - [`DELETE /v1/account/{account}`](/docs/api/delete-v-1-account-account) removes the account and closes its connections; the mailbox itself is untouched. See [Deleting accounts](/docs/accounts/managing-accounts#deleting-accounts).
 
-## Advanced Configuration
+## More Account Topics
 
-- **Sub-connections** (`subconnections`) open a dedicated IMAP connection for each listed folder, so changes there are detected as fast as in the INBOX, at the cost of one more connection per folder against the server's limit. See [Enable sub-connections](/docs/accounts/managing-accounts#enable-sub-connections) and [Sub-connections for selected folders](/docs/advanced/performance-tuning#sub-connections-for-selected-folders).
-- **Path filtering** (`path`) limits syncing and webhooks to the listed folders; API access to the other folders still works. See [Configure path filtering](/docs/accounts/managing-accounts#configure-path-filtering) and [Limiting indexed folders](/docs/advanced/performance-tuning#limiting-indexed-folders).
-- **Custom special folder paths** (`sentMailPath`, `draftsMailPath`, `junkMailPath`, `trashMailPath` and `archiveMailPath` inside the `imap` object) override the folder EmailEngine picks for Sent, Drafts, Junk, Trash and Archive. See [Custom special folder paths](/docs/accounts/imap-smtp#custom-special-folder-paths).
-
-## OAuth2 Token Management
-
-EmailEngine refreshes the access token of an OAuth2 account itself, before a connection or API request that needs it. The current token can be read through [`GET /v1/account/{account}/oauth-token`](/docs/api/get-v-1-account-account-oauthtoken) for use with other Google or Microsoft APIs; the endpoint is off by default and is switched on under **Configuration** > **Security**. See [OAuth2 Token Management](/docs/accounts/oauth2-token-management) for the refresh rules, the token lifetimes per provider and the endpoint.
-
-## Calendars, Contacts and Tasks
-
-Google, Microsoft and CalDAV/CardDAV accounts can also expose their calendars, contacts and tasks. For OAuth2 accounts the access is chosen per OAuth2 application, on the **Calendars**, **Contacts** and **Tasks** rows of the app form's **Access** card. See [Calendars, contacts and tasks](/docs/calendars-contacts).
-
-## Service Accounts (Google Workspace)
-
-A Google Workspace domain can grant a service account access to every mailbox through domain-wide delegation, so accounts are registered without a per-user OAuth2 consent flow. It needs Google Workspace (not consumer Gmail) and a super admin to set up the delegation. See [Google Service Accounts](/docs/accounts/gmail/google-service-accounts).
-
-## Shared Mailboxes (Microsoft 365)
-
-A Microsoft 365 shared mailbox is added either with its own OAuth2 authorization (direct access) or by referencing the account of a user who has access to it (delegated access, the usual choice, since a shared mailbox has no credential of its own). See [Shared Mailboxes (Microsoft 365)](/docs/accounts/microsoft-365/shared-mailboxes).
-
-## Authentication Server (External Token Management)
-
-An application that already holds the credentials can hand them to EmailEngine on demand instead of storing them: set the `authServer` setting to your endpoint and register accounts with `useAuthServer: true` on the `imap` and `smtp` objects, or on `oauth2` for Gmail API and MS Graph accounts. EmailEngine then calls `GET {authServer}?account={account}&proto={proto}` whenever it needs a credential and expects `user` with either `pass` or `accessToken` in the answer. See [Using an Authentication Server](/docs/accounts/authentication-server) for the protocol, the failure handling and the setup.
-
-## API Reference
-
-- [POST /v1/account - Add Account](/docs/api/post-v-1-account)
-- [GET /v1/accounts - List Accounts](/docs/api/get-v-1-accounts)
-- [GET /v1/account/\{account\} - Get Account Details](/docs/api/get-v-1-account-account)
-- [PUT /v1/account/\{account\} - Update Account](/docs/api/put-v-1-account-account)
-- [DELETE /v1/account/\{account\} - Delete Account](/docs/api/delete-v-1-account-account)
-- [PUT /v1/account/\{account\}/reconnect - Reconnect](/docs/api/put-v-1-account-account-reconnect)
-- [POST /v1/verifyAccount - Verify Account](/docs/api/post-v-1-verifyaccount)
-- [GET /v1/account/\{account\}/oauth-token - Get OAuth Token](/docs/api/get-v-1-account-account-oauthtoken)
+| Topic | What it covers |
+|-------|----------------|
+| [Sub-connections](/docs/accounts/managing-accounts#enable-sub-connections) | Watching more folders than the INBOX of an IMAP account in real time |
+| [Path filtering](/docs/accounts/managing-accounts#configure-path-filtering) | Syncing only some of the folders |
+| [Special folder paths](/docs/accounts/imap-smtp#custom-special-folder-paths) | Overriding the folder EmailEngine uses as Sent, Drafts, Junk, Trash or Archive |
+| [IMAP indexers](/docs/accounts/imap-indexers) | Trading change detection for less Redis memory |
+| [Send-only accounts](/docs/accounts/imap-smtp#send-only-accounts) | Accounts that send through SMTP or a provider API and sync nothing |
+| [Shared mailboxes](/docs/accounts/microsoft-365/shared-mailboxes) | Microsoft 365 mailboxes that a user reaches with their own sign-in |
+| [Authentication server](/docs/accounts/authentication-server) | Keeping the credentials in your own application, and handing them to EmailEngine on demand |
+| [OAuth2 tokens](/docs/accounts/oauth2-token-management) | How tokens are renewed, and using them with other Google and Microsoft APIs |
+| [Calendars, contacts and tasks](/docs/calendars-contacts) | Reading and writing them for Google, Microsoft and CalDAV/CardDAV accounts |
 
 ## See Also
 
 - [Managing accounts](/docs/accounts/managing-accounts) - The lifecycle: update, pause, reconnect, delete
 - [Hosted authentication](/docs/accounts/hosted-authentication) - Letting EmailEngine collect the credentials
-- [IMAP indexers](/docs/accounts/imap-indexers) - What each indexing strategy detects
+- [OAuth2 setup](/docs/accounts/oauth2-setup) - Registering the provider application for OAuth2 accounts
 - [Troubleshooting accounts](/docs/accounts/troubleshooting) - Connection and authentication failures
 - [Webhooks overview](/docs/webhooks/overview) - The events an account emits once it is connected

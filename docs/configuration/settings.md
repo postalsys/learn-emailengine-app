@@ -6,56 +6,9 @@ sidebar_position: 3
 
 # Settings Reference
 
-EmailEngine is configured in two places. Startup configuration is read from the environment, the command line or a TOML file when the process starts, and changing it needs a restart. Runtime settings live in Redis, are written through `POST /v1/settings` or the admin interface, and take effect without one.
+This page lists the runtime settings: the keys EmailEngine stores in Redis, changes through [`POST /v1/settings`](/docs/api/post-v-1-settings) or the **Configuration** pages of the admin interface, and applies without a restart.
 
-This page is the reference for the runtime settings, and for how the two halves fit together. Every startup variable is documented in [Environment Variables](/docs/configuration/environment-variables), which also gives the command-line argument and configuration-file key each one corresponds to.
-
-## Configuration Types
-
-### Startup Configuration
-
-Loaded at startup. Requires a restart to apply changes.
-
-- HTTP host and port, worker counts, Redis connection
-- The encryption secret and the prepared license, token and password
-- Log level and raw protocol logging
-- TLS material for the listeners EmailEngine runs itself
-- Feature gates such as the MCP routes
-
-Some of these variables only seed a runtime setting the first time an instance starts, after which the stored setting is what counts. Each one says so where it is documented.
-
-### Runtime Configuration
-
-Stored in Redis. Changed through the settings API or the web interface without a restart.
-
-- Service URL and the webhook target, events and payload contents
-- Sending limits, tracking, and the local addresses and proxies used for mail connections
-- The built-in SMTP server and IMAP proxy
-- Locale, timezone and hosted-page branding
-- OAuth2 applications, which are a separate API resource rather than settings keys
-
-## Startup Configuration Reference
-
-Startup variables are documented on one page, [Environment Variables](/docs/configuration/environment-variables). It is organized by topic:
-
-| Topic | Section |
-|-------|---------|
-| Host, port and reverse proxy handling | [Server and Connection](/docs/configuration/environment-variables#server--connection), [Reverse Proxy Mode](/docs/configuration/environment-variables#reverse-proxy-mode), [Trusted Proxy Addresses](/docs/configuration/environment-variables#trusted-proxy-addresses) |
-| Redis connection and key prefix | [Redis](/docs/configuration/environment-variables#redis) |
-| Timeouts, batch sizes and the authentication-failure window | [Email Protocol Settings](/docs/configuration/environment-variables#email-protocol-settings), [Max IMAP Auth Failure Time](/docs/configuration/environment-variables#max-imap-auth-failure-time) |
-| Worker counts and queue concurrency | [Worker Threads](/docs/configuration/environment-variables#worker-threads), [Queue Management](/docs/configuration/environment-variables#queue-management) |
-| Webhook delivery timeout and egress policy | [Webhook Delivery](/docs/configuration/environment-variables#webhook-delivery) |
-| The encryption secret, admin allowlist, API auth and token audit retention | [Security and Access Control](/docs/configuration/environment-variables#security--access-control) |
-| TLS for the API, SMTP and IMAP proxy listeners | [TLS Configuration](/docs/configuration/environment-variables#tls-configuration) |
-| Single sign-on through OIDC or Okta | [Single Sign-On](/docs/configuration/environment-variables#single-sign-on-sso) |
-| CORS, raw logging, feature gates and the update check | [Advanced Settings](/docs/configuration/environment-variables#advanced-settings), [Cross-Origin Requests](/docs/configuration/environment-variables#cors-configuration) |
-| Prepared settings, token, password and license | [Prepared Configuration](/docs/configuration/environment-variables#prepared-configuration) |
-| Log level and Sentry error reporting | [Logging and Monitoring](/docs/configuration/environment-variables#logging--monitoring) |
-| The calendars, contacts and tasks switch and sync intervals | [Calendars, Contacts and Tasks](/docs/configuration/environment-variables#calendars-contacts-and-tasks) |
-| Extra trusted certificate authorities | [Additional Trusted Certificate Authorities](/docs/configuration/environment-variables#additional-trusted-certificate-authorities) |
-| Shortened timers and endpoint overrides for test suites | [Test Suite Overrides](/docs/configuration/environment-variables#test-suite-overrides) |
-
-Command-line and configuration-file equivalents are in the same place, under [Environment Variable to CLI Mapping](/docs/configuration/environment-variables#environment-variable-to-cli-mapping), and the full argument list is in the [CLI reference](/docs/configuration/cli#all-server-arguments).
+Startup configuration is the other half: ports, worker counts, the Redis URL, the encryption secret and the log level are read when the process starts, and are documented in [Environment Variables](/docs/configuration/environment-variables). Some of those variables seed a runtime setting on the first start, after which the stored setting is what counts, and [a few](#settings-an-environment-variable-overrides) override one for as long as they are set. The [Configuration overview](/docs/configuration) explains how the two fit together.
 
 ## Reading and Writing Runtime Settings
 
@@ -63,7 +16,7 @@ Command-line and configuration-file equivalents are in the same place, under [En
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "webhooks": "https://your-app.com/webhooks",
@@ -78,11 +31,11 @@ curl -X POST https://emailengine.example.com/v1/settings \
 }
 ```
 
-Keys left out of the request keep their stored values. Reading them back is the reverse: `GET /v1/settings` returns only the keys you ask for, each named as a query parameter set to `true`.
+Keys left out of the request keep their stored values. Reading them back is the reverse: `GET /v1/settings` returns only the keys you ask for, each named as a query parameter set to `true`. A request that names none answers `{}`, and a key that was never set comes back as `null` or as its default.
 
 ```bash
 curl "https://emailengine.example.com/v1/settings?webhooks=true&webhooksEnabled=true" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 A read does not return credentials. The user information in a proxy, webhook or authentication server URL (the last since v2.82.0) and the values of custom webhook headers come back as `******`, and the encrypted keys come back as booleans saying whether a value is stored. That matters for a read-modify-write round trip: `POST /v1/settings` skips a masked value when it matches the stored one and refuses it otherwise, so send the real credential or leave the key out.
@@ -97,7 +50,7 @@ EENGINE_SETTINGS='{"serviceUrl":"https://emailengine.example.com","webhooks":"ht
 
 ### Settings a Narrowed Token Cannot Touch
 
-Since v2.80.1 the settings endpoints are grantable to a token with a `permissions` record (the `settings` group, see [Access Tokens](/docs/api-reference/access-tokens#permissions)), but such a token cannot read or write the keys that would make a settings editor more than that. A request that names one of them, on `GET /v1/settings` or `POST /v1/settings`, is refused whole with `403` and the message `A token with restricted permissions can not change <keys>` (or `read <keys>`), rather than answered minus the privileged keys. The MCP settings tools leave the same keys out of their schemas.
+Since v2.80.1 the settings endpoints are grantable to a token with a `permissions` record (the `settings` group, see [Access Tokens](/docs/api-reference/access-tokens#permissions)), but such a token cannot read or write the keys that would make a settings editor more than that. A request that names one of them, on `GET /v1/settings` or `POST /v1/settings`, is refused with `403` and the message `A token with restricted permissions can not change <keys>` (or `read <keys>`). The MCP settings tools leave the same keys out of their schemas.
 
 The privileged keys, by the reason they are on the list:
 
@@ -114,7 +67,7 @@ The privileged keys, by the reason they are on the list:
 | Mail certificate checking | `ignoreMailCertErrors` |
 | The AI key and endpoint | `openAiAPIKey`, `openAiAPIUrl` |
 | The webhook target and its custom headers | `webhooks`, `webhooksCustomHeaders` |
-| The webhook route target hosts (since v2.92.0) | `webhookRouteTargetHosts` |
+| The hosts a restricted token may target (since v2.92.0) | `webhookRouteTargetHosts` |
 | Hosted page markup | `templateHeader`, `templateHtmlHead` |
 | The MCP and audit switches | `mcpEnabled`, `mcpOAuthEnabled`, `tokenAuditLog`, `tokenLogEntries`, `tokenLogAge` |
 | Admin session binding | `dbscEnabled` |
@@ -122,9 +75,11 @@ The privileged keys, by the reason they are on the list:
 
 A token with no `permissions` record is not affected.
 
+One of these has a narrower way in. Since v2.99.0, a token granted `write` on the `webhook-target` group can point the global webhook target at one of the `webhookRouteTargetHosts` hosts with [`PUT /v1/webhooks/target`](/docs/api/put-v-1-webhooks-target), without access to the `webhooks` setting itself.
+
 ## Runtime Settings Reference
 
-Every key `POST /v1/settings` accepts, as listed in the [OpenAPI spec](/docs/api/post-v-1-settings). Values live in Redis; `GET /v1/settings?webhooks=true` reads them back by name. Type and default are what the source applies when the key is unset.
+Every key `POST /v1/settings` accepts, with the default that applies while the key is unset.
 
 ### Webhooks
 
@@ -133,25 +88,27 @@ Every key `POST /v1/settings` accepts, as listed in the [OpenAPI spec](/docs/api
 | `webhooksEnabled` | boolean | off | Enable webhook delivery for all accounts |
 | `webhooks` | string | unset | Target URL for webhook POST requests |
 | `webhookEvents` | array of strings | unset (nothing is delivered) | Allowlist of event names; `["*"]` delivers every event |
-| `webhooksCustomHeaders` | array of `{key, value}` | unset | Extra HTTP headers sent with every webhook |
-| `webhookRouteTargetHosts` | array of strings | unset (none allowed) | Hosts that [webhook routes](/docs/webhooks/webhook-routing#allowed-target-hosts) written by a restricted access token may target, over https: `host`, `host:port` or `*.example.com`. Up to 100. Does not limit the admin interface or unrestricted tokens (since v2.92.0) |
+| `webhooksCustomHeaders` | array of `{key, value}` | unset | Extra HTTP headers sent with deliveries to the global webhook URL (`webhooks`). An account's own webhook URL gets the account's headers, and a webhook route the headers of the route |
+| `webhookRouteTargetHosts` | array of strings | unset (none allowed) | Hosts a restricted access token may send webhooks to, over https: `host`, `host:port` or `*.example.com`. Up to 100. Covers the [webhook routes](/docs/webhooks/webhook-routing#allowed-target-hosts) it writes and, since v2.99.0, the global webhook target it sets with [`PUT /v1/webhooks/target`](/docs/api/put-v-1-webhooks-target). Does not limit the admin interface or unrestricted tokens (since v2.92.0) |
 | `webhooksDeliveryAttempts` | integer, 1 to 100 | `10` | Attempts a webhook delivery gets, the first included, before it is given up on. Applies to events queued after the change (since v2.86.0) |
 | `webhooksRetryDelay` | integer, 1000 to 3600000 | `5000` | Delay before the first retry of a failed delivery, in milliseconds. It doubles with every attempt after that. Applies to events queued after the change (since v2.86.0) |
-| `notifyHeaders` | array of strings | unset | Email headers to include in webhook payloads. Listing `OTP-Token` (or `*`) also adds the `otp` field, the one-time passcode, to `messageNew` payloads (since v2.87.0) |
+| `notifyHeaders` | array of strings | unset | Email headers to include in webhook payloads, in lower case. Listing `otp-token` (or `*`) also adds the `otp` field, the one-time passcode, to `messageNew` payloads (since v2.87.0) |
 | `notifyText` | boolean | `true` | Include message text in webhook payloads |
-| `notifyTextSize` | integer | `2097152` | Maximum text size in webhook payloads, in bytes |
-| `notifyWebSafeHtml` | boolean | off | Replace the HTML body with a [web-safe](/docs/receiving/web-safe-html) rendering |
-| `disableThreadCollapse` | boolean | off | Stop web-safe HTML, in webhooks and in message responses that ask for it, from folding quoted thread history into a collapsed block. `EENGINE_DISABLE_THREAD_COLLAPSE` overrides it (setting since v2.86.0) |
+| `notifyTextSize` | integer | `2097152` | Maximum size of each text body in webhook payloads, in bytes. Longer content is cut, and `text.hasMore` is set |
+| `notifyWebSafeHtml` | boolean | off | Replace the HTML body with a [web-safe](/docs/receiving/web-safe-html) rendering. Needs `notifyText` |
+| `notifyMarkdown` | boolean | off | Add a Markdown rendering of the message body to `messageNew` payloads, as `text.markdown`. Links, lists and tables are kept, hidden text and tracking images are left out. Needs `notifyText` (since v2.97.0) |
+| `notifyNewContentOnly` | boolean | off | Remove quoted thread history, and signatures and disclaimers when they are recognized, from the web-safe HTML and the Markdown in `messageNew` payloads. `text.removed` says what was removed; the raw text and HTML parts are not changed. Has an effect only with `notifyWebSafeHtml` or `notifyMarkdown` on (since v2.97.0) |
+| `disableThreadCollapse` | boolean | off | Stop web-safe HTML, in webhooks and in message responses that ask for it, from folding quoted thread history into a collapsed block. Not used where `notifyNewContentOnly` removes the history. `EENGINE_DISABLE_THREAD_COLLAPSE` overrides it (setting since v2.86.0) |
 | `notifyAttachments` | boolean | off | Include attachment content in webhook payloads |
 | `notifyAttachmentSize` | integer | unset (no limit) | Skip attachments larger than this many bytes |
 | `notifyCalendarEvents` | boolean | off | Include parsed calendar events in webhook payloads |
 | `inboxNewOnly` | boolean | off | Send `messageNew` only for messages arriving in the Inbox |
 
-`webhookEvents` is an allowlist with no default, so an instance with `webhooksEnabled` on and no event list delivers nothing. Since v2.85.0, an event that `webhooksEnabled`, `webhookEvents` or `inboxNewOnly` rules out is not queued at all (custom webhook routes still receive events the allowlist excludes); the message content behind a `messageNew` is still fetched first. The `notify*` keys decide how large a payload gets: a `messageNew` body carries up to `notifyTextSize` bytes of message text, and attachment content is base64, so it arrives about a third larger than the file. Per-account webhook routes and the full event list are covered in [Webhooks](/docs/webhooks/overview); the delivery timeout and the egress policy are startup variables, under [Webhook Delivery](/docs/configuration/environment-variables#webhook-delivery).
+`webhookEvents` is an allowlist with no default, so an instance with `webhooksEnabled` on and no event list delivers nothing. Since v2.85.0, an event that `webhooksEnabled`, `webhookEvents` or `inboxNewOnly` rules out is not queued at all (custom webhook routes still receive events the allowlist excludes); the message content behind a `messageNew` is still fetched first. The `notify*` keys decide how large a payload gets: a `messageNew` body carries up to `notifyTextSize` bytes of message text, and attachment content is base64, so it arrives about a third larger than the file. Per-account targets, webhook routes and the full event list are covered in [Webhooks](/docs/webhooks/overview); the delivery timeout and the egress policy are startup variables, under [Webhook Delivery](/docs/configuration/environment-variables#webhook-delivery).
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "notifyText": true,
@@ -159,7 +116,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
     "notifyAttachments": true,
     "notifyAttachmentSize": 1048576,
     "notifyCalendarEvents": true,
-    "notifyHeaders": ["List-Unsubscribe", "X-Mailer"]
+    "notifyHeaders": ["list-unsubscribe", "x-mailer"]
   }'
 ```
 
@@ -176,13 +133,13 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `tokenLogAge` | integer (seconds) | `604800` (7 days) | How long a token's audit log survives its last use. `EENGINE_TOKEN_LOG_AGE` overrides it (setting since v2.86.0) |
 | `dbscEnabled` | boolean | off | Bind admin sessions to the signing-in device in browsers that support it. Needs an `https` `serviceUrl`. See [Device-Bound Sessions](/docs/deployment/admin-authentication#device-bound-sessions-beta). Since v2.87.2 |
 | `enableApiProxy` | boolean | on, unless `EENGINE_API_PROXY` says otherwise | Trust `X-Forwarded-*` headers from a reverse proxy |
-| `locale` | `en`, `et`, `fr`, `de`, `pl`, `ja`, `nl`, `sv`, `es`, `it`, `tr`, `fi`, `lv`, `lt` | `en` | Default language of the hosted pages. `sv`, `es`, `it` and `tr` since v2.81.0, `fi`, `lv` and `lt` since v2.95.0. See [Translations](/docs/configuration/translations) |
+| `locale` | locale code | `en` | Default language of the hosted pages, one of the codes listed on [Translations](/docs/configuration/translations#supported-languages) |
 | `timezone` | string | unset | Default timezone for date display, as an IANA identifier |
 | `pageBrandName` | string | unset | Brand name in page titles |
 | `templateHeader` | string | unset | HTML injected at the top of hosted pages |
 | `templateHtmlHead` | string | unset | HTML injected into the `<head>` of hosted pages |
 | `scriptEnv` | string (JSON object) | `{}` | Values the deprecated webhook route and AI filter scripts read as `env`. The [event filter](/docs/webhooks/webhook-routing#event-filter) that replaces them runs no code and does not use it |
-| `logs` | object `{all, maxLogLines}` | `{"all": false, "maxLogLines": 10000}` | Per-account protocol logging |
+| `logs` | object `{all, maxLogLines}` | off, 10000 lines | [Per-account logs](/docs/advanced/logging#per-account-logs): `all` keeps them for every account, `maxLogLines` limits the entries kept per account |
 | `sentryEnabled` | boolean | off; on while a trial license is active and the operator has not set it | Report unhandled errors to Sentry. Ignored when `SENTRY_DSN` is set in the environment, and while a [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key is registered, which always reports to the EmailEngine developers' Sentry |
 | `sentryDsn` | string | unset (the EmailEngine developers' instance) | Sentry DSN to report to. Ignored under a Developer plan key |
 | `mcpEnabled` | boolean | off | Serve the [MCP endpoint](/docs/mcp) at `/mcp` |
@@ -194,7 +151,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"serviceUrl": "https://emailengine.example.com"}'
 ```
@@ -205,7 +162,7 @@ curl -X POST https://emailengine.example.com/v1/settings \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"tokenAuditLog": true}'
 ```
@@ -222,7 +179,7 @@ Serving the [Model Context Protocol](/docs/mcp) at `/mcp` takes two switches, an
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"mcpEnabled": true}'
 ```
@@ -231,7 +188,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"mcpOAuthEnabled": true, "serviceUrl": "https://emailengine.example.com"}'
 ```
@@ -242,7 +199,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "locale": "en",
@@ -261,20 +218,6 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `trackOpens` | boolean | off | Insert a tracking pixel into outgoing HTML |
 | `trackClicks` | boolean | off | Rewrite links in outgoing HTML for click tracking |
 | `trackSentMessages` | boolean | off | Deprecated, use `trackClicks` and `trackOpens`. While it is on, open and click tracking default to on for a message that does not set them |
-| `smtpEhloName` | string | system hostname | Hostname for SMTP EHLO/HELO |
-| `deliveryAttempts` | integer | `10` | Delivery attempts before a queued message is marked failed |
-| `queueKeep` | integer | `0`, or `EENGINE_QUEUE_REMOVE_AFTER` | Completed queue entries to keep. A value above `queueKeepFailed` raises the failed-entry count too |
-| `queueKeepFailed` | integer, at least 1 | `500` | Failed entries kept per queue, at least. `EENGINE_QUEUE_KEEP_FAILED` overrides it (setting since v2.86.0) |
-| `queueKeepFailedAge` | integer (seconds) | `604800` (7 days) | How long failed entries are kept. `EENGINE_QUEUE_KEEP_FAILED_AGE` overrides it (setting since v2.86.0) |
-| `queueKeepFailedContent` | integer | `100` | How many of the most recent failed messages keep their content so they can be retried; `0` keeps none. `EENGINE_QUEUE_KEEP_FAILED_CONTENT` overrides it (setting since v2.86.0) |
-| `queueKeepFailedContentSize` | integer (bytes) | `104857600` (100 MB) | Total size of the kept failed-message content; `0` keeps none. `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` overrides it (setting since v2.86.0) |
-| `imapStrategy` | `default`, `dedicated`, `random` | `default` | How mailbox access picks a local address: IMAP sessions, Gmail API and Microsoft Graph requests, and OAuth2 token requests. Labelled **Mailbox access** in the admin UI |
-| `smtpStrategy` | `default`, `dedicated`, `random` | `default` | How sending over SMTP picks a local address. Labelled **Sending over SMTP** in the admin UI |
-| `localAddresses` | array of IP strings | unset | Local addresses available to the strategies above |
-| `proxyEnabled` | boolean | off | Route every outbound connection through a proxy: IMAP and SMTP sessions, and, since v2.79.9, HTTP requests too |
-| `proxyUrl` | string | unset | Proxy URL, for example `socks5://proxy.example.com:1080` |
-| `httpProxyEnabled` | boolean | off, or `EENGINE_HTTP_PROXY_ENABLED` | Send outbound HTTP requests (webhooks, OAuth2, provider APIs) through a proxy of their own instead of `proxyUrl` |
-| `httpProxyUrl` | string | unset, or `EENGINE_HTTP_PROXY_URL` | HTTP proxy URL, used in place of `proxyUrl` for HTTP requests |
 | `gmailSubscriptionTtl` | integer (days) | unset (Google default, 31 days) | Gmail Pub/Sub subscription inactivity expiry; `0` never expires |
 | `imapClientName` | string | unset | Client name advertised through the IMAP ID extension |
 | `imapClientVersion` | string | unset | Client version advertised through IMAP ID |
@@ -293,7 +236,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"gmailSubscriptionTtl": 0}'
 ```
@@ -302,18 +245,46 @@ A change takes effect when a subscription is next created or updated, not immedi
 
 #### IMAP ID Extension
 
-The four `imapClient*` keys fill in the IMAP ID response ([RFC 2971](https://tools.ietf.org/html/rfc2971)) EmailEngine sends to mail servers. Some servers adjust rate limits, feature availability or logging based on what the client reports.
+The four `imapClient*` keys fill in the IMAP ID response ([RFC 2971](https://www.rfc-editor.org/rfc/rfc2971)) EmailEngine sends to mail servers. Some servers adjust rate limits, feature availability or logging based on what the client reports.
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "imapClientName": "EmailEngine",
-    "imapClientVersion": "2.79.4",
-    "imapClientVendor": "Postal Systems"
+    "imapClientName": "My Company Mail",
+    "imapClientVersion": "1.0.0",
+    "imapClientVendor": "My Company"
   }'
 ```
+
+### Sending and Queues
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `deliveryAttempts` | integer | `10` | Delivery attempts before a queued message is marked failed |
+| `queueKeep` | integer | `0` | Completed queue entries to keep. `EENGINE_QUEUE_REMOVE_AFTER` sets the initial value. A value above `queueKeepFailed` raises the failed-entry count too |
+| `queueKeepFailed` | integer, at least 1 | `500` | Failed entries kept per queue, at least. `EENGINE_QUEUE_KEEP_FAILED` overrides it (setting since v2.86.0) |
+| `queueKeepFailedAge` | integer (seconds) | `604800` (7 days) | How long failed entries are kept. `EENGINE_QUEUE_KEEP_FAILED_AGE` overrides it (setting since v2.86.0) |
+| `queueKeepFailedContent` | integer | `100` | How many of the most recent failed messages keep their content so they can be retried; `0` keeps none. `EENGINE_QUEUE_KEEP_FAILED_CONTENT` overrides it (setting since v2.86.0) |
+| `queueKeepFailedContentSize` | integer (bytes) | 100 MB | Total size of the kept failed-message content; `0` keeps none. An environment variable [overrides it](#settings-an-environment-variable-overrides) (setting since v2.86.0) |
+
+[Queue Management](/docs/advanced/queue-management#enable-job-retention) describes how the retention limits work together.
+
+### Network
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `proxyEnabled` | boolean | off | Route every outbound connection through a proxy: IMAP and SMTP sessions, and, since v2.79.9, HTTP requests too |
+| `proxyUrl` | string | unset | Proxy URL, for example `socks5://proxy.example.com:1080` |
+| `httpProxyEnabled` | boolean | off | Send outbound HTTP requests (webhooks, OAuth2, provider APIs) through a proxy of their own instead of `proxyUrl`. `EENGINE_HTTP_PROXY_ENABLED` overrides it |
+| `httpProxyUrl` | string | unset | HTTP proxy URL, used in place of `proxyUrl` for HTTP requests. `EENGINE_HTTP_PROXY_URL` overrides it |
+| `imapStrategy` | string | `default` | How mailbox access picks a local address: IMAP sessions, Gmail API and Microsoft Graph requests, and OAuth2 token requests. `default`, `dedicated` or `random`, see [Local addresses](/docs/configuration/local-addresses). Labeled **Mailbox access** in the admin UI |
+| `smtpStrategy` | string | `default` | How sending over SMTP picks a local address. Same values. Labeled **Sending over SMTP** in the admin UI |
+| `localAddresses` | array of IP strings | unset | Local addresses available to the strategies above |
+| `smtpEhloName` | string | system hostname | Hostname for SMTP EHLO/HELO |
+
+[Proxy Configuration](/docs/accounts/imap-smtp#proxy-configuration) says which proxy a connection takes, and [Local IP Address Binding](/docs/configuration/local-addresses) covers the address strategies.
 
 ### AI Processing
 
@@ -322,7 +293,7 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
 | `generateEmailSummary` | boolean | off | Generate a summary for each incoming message. Turning it on also turns `notifyText` on |
 | `openAiAPIKey` | string | unset | OpenAI API key |
 | `openAiModel` | string | `gpt-6-luna` | Model name |
-| `openAiAPIUrl` | string | `https://api.openai.com` | API base URL |
+| `openAiAPIUrl` | string | OpenAI | API base URL. The default is `https://api.openai.com` |
 | `openAiTemperature` | number | unset | Sampling temperature. Not sent to a reasoning model while it reasons |
 | `openAiTopP` | number | unset | Nucleus sampling parameter. Not sent to a reasoning model while it reasons |
 | `openAiReasoningEffort` | string | unset | Reasoning effort for reasoning models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Unset sends `low` to a reasoning model and nothing to any other |
@@ -363,13 +334,13 @@ Seeded from the matching `EENGINE_SMTP_*` and `EENGINE_IMAP_PROXY_*` variables a
 | `smtpServerHost` | string | `127.0.0.1` | Bind address; empty means all interfaces |
 | `smtpServerProxy` | boolean | `false` | Accept the HAProxy PROXY protocol |
 | `smtpServerAuthEnabled` | boolean | `true` | Require SMTP authentication |
-| `smtpServerPassword` | string | `null` | Shared password; `null` accepts access tokens with the `smtp` scope instead |
+| `smtpServerPassword` | string | `null` | Shared password accepted for every account. Access tokens with the `smtp` scope are accepted whether or not it is set |
 | `smtpServerTLSEnabled` | boolean | off | Serve implicit TLS. `STARTTLS` is disabled in both modes |
 | `imapProxyServerEnabled` | boolean | `false` | Run the IMAP proxy |
 | `imapProxyServerPort` | integer | `2993` | Listening port |
 | `imapProxyServerHost` | string | `127.0.0.1` | Bind address |
 | `imapProxyServerProxy` | boolean | `false` | Accept the HAProxy PROXY protocol |
-| `imapProxyServerPassword` | string | `null` | Shared password; `null` accepts access tokens with the `imap-proxy` scope |
+| `imapProxyServerPassword` | string | `null` | Shared password accepted for every account. Access tokens with the `imap-proxy` scope are accepted whether or not it is set |
 | `imapProxyServerTLSEnabled` | boolean | off | Serve implicit TLS rather than plaintext |
 
 The maximum message size the SMTP server accepts is a startup variable rather than a setting, `EENGINE_MAX_SMTP_MESSAGE_SIZE`, 25 MB by default. The two settings above only decide whether each listener speaks TLS; which certificate it presents is decided by the settings in the next section. See [SMTP Interface](/docs/sending/smtp-interface) and [Proxying Connections](/docs/receiving/imap-proxy-server).
@@ -425,69 +396,7 @@ An environment value that does not parse is ignored, and the setting applies. Th
 
 ## OAuth2 Applications
 
-OAuth2 applications for Gmail, Outlook and Mail.ru are runtime configuration, but they are their own API resource rather than settings keys. Register one with [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2), or in the admin interface at **Integrations** > **OAuth2 Apps** > **Create OAuth2 app**.
-
-**Providers:** `gmail` (three-legged OAuth2 with user consent), `gmailService` (Gmail service account, two-legged), `outlook` (Microsoft 365 delegated access), `outlookService` (Microsoft 365 client credentials, application access), and `mailRu`.
-
-```bash
-curl -X POST https://emailengine.example.com/v1/oauth2 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Gmail",
-    "provider": "gmail",
-    "clientId": "123456789.apps.googleusercontent.com",
-    "clientSecret": "GOCSPX-xxxxxxxxxxxxx",
-    "baseScopes": "imap",
-    "enabled": true
-  }'
-```
-
-```bash
-curl -X POST https://emailengine.example.com/v1/oauth2 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Outlook",
-    "provider": "outlook",
-    "clientId": "12345678-1234-1234-1234-123456789012",
-    "clientSecret": "your-azure-secret",
-    "authority": "common",
-    "enabled": true
-  }'
-```
-
-```bash
-curl -X POST https://emailengine.example.com/v1/oauth2 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Gmail Service Account",
-    "provider": "gmailService",
-    "serviceClient": "123456789012345678901",
-    "serviceClientEmail": "myapp@project-123.iam.gserviceaccount.com",
-    "serviceKey": "-----BEGIN PRIVATE KEY-----\nMIIEv...\n-----END PRIVATE KEY-----",
-    "enabled": true
-  }'
-```
-
-**Key fields:**
-
-- `name` - Display name for the application
-- `provider` - One of `gmail`, `gmailService`, `outlook`, `outlookService`, `mailRu`
-- `clientId` and `clientSecret` - OAuth2 credentials for three-legged applications
-- `serviceClient`, `serviceClientEmail` and `serviceKey` - Service account credentials for `gmailService`
-- `authority` - Microsoft tenant: `common`, `organizations`, `consumers`, or a tenant ID
-- `baseScopes` - Connection type: `imap`, `api`, or `pubsub`
-- `enabled` - Whether the application is active
-
-The rest of the resource is in the generated reference: [list](/docs/api/get-v-1-oauth-2), [register](/docs/api/post-v-1-oauth-2), [get](/docs/api/get-v-1-oauth-2-app), [update](/docs/api/put-v-1-oauth-2-app) and [delete](/docs/api/delete-v-1-oauth-2-app). For the provider-side setup, see [Gmail OAuth2 Setup](/docs/accounts/gmail/gmail-imap) and [Outlook OAuth2 Setup](/docs/accounts/microsoft-365/outlook-365).
-
-## Configuration Files and Precedence
-
-Startup configuration can also come from a TOML file given with `--config` or `NODE_CONFIG_PATH`; the file format and every key it accepts are on the [CLI reference](/docs/configuration/cli#configuration-files). When the same startup key is set in more than one place, [Configuration Precedence](/docs/configuration#configuration-precedence) says which one wins.
-
-Runtime settings are not part of that order. They are stored in Redis and read from there, so a variable that seeds one (such as `EENGINE_SMTP_ENABLED`) has an effect only on the first start, before a stored value exists. Two exceptions: `EENGINE_SETTINGS` writes its keys on every start, and the [overridable settings](#settings-an-environment-variable-overrides) are resolved with the environment variable first on every read.
+OAuth2 applications for Gmail, Microsoft 365 and Mail.ru are runtime configuration too, but they are an API resource of their own rather than settings keys. Register one with [`POST /v1/oauth2`](/docs/api/post-v-1-oauth-2), or in the admin interface at **Integrations** > **OAuth2 Apps**. [OAuth2 Setup](/docs/accounts/oauth2-setup) covers the providers and their fields.
 
 ## See Also
 
@@ -495,4 +404,4 @@ Runtime settings are not part of that order. They are stored in Redis and read f
 - [Settings API](/docs/api/post-v-1-settings) - The generated reference for the settings request and response shapes
 - [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning these settings at first start with `EENGINE_SETTINGS`
 - [Security Best Practices](/docs/deployment/security) - Secrets, proxies and access control
-- [Monitoring](/docs/advanced/monitoring) - The health, stats and Prometheus endpoints, which are not configurable
+- [Configuration Overview](/docs/configuration) - Startup configuration, and which source wins when several set the same key

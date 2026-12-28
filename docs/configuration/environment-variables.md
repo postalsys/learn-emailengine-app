@@ -10,49 +10,40 @@ Complete reference for all EmailEngine environment variables, with the command-l
 
 Startup configuration is only half of the picture. Webhook URLs, sending limits, proxies, branding and the rest live in Redis and are changed at runtime without a restart; a few of the variables below seed one of them at first start and then stop mattering. Those keys are documented in the [Settings Reference](/docs/configuration/settings#runtime-settings-reference).
 
-Nine variables work the other way round: they override a runtime setting of the same purpose for as long as they are set, so the setting applies only while the variable is unset. They are `EENGINE_DISABLE_THREAD_COLLAPSE`, `EENGINE_QUEUE_KEEP_FAILED`, `EENGINE_QUEUE_KEEP_FAILED_AGE`, `EENGINE_QUEUE_KEEP_FAILED_CONTENT`, `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE`, `EENGINE_TOKEN_LOG_ENTRIES`, `EENGINE_TOKEN_LOG_AGE`, `EENGINE_CALENDAR_SYNC_INTERVAL` and `EENGINE_CONTACT_SYNC_INTERVAL`. See [Settings an Environment Variable Overrides](/docs/configuration/settings#settings-an-environment-variable-overrides).
-
-:::info[.env File Support]
-EmailEngine automatically loads environment variables from a `.env` file located in the current working directory. This is the recommended way to configure EmailEngine as it ensures variables persist across restarts.
-
-```bash
-# Create .env file
-echo "EENGINE_REDIS=redis://localhost:6379" > .env
-echo "EENGINE_SECRET=$(openssl rand -hex 32)" >> .env
-
-# Start EmailEngine (will load .env automatically)
-emailengine
-```
-:::
+A few variables, such as `EENGINE_QUEUE_KEEP_FAILED`, work the other way round: they override a runtime setting of the same purpose for as long as they are set. The tables say so, and [Settings an Environment Variable Overrides](/docs/configuration/settings#settings-an-environment-variable-overrides) lists them.
 
 :::tip[Command-Line Alternative]
-Most environment variables can also be set via command-line arguments using the format `--section.key=value`. For example, `EENGINE_HOST=0.0.0.0` can be set as `--api.host=0.0.0.0`. The tables below name the ones that have no CLI or config-file form. [See CLI reference →](/docs/configuration/cli)
+Most environment variables can also be set via command-line arguments using the format `--section.key=value`. For example, `EENGINE_HOST=0.0.0.0` can be set as `--api.host=0.0.0.0`. The [mapping table](#environment-variable-to-cli-mapping) pairs them up, and the [CLI reference](/docs/configuration/cli#all-server-arguments) lists every argument.
 :::
 
 ## Quick Start
 
-Minimal production configuration:
+A minimal production configuration names the Redis database, the encryption secret and the address to listen on:
 
-**Using environment variables:**
 ```bash
-EENGINE_REDIS=redis://localhost:6379
-EENGINE_HOST=0.0.0.0
+EENGINE_REDIS=redis://localhost:6379/8
+EENGINE_SECRET=your-generated-secret
+EENGINE_HOST=127.0.0.1
 EENGINE_PORT=3000
+EENGINE_LOG_LEVEL=info
 ```
 
-**Using command-line arguments:**
-```bash
-emailengine \
-  --dbs.redis="redis://localhost:6379" \
-  --api.host="0.0.0.0" \
-  --api.port=3000
-```
+Generate the secret once with `openssl rand -hex 32` and keep it: credentials stored under it cannot be read without it. See [Credential Encryption](#credential-encryption-eengine_secret).
 
-[Complete CLI reference →](/docs/configuration/cli)
+## The .env File {#env-file}
+
+At startup EmailEngine loads variables from a file named `.env`, if there is one. A variable that is already set in the environment wins over the file. Where the file is looked for depends on how EmailEngine was installed:
+
+| Installation | `.env` is read from |
+|--------------|---------------------|
+| Prebuilt binaries (Linux, Windows, macOS) | The directory the process is started in: the working directory of the shell or of the service |
+| Source and npm installs, Docker image | The application directory, the one that holds `server.js` |
+
+Since v2.84.2, source, npm and Docker installs no longer read a `.env` file from the directory they are started in, for the server and the CLI alike. To keep the file somewhere else, have whatever starts the process load it: `EnvironmentFile=` in a [systemd unit](/docs/deployment/systemd), `env_file:` in Docker Compose, or `node --env-file=/path/to/.env server.js`.
 
 ## Loading Values From Files
 
-Any `EENGINE_*` variable, and `REDIS_URL`, can be provided as a file path instead of a literal value by appending `_FILE` to the variable name. EmailEngine reads the file at startup and uses its contents as the value. This is the usual way to pass credentials in Docker Swarm and Kubernetes deployments, where secrets are mounted as files rather than set in the environment.
+Any `EENGINE_*` variable, and `REDIS_URL`, can be read from a file: append `_FILE` to the variable name and set it to the path. This is the usual way to pass credentials in Docker Swarm and Kubernetes, where secrets are mounted as files rather than set in the environment.
 
 ```bash
 EENGINE_SECRET_FILE=/run/secrets/ee_encryption_key
@@ -72,19 +63,17 @@ Two value formats recur in the tables below. A **duration** is a number of milli
 
 Configure HTTP server and connection settings.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_HOST` | string | `127.0.0.1` | HTTP server bind address | `0.0.0.0` |
-| `EENGINE_PORT` | number | `3000` | HTTP server port | `8080` |
-| `PORT` | number | `3000` | Alternative to EENGINE_PORT (used by some platforms) | `8080` |
-| `EENGINE_API_PROXY` | boolean | unset | Seeds the **Behind Reverse Proxy** setting (`enableApiProxy`) on first start, which makes EmailEngine read the client IP from `X-Forwarded-For`. When the variable is not set, the setting starts out enabled. Once the setting exists in Redis, change it under **Configuration** > **General** or with `POST /v1/settings` | `true` |
-| `EENGINE_API_PROXY_ADDRESSES` | string | none | Comma-separated IPs/CIDRs of the proxies allowed to set X-Forwarded-For. Required for IP allowlists to be trustworthy, see [Trusted Proxy Addresses](#trusted-proxy-addresses). Since v2.75.0 | `10.0.0.0/8` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_HOST` | string | `127.0.0.1` | HTTP server bind address |
+| `EENGINE_PORT` | number | `3000` | HTTP server port |
+| `PORT` | number | `3000` | Read when `EENGINE_PORT` is unset. Some hosting platforms set it |
+| `EENGINE_API_PROXY` | boolean | unset | Seeds the **Behind reverse proxy** setting (`enableApiProxy`) on first start, which makes EmailEngine read the client IP from `X-Forwarded-For`. When the variable is not set, the setting starts out enabled. The Docker image sets it to `true`. Once the setting exists in Redis, change it under **Configuration** > **General** or with `POST /v1/settings` |
+| `EENGINE_API_PROXY_ADDRESSES` | string | none | Comma-separated IPs/CIDRs of the proxies allowed to set `X-Forwarded-For`. Required for IP allowlists to be trustworthy, see [Trusted Proxy Addresses](#trusted-proxy-addresses). Since v2.75.0 |
 
-`0.0.0.0` publishes the admin interface and the API on every interface the host has. Bind to `127.0.0.1` unless something in front of EmailEngine, such as a reverse proxy, is what the outside world reaches.
+`0.0.0.0` publishes the admin interface and the API on every interface the host has. Keep the default, `127.0.0.1`, when a reverse proxy on the same host is what the outside world reaches.
 
-**Examples:**
-
-**Public deployment:**
+**Reachable from other hosts:**
 ```bash
 EENGINE_HOST=0.0.0.0
 EENGINE_PORT=3000
@@ -95,14 +84,10 @@ EENGINE_PORT=3000
 EENGINE_HOST=127.0.0.1
 EENGINE_PORT=3000
 EENGINE_API_PROXY=true  # Trust X-Forwarded-For headers for client IP
-EENGINE_API_PROXY_ADDRESSES=10.0.0.0/8  # ...but only when the request comes from these peers
+EENGINE_API_PROXY_ADDRESSES=127.0.0.1,::1  # ...but only when the request comes from these peers
 ```
 
 ### Reverse Proxy Mode {#reverse-proxy-mode}
-
-**Environment:** `EENGINE_API_PROXY`
-**Config file:** `api.proxy`
-**Setting:** `enableApiProxy`
 
 When the setting is on, the client address comes from the `X-Forwarded-For` header instead of the socket. `EENGINE_API_PROXY` and `api.proxy` only seed `enableApiProxy` at first start; from then on the stored setting is what counts, and it is changed through `POST /v1/settings` or under **Configuration** > **General**. When neither the variable nor the config-file key is set, the setting starts out enabled, so either declare the proxies with `EENGINE_API_PROXY_ADDRESSES` or switch it off.
 
@@ -112,8 +97,7 @@ EENGINE_API_PROXY=false
 
 ### Trusted Proxy Addresses {#trusted-proxy-addresses}
 
-**Environment:** `EENGINE_API_PROXY_ADDRESSES`
-**Default:** none
+`EENGINE_API_PROXY_ADDRESSES`, default: none
 
 Comma-separated IP addresses or CIDR ranges of your own proxies. Only a request arriving from one of these peers may set `X-Forwarded-For`, and the entries those proxies contributed are discarded when the client address is resolved.
 
@@ -134,77 +118,56 @@ EmailEngine logs a warning at startup when it detects an admin allowlist combine
 
 Redis database connection and configuration.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_REDIS` | string | `redis://127.0.0.1:6379/8` | Redis connection URL (primary) | `redis://user:pass@redis.example.com:6379/0` |
-| `REDIS_URL` | string | `redis://127.0.0.1:6379/8` | Redis connection URL (fallback if EENGINE_REDIS not set) | `redis://localhost:6379` |
-| `EENGINE_REDIS_PREFIX` | string | none | Optional key prefix for Redis keys | `{ee-prod}` |
-| `EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED` | boolean | `true` | Set to `false` to accept a Redis server certificate no CA signed, for managed services such as the Heroku Redis add-on. Applies to a `rediss://` connection only; every other TLS connection is still verified. Since v2.88.0 | `false` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_REDIS` | string | local Redis, database 8 | Redis connection URL. The default is `redis://127.0.0.1:6379/8`, but a URL of your own without a database number selects database 0 |
+| `REDIS_URL` | string | none | Read when `EENGINE_REDIS` is unset |
+| `EENGINE_REDIS_PREFIX` | string | none | Optional key prefix for Redis keys |
+| `EENGINE_REDIS_TLS_REJECT_UNAUTHORIZED` | boolean | `true` | Set to `false` to accept a Redis server certificate no CA signed, for managed services such as the Heroku Redis add-on. Applies to a `rediss://` connection only; every other TLS connection is still verified. Since v2.88.0 |
 
-**Connection URL Format:**
-```
-redis://[username:password@]host[:port][/database]
-rediss://...  (with TLS)
-```
+The URL takes the form `redis://[username:password@]host[:port][/database]`, or `rediss://` for TLS:
 
-**Examples:**
-
-**Basic connection:**
 ```bash
-EENGINE_REDIS=redis://localhost:6379
-```
-
-**With authentication:**
-```bash
-EENGINE_REDIS=redis://username:password@redis.example.com:6379
-```
-
-**With a password and no username (the usual `requirepass` setup):**
-```bash
-EENGINE_REDIS=redis://:password@redis.example.com:6379
-```
-
-**With TLS:**
-```bash
-EENGINE_REDIS=rediss://redis.example.com:6380
-```
-
-**With database selection:**
-```bash
+# No authentication, database 8
 EENGINE_REDIS=redis://localhost:6379/8
-```
 
-**Custom Redis key prefix:**
-```bash
+# A password and no username, the usual requirepass setup
+EENGINE_REDIS=redis://:password@redis.example.com:6379/8
+
+# Username and password
+EENGINE_REDIS=redis://username:password@redis.example.com:6379/8
+
+# TLS
+EENGINE_REDIS=rediss://:password@redis.example.com:6380/8
+
+# Key prefix
 EENGINE_REDIS_PREFIX="{emailengine-prod}"
 ```
 
 A colon is appended to the prefix, so do not end the value with one. Braces make the prefix a Redis Cluster hash tag, which keeps every EmailEngine key on one slot. The prefix is what lets two instances share a Redis database; the database number in the URL does the same for two instances that can have a database each.
 
-[Detailed Redis configuration →](/docs/configuration/redis)
+The query parameters the URL accepts, the server settings EmailEngine needs and memory sizing are on the [Redis](/docs/configuration/redis) page.
 
 ## Email Protocol Settings
 
-Email protocol timeouts and limits.
+Size limits, timeouts, and how accounts are synced and polled.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_MAX_SIZE` | byte size | `5242880` | Max attachment size (5 MB) | `20M` |
-| `EENGINE_MAX_BODY_SIZE` | byte size | `52428800` | Max POST body size for message uploads (50 MB) | `100M` |
-| `EENGINE_MAX_SMTP_MESSAGE_SIZE` | byte size | `26214400` | Max message size for SMTP submission (25 MB) | `50M` |
-| `EENGINE_MAX_PAYLOAD_TIMEOUT` | duration | `10000` | Payload reception timeout for message uploads | `30s` |
-| `EENGINE_TIMEOUT` | duration | `10000` | Timeout for an IMAP command, and the default timeout for API calls handed to a worker. A request can override it with the `X-EE-Timeout` header | `30000` |
-| `EENGINE_FETCH_TIMEOUT` | ms | `90000` | Timeout for HTTP fetch operations (90 seconds) | `120000` |
-| `EENGINE_FETCH_BATCH_SIZE` | number | `1000` | Messages per batch during synchronization | `500` |
-| `EENGINE_IMAP_SOCKET_TIMEOUT` | duration | none | Custom socket timeout for IMAP connections | `60000` |
-| `EENGINE_CONNECTION_SETUP_DELAY` | duration | `0` | Delay between assigning account connections to workers at startup | `5000` |
-| `EENGINE_CHUNK_SIZE` | byte size | `1000000` | Download chunk size for streaming attachments (1 MB) | `5000000` |
-| `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` | ms | `600000` | How often a Gmail API account is polled for changes when no Pub/Sub notification has arrived (10 minutes) | `300000` |
-| `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` | duration | `10m` | How often each connected Outlook (Microsoft Graph) account with read access checks for new messages whose change notification never arrived. `0` turns the check off. See [Outlook missed notification recovery](#outlook-missed-notification-recovery). Since v2.82.1 | `5m` |
-| `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME` | duration | `259200000` | How long an account may keep failing authentication (3 days) before EmailEngine switches its syncing off. See [Max IMAP Auth Failure Time](#max-imap-auth-failure-time) | `24h` |
-| `EENGINE_IMAP_STALE_CHECK_INTERVAL` | duration | unset (check disabled) | How long the main mailbox of an IMAP account may stay quiet before a resync pass checks it over a second connection and reconnects the primary connection if the server is ahead of it. See [Stale main mailbox check](#stale-main-mailbox-check). Since v2.82.0 | `1h` |
-
-**Examples:**
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_MAX_SIZE` | byte size | `5242880` | Max attachment size (5 MB) |
+| `EENGINE_MAX_BODY_SIZE` | byte size | `52428800` | Max POST body size for message uploads (50 MB) |
+| `EENGINE_MAX_SMTP_MESSAGE_SIZE` | byte size | `26214400` | Max message size for SMTP submission (25 MB) |
+| `EENGINE_MAX_PAYLOAD_TIMEOUT` | duration | `10000` | Payload reception timeout for message uploads |
+| `EENGINE_TIMEOUT` | duration | `10000` | Timeout for an IMAP command, and the default timeout for API calls handed to a worker. A request can override it with the `X-EE-Timeout` header |
+| `EENGINE_FETCH_TIMEOUT` | ms | `90000` | Response timeout of outbound HTTP requests, such as provider API calls, OAuth2 requests and attachments given by URL (90 seconds) |
+| `EENGINE_FETCH_BATCH_SIZE` | number | `1000` | Messages per batch during synchronization |
+| `EENGINE_IMAP_SOCKET_TIMEOUT` | duration | none | Custom socket timeout for IMAP connections |
+| `EENGINE_CONNECTION_SETUP_DELAY` | duration | `0` | Delay between assigning account connections to workers at startup |
+| `EENGINE_CHUNK_SIZE` | byte size | `1000000` | Download chunk size for streaming attachments (1 MB) |
+| `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` | duration | `600000` | How often a Gmail API account is polled for changes when no Pub/Sub notification has arrived (10 minutes) |
+| `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` | duration | `10m` | How often each connected Outlook (Microsoft Graph) account with read access checks for new messages whose change notification never arrived. `0` turns the check off. See [Outlook missed notification recovery](#outlook-missed-notification-recovery). Since v2.82.1 |
+| `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME` | duration | `259200000` | How long an account may keep failing authentication (3 days) before EmailEngine switches its syncing off. See [Max IMAP Auth Failure Time](#max-imap-auth-failure-time) |
+| `EENGINE_IMAP_STALE_CHECK_INTERVAL` | duration | `5m` for a few providers, off for the rest | How long the main mailbox of an IMAP account may stay quiet before a resync pass checks it over a second connection and reconnects the primary connection if the server is ahead of it. See [Stale main mailbox check](#stale-main-mailbox-check). Since v2.82.0 |
 
 **High attachment limit:**
 ```bash
@@ -224,8 +187,7 @@ EENGINE_CONNECTION_SETUP_DELAY=10000  # 10 seconds
 
 ### Max IMAP Auth Failure Time {#max-imap-auth-failure-time}
 
-**Environment:** `EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`
-**Default:** `259200000` (3 days)
+`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`, default: `259200000` (3 days)
 
 How long an account may keep failing authentication before EmailEngine stops retrying it. Once the first authentication error of the current run is older than this window, syncing is switched off for the account: EmailEngine sets `imap.disabled`, records the time in the account's read-only `authFailureDisabledAt` field, stores the reason as the account's last error, closes the connection, and sends an [`authenticationError`](/docs/webhooks/authenticationerror) webhook. The account then reports the state `unset`, and `PUT /v1/account/{account}/reconnect` answers `{"reconnect": false}` for it. This keeps a mailbox with a changed password, or an OAuth2 grant the user has revoked, from hammering the mail server or the provider's token endpoint indefinitely.
 
@@ -239,21 +201,21 @@ The threshold covers every account type. Gmail API and Microsoft Graph accounts 
 
 ### Stale Main Mailbox Check {#stale-main-mailbox-check}
 
-**Environment:** `EENGINE_IMAP_STALE_CHECK_INTERVAL`
-**Default:** unset (the check is off)
+`EENGINE_IMAP_STALE_CHECK_INTERVAL`, default: 5 minutes for the providers listed below, off for every other server
 
-An IMAP account learns about new messages in its main mailbox from the primary connection only; the periodic resync pass skips the folder that connection has selected. A server can keep that session alive, answering IDLE and NOOP, while its view of the mailbox stops moving, and then no new message is ever reported. With this variable set, the resync pass checks the main mailbox over the command connection once the `UIDNEXT` value the primary connection knows has not moved for that long, and closes the primary connection when the server reports a higher `UIDNEXT` on two consecutive checks. The close handler reconnects it, and the new session picks up what was missed. Since v2.82.0.
+An IMAP account learns about new messages in its main mailbox from the primary connection only; the periodic resync pass skips the folder that connection has selected. A server can keep that session alive, answering IDLE and NOOP, while its view of the mailbox stops moving, and then no new message is ever reported. The check catches that: once the `UIDNEXT` value the primary connection knows has not moved for this long, the resync pass asks for it over the command connection, and closes the primary connection when the server is ahead on two consecutive checks. EmailEngine then reconnects, and the new session picks up what was missed. Since v2.82.0.
+
+While the variable is unset, the check runs with a 5 minute interval only on servers known to need it: Feishu and Lark Mail (since v2.96.0), and Coremail servers without IDLE, such as 126.com and 163.com (since v2.99.0). A value applies to every host, and `0` turns the check off everywhere.
 
 ```bash
 EENGINE_IMAP_STALE_CHECK_INTERVAL=1h
 ```
 
-Leave it unset on servers that behave: every check is an extra round trip on the command connection, and a message that was delivered and expunged before the primary connection fetched it costs one needless reconnect.
+Set it when accounts on some other server stop reporting new mail until they are reconnected by hand. Every check is an extra round trip on the command connection, and a message that was delivered and expunged before the primary connection fetched it can cost one needless reconnect.
 
 ### Outlook Missed Notification Recovery {#outlook-missed-notification-recovery}
 
-**Environment:** `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`
-**Default:** `10m`
+`EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL`, default: `10m`
 
 An Outlook account learns about new messages from Microsoft Graph change notifications. Graph can drop a notification without sending the `missed` lifecycle event that would tell EmailEngine to look for it, and it can do so while other notifications for the same mailbox still arrive, so a quiet period is not a reliable sign that something was lost. Since v2.82.1, every connected Outlook account with read access runs a recovery pass on this interval: it lists the messages received since the previous pass finished and sends a [`messageNew`](/docs/webhooks/messagenew) webhook for each one that was not announced yet. A pass that finds nothing is a single Graph listing request.
 
@@ -269,21 +231,19 @@ The pass looks back no further than the point where the previous pass finished. 
 
 Control worker thread configuration for processing workload.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_WORKERS` | number | `4` | Account worker thread count - syncs IMAP, Gmail API, and Outlook (Microsoft Graph) accounts | `8` |
-| `EENGINE_WORKERS_API` | number | `1` | API/HTTP worker threads. Values above `1` require `SO_REUSEPORT`, which needs Linux and a Node.js with the `reusePort` listen option (22.12 or 23.1 and later); other platforms fall back to a single worker. Accepts `cpus` | `4` |
-| `EENGINE_WORKERS_SUBMIT` | number | `1` | Worker threads for email submission. Accepts `cpus` since v2.85.0 | `2` |
-| `EENGINE_WORKERS_WEBHOOKS` | number | `1` | Worker threads for webhook delivery. Accepts `cpus` since v2.85.0 | `2` |
-| `EENGINE_WORKERS_EXPORT` | number | `1` | Worker threads for mailbox exports. Read since v2.82.1, accepts `cpus` since v2.85.0 | `2` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_WORKERS` | number | `4` | Account worker thread count - syncs IMAP, Gmail API, and Outlook (Microsoft Graph) accounts |
+| `EENGINE_WORKERS_API` | number | `1` | API/HTTP worker threads. Values above `1` require `SO_REUSEPORT`, which needs Linux and Node.js 23.1 or newer; other platforms fall back to a single worker. Accepts `cpus` |
+| `EENGINE_WORKERS_SUBMIT` | number | `1` | Worker threads for email submission. Accepts `cpus` since v2.85.0 |
+| `EENGINE_WORKERS_WEBHOOKS` | number | `1` | Worker threads for webhook delivery. Accepts `cpus` since v2.85.0 |
+| `EENGINE_WORKERS_EXPORT` | number | `1` | Worker threads for mailbox exports. Read since v2.82.1, accepts `cpus` since v2.85.0 |
 
 `EENGINE_WORKERS` also accepts `cpus`, meaning one worker per CPU core, so `EENGINE_WORKERS=cpus` is the equivalent of `EENGINE_WORKERS=$(nproc)` on Linux. `EENGINE_WORKERS_API` accepts it too, and since v2.85.0 so do `EENGINE_WORKERS_WEBHOOKS`, `EENGINE_WORKERS_SUBMIT` and `EENGINE_WORKERS_EXPORT`; before that, `cpus` in one of those three fell back to the configuration file value or a single worker.
 
 The export worker count can also be set with `--workers.export` on the command line or `export` under `[workers]` in the config file. Before v2.82.1, `EENGINE_WORKERS_EXPORT` was not read, although the Workers page at `/admin/internals` already labelled the export worker row with that name.
 
 When `EENGINE_WORKERS_API` is above `1`, EmailEngine probes at startup whether two sockets can share the listen port. If they cannot, it starts a single API worker instead and reports the fallback and its cause on the Workers page.
-
-**Examples:**
 
 **High-performance setup:**
 ```bash
@@ -303,19 +263,17 @@ EENGINE_WORKERS_WEBHOOKS=1
 
 Configure job queue retention, cleanup, and concurrency.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_QUEUE_REMOVE_AFTER` | number | `0` | Number of completed jobs to keep per queue (0 = remove immediately). This is a count of jobs, not a duration. Seeds the `queueKeep` setting on first start; afterwards the **Job History Limit** under **Configuration** > **General** wins | `5000` |
-| `EENGINE_QUEUE_KEEP_FAILED` | number | `500` | Floor for failed entries retained per queue. Overrides the `queueKeepFailed` setting | `2000` |
-| `EENGINE_QUEUE_KEEP_FAILED_AGE` | seconds | `604800` | How long failed entries are retained (7 days). Overrides the `queueKeepFailedAge` setting | `259200` |
-| `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | number | `100` | How many of the most recent failed messages keep their raw content so they can be retried; `0` keeps none. Overrides the `queueKeepFailedContent` setting. Since v2.84.0 | `500` |
-| `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | byte size | `100MB` | Total size the kept failed-message content may add up to; `0` keeps none. Overrides the `queueKeepFailedContentSize` setting. Since v2.84.0 | `1GB` |
-| `EENGINE_SUBMIT_QC` | number | `1` | Concurrency for email submission queue | `4` |
-| `EENGINE_NOTIFY_QC` | number | `1` | Concurrency for notification/webhook queue | `4` |
-| `EENGINE_EXPORT_QC` | number | `1` | Concurrency for export queue | `2` |
-| `EENGINE_SUBMIT_DELAY` | duration | none | Pause a submit worker takes after each delivery | `1000` |
-
-**Examples:**
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_QUEUE_REMOVE_AFTER` | number | `0` | Number of completed jobs to keep per queue (0 = remove immediately). This is a count of jobs, not a duration. Seeds the `queueKeep` setting on first start; afterwards the **Completed job history limit** under **Configuration** > **General** wins |
+| `EENGINE_QUEUE_KEEP_FAILED` | number | `500` | Floor for failed entries retained per queue. Overrides the `queueKeepFailed` setting |
+| `EENGINE_QUEUE_KEEP_FAILED_AGE` | seconds | `604800` | How long failed entries are retained (7 days). Overrides the `queueKeepFailedAge` setting |
+| `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | number | `100` | How many of the most recent failed messages keep their raw content so they can be retried; `0` keeps none. Overrides the `queueKeepFailedContent` setting. Since v2.84.0 |
+| `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | byte size | `100MB` | Total size the kept failed-message content may add up to; `0` keeps none. Overrides the `queueKeepFailedContentSize` setting. Since v2.84.0 |
+| `EENGINE_SUBMIT_QC` | number | `1` | Concurrency for email submission queue |
+| `EENGINE_NOTIFY_QC` | number | `1` | Concurrency for notification/webhook queue |
+| `EENGINE_EXPORT_QC` | number | `1` | Concurrency for export queue |
+| `EENGINE_SUBMIT_DELAY` | duration | none | Minimum time between two sends across the whole instance, however many submit workers there are |
 
 **Keep job history (retain last 1000 completed jobs):**
 ```bash
@@ -340,10 +298,10 @@ A failed job is the only record that a delivery was given up on, so failures are
 
 Configure how webhook deliveries are made. Webhook URLs, events, and custom routes are configured in the admin interface, not here.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_WEBHOOK_TIMEOUT` | duration | `30000` | Wall-clock timeout for a single delivery attempt | `10s` |
-| `EENGINE_WEBHOOK_EGRESS_POLICY` | string | `link-local` | Which destinations deliveries may reach: `link-local`, `private`, or `off`. An unrecognized value falls back to `link-local`. Since v2.75.0 | `private` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_WEBHOOK_TIMEOUT` | duration | `30000` | Wall-clock timeout for a single delivery attempt |
+| `EENGINE_WEBHOOK_EGRESS_POLICY` | string | `link-local` | Which destinations deliveries may reach: `link-local`, `private`, or `off`. An unrecognized value falls back to `link-local`. Since v2.75.0 |
 
 **Egress policy values:**
 
@@ -361,13 +319,11 @@ How many attempts a delivery gets and how long the first retry waits are runtime
 
 Configure bulk message export behavior.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_EXPORT_PATH` | string | OS temp dir | Directory for export files | `/data/exports` |
-| `EENGINE_EXPORT_MAX_AGE` | ms | `86400000` | Export file retention time (24 hours) | `172800000` |
-| `EENGINE_EXPORT_TIMEOUT` | duration | `5m` | Timeout for individual export operations | `10m` |
-
-**Examples:**
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_EXPORT_PATH` | string | OS temp dir | Directory for export files |
+| `EENGINE_EXPORT_MAX_AGE` | ms | `86400000` | How long a finished export file is kept (24 hours). The `exportMaxAge` setting wins when it is set |
+| `EENGINE_EXPORT_TIMEOUT` | duration | `5m` | Timeout for individual export operations |
 
 **Custom export storage:**
 ```bash
@@ -376,26 +332,24 @@ EENGINE_EXPORT_MAX_AGE=172800000  # 48 hours
 EENGINE_EXPORT_TIMEOUT=10m
 ```
 
-[Exporting Messages guide →](/docs/receiving/exporting)
+See [Exporting Messages](/docs/receiving/exporting).
 
 ## IMAP Proxy Server
 
 Enable and configure the built-in IMAP proxy server feature.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_IMAP_PROXY_ENABLED` | boolean | `false` | Enable IMAP proxy server | `true` |
-| `EENGINE_IMAP_PROXY_HOST` | string | `127.0.0.1` | IMAP proxy bind address | `0.0.0.0` |
-| `EENGINE_IMAP_PROXY_PORT` | number | `2993` | IMAP proxy server port | `993` |
-| `EENGINE_IMAP_PROXY_SECRET` | string | none | Shared password accepted for every account. A password that does not match is checked as an access token with the `imap-proxy` scope instead, so tokens work whether or not this is set | `your-secret-key` |
-| `EENGINE_IMAP_PROXY_PROXY` | boolean | `false` | Enable PROXY protocol for IMAP proxy server | `true` |
-| `EENGINE_IMAPPROXY_MAX_CLIENTS` | number | `1000` | Concurrent connections the IMAP proxy accepts, counted from `accept`. A connection over the cap is answered `* BYE Too many connections` and closed. Config file `[imap] maxClients`. Since v2.79.9 | `5000` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_IMAP_PROXY_ENABLED` | boolean | `false` | Enable IMAP proxy server |
+| `EENGINE_IMAP_PROXY_HOST` | string | `127.0.0.1` | IMAP proxy bind address |
+| `EENGINE_IMAP_PROXY_PORT` | number | `2993` | IMAP proxy server port |
+| `EENGINE_IMAP_PROXY_SECRET` | string | none | Shared password accepted for every account. A password that does not match is checked as an access token with the `imap-proxy` scope instead, so tokens work whether or not this is set |
+| `EENGINE_IMAP_PROXY_PROXY` | boolean | `false` | Enable PROXY protocol for IMAP proxy server |
+| `EENGINE_IMAPPROXY_MAX_CLIENTS` | number | `1000` | Concurrent connections the IMAP proxy accepts, counted from `accept`. A connection over the cap is answered `* BYE Too many connections` and closed. Config file `[imap] maxClients`. Since v2.79.9 |
 
 The first five variables seed the `imapProxyServerEnabled`, `imapProxyServerHost`, `imapProxyServerPort`, `imapProxyServerPassword`, and `imapProxyServerProxy` settings on first start only. Once the settings exist in Redis, the values under **Configuration** > **IMAP proxy** are what count, and a changed variable has no effect.
 
 Turn the PROXY protocol on only when something in front of the listener actually speaks it. A plain IMAP client connecting to a listener that expects a PROXY header is rejected.
-
-**Examples:**
 
 **Enable IMAP proxy with shared secret:**
 ```bash
@@ -416,15 +370,15 @@ EENGINE_IMAP_PROXY_PORT=2993
 
 Enable and configure the built-in [SMTP submission server](/docs/sending/smtp-interface).
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_SMTP_ENABLED` | boolean | `false` | Enable the SMTP server. Deprecated | `true` |
-| `EENGINE_SMTP_HOST` | string | `127.0.0.1` | SMTP server bind address. Deprecated | `0.0.0.0` |
-| `EENGINE_SMTP_PORT` | number | `2525` | SMTP server port. Deprecated | `587` |
-| `EENGINE_SMTP_SECRET` | string | none | Shared password accepted for every account. A password that does not match is checked as an access token with the `smtp` scope instead, so tokens work whether or not this is set. Deprecated | `your-secret-key` |
-| `EENGINE_SMTP_PROXY` | boolean | `false` | Accept the HAProxy PROXY protocol, so the client address EmailEngine sees is the original caller rather than the load balancer. Deprecated | `true` |
-| `EENGINE_MAX_SMTP_MESSAGE_SIZE` | byte size | `26214400` | Max message size the SMTP server accepts (25 MB) | `50M` |
-| `EENGINE_SMTP_MAX_CLIENTS` | number | `100` | Concurrent connections the SMTP server accepts. Each connection buffers its message in memory up to `EENGINE_MAX_SMTP_MESSAGE_SIZE`, so this bounds the worker's memory; a connection over the cap is refused with a `421`, which SMTP clients retry. Config file `[smtp] maxClients`. Since v2.79.9 | `500` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_SMTP_ENABLED` | boolean | `false` | Enable the SMTP server. Deprecated |
+| `EENGINE_SMTP_HOST` | string | `127.0.0.1` | SMTP server bind address. Deprecated |
+| `EENGINE_SMTP_PORT` | number | `2525` | SMTP server port. Deprecated |
+| `EENGINE_SMTP_SECRET` | string | none | Shared password accepted for every account. A password that does not match is checked as an access token with the `smtp` scope instead, so tokens work whether or not this is set. Deprecated |
+| `EENGINE_SMTP_PROXY` | boolean | `false` | Accept the HAProxy PROXY protocol, so the client address EmailEngine sees is the original caller rather than the load balancer. Deprecated |
+| `EENGINE_MAX_SMTP_MESSAGE_SIZE` | byte size | `26214400` | Max message size the SMTP server accepts (25 MB) |
+| `EENGINE_SMTP_MAX_CLIENTS` | number | `100` | Concurrent connections the SMTP server accepts. Each connection buffers its message in memory up to `EENGINE_MAX_SMTP_MESSAGE_SIZE`, so this bounds the worker's memory; a connection over the cap is refused with a `421`, which SMTP clients retry. Config file `[smtp] maxClients`. Since v2.79.9 |
 
 The first five seed the `smtpServerEnabled`, `smtpServerHost`, `smtpServerPort`, `smtpServerPassword`, and `smtpServerProxy` settings on first start only. Once the settings exist in Redis, the values under **Configuration** > **SMTP server** are what count, and a changed variable has no effect. `EENGINE_MAX_SMTP_MESSAGE_SIZE` and `EENGINE_SMTP_MAX_CLIENTS` are read on every start.
 
@@ -433,8 +387,6 @@ The first five seed the `smtpServerEnabled`, `smtpServerHost`, `smtpServerPort`,
 :::
 
 As with the IMAP proxy, turn the PROXY protocol on only when something in front of the listener speaks it: a plain SMTP client connecting to a listener that expects a PROXY header is rejected.
-
-**Examples:**
 
 **Enable the SMTP server with a shared password:**
 ```bash
@@ -455,14 +407,12 @@ EENGINE_SMTP_PORT=2525
 
 Configure TLS/SSL settings for secure connections.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_TLS_MIN_VERSION` | string | `TLSv1` | Minimum TLS version | `TLSv1.2` |
-| `EENGINE_TLS_MIN_DH_SIZE` | number | `1024` | Minimum Diffie-Hellman key size | `2048` |
-| `EENGINE_TLS_CIPHERS` | string | `DEFAULT@SECLEVEL=0` | TLS cipher suite list | `TLS_AES_256_GCM_SHA384` |
-| `EENGINE_API_TLS` | boolean | `false` | Serve the API and admin interface over HTTPS. An `[api.tls]` section in the configuration file, or `--api.tls.certPath` on the command line, turns it on as well | `true` |
-
-**Examples:**
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_TLS_MIN_VERSION` | string | `TLSv1` | Minimum TLS version |
+| `EENGINE_TLS_MIN_DH_SIZE` | number | `1024` | Minimum Diffie-Hellman key size |
+| `EENGINE_TLS_CIPHERS` | string | `DEFAULT@SECLEVEL=0` | TLS cipher suite list |
+| `EENGINE_API_TLS` | boolean | `false` | Serve the API and admin interface over HTTPS. An `[api.tls]` section in the configuration file, or `--api.tls.certPath` on the command line, turns it on as well |
 
 **Enforce TLS 1.2 minimum:**
 ```bash
@@ -483,8 +433,7 @@ The variables above apply to connections EmailEngine makes *to* mail servers. Th
 
 ### Additional Trusted Certificate Authorities
 
-**Environment:** `EENGINE_EXTRA_CA_CERTS` (or `EENGINE_EXTRA_CA_CERTS_FILE`)
-**Default:** none
+`EENGINE_EXTRA_CA_CERTS` (or `EENGINE_EXTRA_CA_CERTS_FILE`), default: none
 
 A PEM bundle of certificate authorities, or self-signed server certificates, trusted in addition to the system ones for every TLS connection EmailEngine makes: IMAP, SMTP and HTTPS. It is meant for a private CA in front of a mail server, or a proxy that inspects TLS. An account that sets its own `tls.ca` is the exception: that value replaces the trust store for the account. A bundle that does not parse stops EmailEngine at startup. Since v2.92.0.
 
@@ -539,7 +488,7 @@ EENGINE_API_TLS_CERT_FILE=/etc/emailengine/tls/api.crt
 The configuration file has a third form: `keyPath`, `certPath`, `caPath`, and `dhparamPath` under `[api.tls]` name files to read, and any other key from the table above is given as a plain value. A variable set in the environment overrides the same key from the file.
 
 :::note[These variables are the listener's automatic default]
-Material supplied here is listed on the TLS Certificates page as a certificate of its own (`env:api`, `env:smtp`, `env:imapProxy`) and is what the listener presents by default: to a client that names no host, and for each hostname it covers, ahead of an uploaded certificate, a Let's Encrypt one and the self-signed fallback, whatever the `tlsProvisioning` setting is. Names it does not cover fall through to the other sources, so a second configured hostname is still served the certificate that matches it. Since v2.80.1 the default is a choice: the `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate` settings can point a listener at any other certificate the instance holds, including another listener's environment material. See [Default certificate per listener](/docs/deployment/tls-certificates#default-certificate-per-listener).
+Material supplied here is listed under **Configuration** > **TLS certificates** as a certificate of its own (`env:api`, `env:smtp`, `env:imapProxy`) and is what the listener presents by default: to a client that names no host, and for each hostname it covers, ahead of an uploaded certificate, a Let's Encrypt one and the self-signed fallback, whatever the `tlsProvisioning` setting is. Names it does not cover fall through to the other sources, so a second configured hostname is still served the certificate that matches it. Since v2.80.1 the default is a choice: the `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate` settings can point a listener at any other certificate the instance holds, including another listener's environment material. See [Default certificate per listener](/docs/deployment/tls-certificates#default-certificate-per-listener).
 
 Before v2.80.0 this was the other way round: the SMTP server and the IMAP proxy read these variables and then overwrote the result with whatever had been provisioned for the `serviceUrl` hostname, so a pinned certificate was silently replaced.
 :::
@@ -576,15 +525,15 @@ Ordering is otherwise controlled by settings rather than variables: `tlsProvisio
 
 Security settings and access restrictions.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_SECRET` | string | none | **Required for production.** Master encryption key for all credentials stored in Redis (AES-256-GCM). | `$(openssl rand -hex 32)` |
-| `EENGINE_ADMIN_ACCESS_ADDRESSES` | string | all | Comma-separated list of IP addresses allowed to access admin interface | `192.168.1.0/24,10.0.0.1` |
-| `EENGINE_REQUIRE_API_AUTH` | boolean | `true` | Require access tokens on API calls. Seeds the corresponding setting on first start only; afterwards change it under **Configuration** > **Security** | `false` |
-| `EENGINE_ENABLE_OAUTH_TOKENS_API` | boolean | `false` | Allow retrieving raw OAuth2 tokens through `GET /v1/account/{account}/oauth-token`. Seeds the `enableOAuthTokensApi` setting on first start only | `true` |
-| `EENGINE_DISABLE_SETUP_WARNINGS` | boolean | `false` | Disable admin password setup warnings | `true` |
-| `EENGINE_TOKEN_LOG_ENTRIES` | number | `1000` | Requests retained in a token's audit log. Overrides the `tokenLogEntries` setting | `5000` |
-| `EENGINE_TOKEN_LOG_AGE` | seconds | `604800` | How long a token's audit log survives its last use (7 days). Overrides the `tokenLogAge` setting | `2592000` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_SECRET` | string | none | **Required for production.** Master encryption key for all credentials stored in Redis (AES-256-GCM). |
+| `EENGINE_ADMIN_ACCESS_ADDRESSES` | string | all | Comma-separated list of IP addresses allowed to access admin interface |
+| `EENGINE_REQUIRE_API_AUTH` | boolean | `true` | Require access tokens on API calls. Seeds the corresponding setting on first start only; afterwards change it under **Configuration** > **Security** |
+| `EENGINE_ENABLE_OAUTH_TOKENS_API` | boolean | `false` | Allow retrieving raw OAuth2 tokens through `GET /v1/account/{account}/oauth-token`. Seeds the `enableOAuthTokensApi` setting on first start only |
+| `EENGINE_DISABLE_SETUP_WARNINGS` | boolean | `false` | Disable admin password setup warnings |
+| `EENGINE_TOKEN_LOG_ENTRIES` | number | `1000` | Requests retained in a token's audit log. Overrides the `tokenLogEntries` setting |
+| `EENGINE_TOKEN_LOG_AGE` | seconds | `604800` | How long a token's audit log survives its last use (7 days). Overrides the `tokenLogAge` setting |
 
 ### Credential Encryption (EENGINE_SECRET)
 
@@ -614,8 +563,6 @@ If you lose `EENGINE_SECRET`, encrypted credentials cannot be recovered. Back up
 
 Changing the secret does not re-encrypt what is already stored. The `emailengine encrypt` command does that, taking the new secret and one or more `--decrypt` values for the old ones. See [Changing Encryption Secret](/docs/deployment/encryption#changing-encryption-secret) for the procedure and what a partially rotated database looks like.
 
-[Credential Security FAQ](/docs/support/security-faq) | [Encryption Guide](/docs/deployment/encryption)
-
 **Restrict admin access to specific IPs:**
 ```bash
 EENGINE_ADMIN_ACCESS_ADDRESSES="192.168.1.0/24,10.0.0.1"
@@ -644,19 +591,19 @@ Enable single sign-on for the EmailEngine admin interface, either through a gene
 
 All three of `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` must be set to activate OIDC SSO.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `OIDC_ISSUER` | string | none | Issuer base URL of the OpenID Connect provider. Must match the `issuer` value in the provider's discovery document. | `https://keycloak.example.com/realms/main` |
-| `OIDC_CLIENT_ID` | string | none | Client ID of the registered application | `emailengine-admin` |
-| `OIDC_CLIENT_SECRET` | string | none | Client secret of the registered application | `your-client-secret` |
-| `OIDC_PROVIDER_NAME` | string | `SSO` | Label shown on the sign-in button | `Keycloak` |
-| `OIDC_SCOPES` | string | `openid profile email` | Scopes to request, space or comma separated. `openid` is always included. | `openid profile email groups` |
-| `OIDC_ALLOWED_USERS` | string | none | Comma-separated allow-list of emails and/or `@domain` entries. Case-insensitive. Empty means any authenticated user is allowed. | `admin@example.com,@example.com` |
-| `OIDC_ALLOWED_GROUPS` | string | none | Comma-separated allow-list of group names, matched against the groups claim. A user is allowed if they match either `OIDC_ALLOWED_USERS` or `OIDC_ALLOWED_GROUPS`. | `emailengine-admins` |
-| `OIDC_GROUPS_CLAIM` | string | `groups` | Userinfo claim that carries group membership. Dotted paths are supported. | `realm_access.roles` |
-| `OIDC_FORCED` | boolean | `false` | SSO-only login. The login page redirects straight to the identity provider and password/passkey sign-in is disabled. | `true` |
-| `OIDC_LOGOUT` | boolean | `false` | Also end the identity provider session on logout (RP-initiated logout) | `true` |
-| `OIDC_POST_LOGOUT_REDIRECT_URI` | string | none | Where the identity provider returns after logout. Must be registered as a post-logout redirect URI at the provider. | `https://emailengine.example.com/admin/login?loggedout=1` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `OIDC_ISSUER` | string | none | Issuer base URL of the OpenID Connect provider. Must match the `issuer` value in the provider's discovery document. |
+| `OIDC_CLIENT_ID` | string | none | Client ID of the registered application |
+| `OIDC_CLIENT_SECRET` | string | none | Client secret of the registered application |
+| `OIDC_PROVIDER_NAME` | string | `SSO` | Label shown on the sign-in button |
+| `OIDC_SCOPES` | string | `openid profile email` | Scopes to request, space or comma separated. `openid` is always included. |
+| `OIDC_ALLOWED_USERS` | string | none | Comma-separated allow-list of emails and/or `@domain` entries. Case-insensitive. Empty means any authenticated user is allowed. |
+| `OIDC_ALLOWED_GROUPS` | string | none | Comma-separated allow-list of group names, matched against the groups claim. A user is allowed if they match either `OIDC_ALLOWED_USERS` or `OIDC_ALLOWED_GROUPS`. |
+| `OIDC_GROUPS_CLAIM` | string | `groups` | Userinfo claim that carries group membership. Dotted paths are supported. |
+| `OIDC_FORCED` | boolean | `false` | SSO-only login. The login page redirects straight to the identity provider and password/passkey sign-in is disabled. |
+| `OIDC_LOGOUT` | boolean | `false` | Also end the identity provider session on logout (RP-initiated logout) |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | string | none | Where the identity provider returns after logout. Must be registered as a post-logout redirect URI at the provider. |
 
 **Setup:**
 ```bash
@@ -678,11 +625,11 @@ OIDC_PROVIDER_NAME=Keycloak
 
 All three variables must be set to activate Okta SSO.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `OKTA_OAUTH2_ISSUER` | string | none | Okta OAuth2 issuer URL | `https://your-org.okta.com/oauth2/default` |
-| `OKTA_OAUTH2_CLIENT_ID` | string | none | Okta application client ID | `0oa1bcdef2ghijk3lmn4` |
-| `OKTA_OAUTH2_CLIENT_SECRET` | string | none | Okta application client secret | `your-client-secret` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `OKTA_OAUTH2_ISSUER` | string | none | Okta OAuth2 issuer URL |
+| `OKTA_OAUTH2_CLIENT_ID` | string | none | Okta application client ID |
+| `OKTA_OAUTH2_CLIENT_SECRET` | string | none | Okta application client secret |
 
 When configured, a "Sign in with Okta" button appears on the admin login page (`/admin/login`).
 
@@ -702,20 +649,18 @@ OKTA_OAUTH2_CLIENT_SECRET=your-client-secret
 
 Advanced configuration options for debugging and performance tuning.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_LOG_RAW` | boolean | `false` | Log raw IMAP protocol traffic (debug only) | `true` |
-| `EENGINE_DISABLE_COMPRESSION` | boolean | `false` | Do not negotiate IMAP `COMPRESS=DEFLATE`. Each compressed connection holds about 300 KB of zlib state outside the V8 heap, so on a large instance this trades memory and CPU for network traffic; see [Performance tuning](/docs/advanced/performance-tuning#native-memory-imap-compression) | `true` |
-| `EENGINE_DISABLE_MESSAGE_BROWSER` | boolean | `false` | Disable web-based message browser | `true` |
-| `EENGINE_CORS_ORIGIN` | string | none | CORS allowed origins (whitespace separated) | `https://app.example.com` |
-| `EENGINE_CORS_MAX_AGE` | duration | `60` seconds | How long a browser may cache a CORS preflight response. A bare number is milliseconds, so use a unit | `1h` |
-| `EENGINE_MCP_ENABLED` | boolean | `true` | Register the [MCP endpoint](/docs/mcp) routes. Registration alone serves nothing: the `mcpEnabled` setting is the runtime switch | `false` |
-| `EENGINE_CSP_MODE` | string | `enforce` | How the Content-Security-Policy is delivered: `enforce`, `report-only` (violations are only reported to the browser console) or `off`. The other security headers are unaffected. Since v2.79.9 | `report-only` |
-| `EENGINE_DISABLE_THREAD_COLLAPSE` | boolean | `false` | Stop web-safe HTML from folding quoted thread history into a collapsible block. Overrides the `disableThreadCollapse` setting | `true` |
-| `EENGINE_BEACON_DISABLED` | boolean | `false` | Disable the anonymized feature beacon that rides on the license validation request, and the daily check-in of an active trial. Developer plan and Starter keys ignore it; see [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home) | `true` |
-| `EENGINE_UPDATE_CHECK_DISABLED` | boolean | `false` | Disable the update check against the GitHub releases API | `true` |
-
-**Examples:**
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_LOG_RAW` | boolean | `false` | Log raw IMAP protocol traffic, message content included (debug only). See [Raw Protocol Logging](#raw-protocol-logging) |
+| `EENGINE_DISABLE_COMPRESSION` | boolean | `false` | Do not negotiate IMAP `COMPRESS=DEFLATE`. Each compressed connection holds about 300 KB of zlib state outside the V8 heap, so on a large instance this trades memory and CPU for network traffic; see [Performance tuning](/docs/advanced/performance-tuning#native-memory-imap-compression) |
+| `EENGINE_DISABLE_MESSAGE_BROWSER` | boolean | `false` | Disable web-based message browser |
+| `EENGINE_CORS_ORIGIN` | string | none | CORS allowed origins (whitespace separated) |
+| `EENGINE_CORS_MAX_AGE` | duration | `60` seconds | How long a browser may cache a CORS preflight response. A bare number is milliseconds, so use a unit |
+| `EENGINE_MCP_ENABLED` | boolean | `true` | Register the [MCP endpoint](/docs/mcp) routes. Registration alone serves nothing: the `mcpEnabled` setting is the runtime switch |
+| `EENGINE_CSP_MODE` | string | `enforce` | How the Content-Security-Policy is delivered: `enforce`, `report-only` (violations are only reported to the browser console) or `off`. The other security headers are unaffected. Since v2.79.9 |
+| `EENGINE_DISABLE_THREAD_COLLAPSE` | boolean | `false` | Stop web-safe HTML from folding quoted thread history into a collapsible block. Overrides the `disableThreadCollapse` setting |
+| `EENGINE_BEACON_DISABLED` | boolean | `false` | Disable the anonymized feature beacon that rides on the license validation request, and stop the daily check-in of an active trial. Developer plan and Starter keys ignore it; see [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home) |
+| `EENGINE_UPDATE_CHECK_DISABLED` | boolean | `false` | Disable the update check against the GitHub releases API |
 
 **Enable protocol debugging:**
 ```bash
@@ -759,7 +704,7 @@ The Document Store (Elasticsearch) feature was removed in EmailEngine v2.82.0. T
 
 Since EmailEngine v2.76.0, `EENGINE_UPDATE_CHECK_DISABLED=true` disables the check against `api.github.com` that powers the "update available" notice in the admin dashboard. The check runs once at startup, sends nothing beyond a standard User-Agent header, and fails silently without network access, but it is the only background network call that is not tied to a subscription license. Subscription licenses additionally validate daily against `postalsys.com`, carrying an [anonymized feature beacon](/docs/deployment/compliance#no-developer-access) that `EENGINE_BEACON_DISABLED=true` disables (Developer plan and Starter keys ignore it); perpetual licenses are verified offline and never contact the license server at all. With the update check disabled, a perpetual-license instance makes no background network calls whatsoever.
 
-Two further variables exist but are set by installers rather than by you: `EENGINE_INSTALL_SCRIPT=true` is written into the systemd unit by the [installation script](/docs/installation/linux), and `EENGINE_DOCEAN=true` by the DigitalOcean Marketplace image. They only record the installation channel, which the **Upgrade** page in the admin interface uses to show the matching upgrade instructions and the feature beacon reports. `RENDER_SERVICE_SLUG`, which [Render](/docs/deployment/render) sets on its own, is read for the same purpose.
+Two further variables are set by installers rather than by you: `EENGINE_INSTALL_SCRIPT=true` is written into the systemd unit by the [installation script](/docs/installation/linux), and `EENGINE_DOCEAN=true` by the DigitalOcean Marketplace image. They only record the installation channel, which the **Upgrade** page in the admin interface uses to show the matching upgrade instructions and the feature beacon reports. `RENDER_SERVICE_SLUG`, which [Render](/docs/deployment/render) sets on its own, is read for the same purpose.
 
 ### Cross-Origin Requests {#cors-configuration}
 
@@ -774,17 +719,19 @@ EENGINE_CORS_MAX_AGE=1h
 
 ### Raw Protocol Logging
 
-`EENGINE_LOG_RAW=true` records the IMAP conversation byte for byte, including message content, and stops the OAuth2 token exchanges being masked in the logs: `access_token`, `refresh_token`, `id_token`, `client_secret` and the authorization `code` are written in full instead of truncated. The client frames of the IMAP authentication exchange are still withheld, so account passwords do not appear, but treat any log captured this way as a credential store: keep it out of production, and delete it once the debugging session is over. It also produces very large files. [Logging](/docs/advanced/logging#redaction) has the complete redaction rules.
+`EENGINE_LOG_RAW=true` records the IMAP conversations of account connections, and those relayed by the [IMAP proxy](/docs/receiving/imap-proxy-server), byte for byte. The output includes message content and grows very fast, so keep it out of production and delete the log once the debugging session is over.
+
+Credentials stay masked: the client frames of the IMAP authentication exchange are withheld, and the secrets in OAuth2 token exchanges are shortened. Before v2.84.2 raw logging also wrote the OAuth2 secrets in full, so treat a log captured with an older release as a credential store. [Logging](/docs/advanced/logging#redaction) has the complete redaction rules.
 
 ## Calendars, Contacts and Tasks
 
 The [calendars, contacts and tasks](/docs/calendars-contacts) feature is on by default. Since v2.93.0.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_CALENDAR_CONTACTS_ENABLED` | boolean | `true` | Register the calendar, contacts and tasks routes, account and OAuth2 application fields, admin pages, webhook events and MCP tools. `false` leaves the feature out entirely. Config file `[calendarContacts] enabled`, CLI `--calendarContacts.enabled` | `false` |
-| `EENGINE_CALENDAR_SYNC_INTERVAL` | seconds | `300` | Time between calendar sync rounds of an account whose calendars have no push notifications, 60 to 86400. Overrides the `calendarSyncInterval` setting | `600` |
-| `EENGINE_CONTACT_SYNC_INTERVAL` | seconds | `900` | Time between contacts sync rounds, 60 to 86400. Overrides the `contactSyncInterval` setting | `1800` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_CALENDAR_CONTACTS_ENABLED` | boolean | `true` | Register the calendar, contacts and tasks routes, account and OAuth2 application fields, admin pages, webhook events and MCP tools. `false` leaves the feature out entirely. Config file `[calendarContacts] enabled`, CLI `--calendarContacts.enabled` |
+| `EENGINE_CALENDAR_SYNC_INTERVAL` | seconds | `300` | Time between calendar sync rounds of an account whose calendars have no push notifications, 60 to 86400. Overrides the `calendarSyncInterval` setting |
+| `EENGINE_CONTACT_SYNC_INTERVAL` | seconds | `900` | Time between contacts sync rounds, 60 to 86400. Overrides the `contactSyncInterval` setting |
 
 With `EENGINE_CALENDAR_CONTACTS_ENABLED=false` the calendar and contacts settings keys are unknown as well: `POST /v1/settings` refuses them, and `EENGINE_SETTINGS` drops them with an error in the log. The two intervals take plain seconds, not a duration string, and a value outside 60 to 86400 is ignored.
 
@@ -792,18 +739,16 @@ With `EENGINE_CALENDAR_CONTACTS_ENABLED=false` the calendar and contacts setting
 
 Route outbound HTTP and HTTPS requests (webhooks, OAuth2 token requests, Gmail API and Microsoft Graph calls, license validation) through an HTTP or SOCKS proxy.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_HTTP_PROXY_ENABLED` | boolean | `false` | Enable a dedicated proxy for outbound HTTP requests | `true` |
-| `EENGINE_HTTP_PROXY_URL` | string | none | Proxy server URL (HTTP, HTTPS, or SOCKS) | `socks5://proxy.example.com:1080` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_HTTP_PROXY_ENABLED` | boolean | `false` | Enable a dedicated proxy for outbound HTTP requests |
+| `EENGINE_HTTP_PROXY_URL` | string | none | Proxy server URL (HTTP, HTTPS, or SOCKS) |
 
 :::info[Settings Override]
 These environment variables override the equivalent API settings (`httpProxyEnabled` and `httpProxyUrl` via `POST /v1/settings`). When both are set, environment variables take precedence.
 :::
 
 Since v2.79.9 these are not the only way to proxy HTTP traffic. The global proxy (`proxyEnabled` and `proxyUrl`) covers HTTP requests as well as IMAP and SMTP, and the variables here are the override for sending HTTP somewhere else. [Proxy Configuration](/docs/accounts/imap-smtp#proxy-configuration) has the full precedence order.
-
-**Examples:**
 
 **Route through HTTP proxy:**
 ```bash
@@ -832,9 +777,9 @@ EmailEngine does not read `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY`. Use the var
 
 A Cloud Pub/Sub application that uses the [attached service account](/docs/accounts/gmail/gmail-pubsub#attached-service-account-google-cloud) gets its access tokens from the Google Cloud metadata server. EmailEngine reaches it at `metadata.google.internal`, the address Google documents for every Compute Engine VM, GKE pod and Cloud Run service.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_GCP_METADATA_HOST` | string | `metadata.google.internal` | Where to reach the metadata server: `host`, `host:port` or `http://host[:port]`. When unset, Google's own `GCE_METADATA_HOST` is read. Since v2.83.0 | `127.0.0.1:8080` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_GCP_METADATA_HOST` | string | `metadata.google.internal` | Where to reach the metadata server: `host`, `host:port` or `http://host[:port]`. When unset, Google's own `GCE_METADATA_HOST` is read. Since v2.83.0 |
 
 Only the host can be changed. The request path, the `Metadata-Flavor: Google` header and the plain-HTTP scheme stay fixed, and EmailEngine refuses an answer that does not carry `Metadata-Flavor: Google` back. A value with a path, a query, credentials or `https` is an error, reported by the application's **Verify setup** check, rather than a silent fallback to the default.
 
@@ -846,11 +791,13 @@ The usual reason to set it is a metadata server emulator for testing.
 
 Logging configuration and error tracking.
 
-| Variable | Type | Default | Description | Example |
-|----------|------|---------|-------------|---------|
-| `EENGINE_LOG_LEVEL` | string | `trace` | Log level (silent, fatal, error, warn, info, debug, trace) | `info` |
-| `EENGINE_LOG_REDACT_HEADERS` | string | none | Comma-separated request header names whose values are logged as `[Redacted]`, in addition to `Authorization` and `Cookie`, for example a shared-secret header that a WAF or proxy in front of EmailEngine requires. An entry that is not a valid header name stops EmailEngine at startup. Since v2.91.0 | `X-Proxy-Secret` |
-| `SENTRY_DSN` | string | none | Sentry DSN for error reporting. When set, it pins the DSN and overrides the runtime Sentry toggle | `https://key@sentry.example.com/1` |
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `EENGINE_LOG_LEVEL` | string | `trace` | Log level (silent, fatal, error, warn, info, debug, trace) |
+| `EENGINE_LOG_REDACT_HEADERS` | string | none | Comma-separated request header names whose values are logged as `[Redacted]`, in addition to `Authorization` and `Cookie`, for example a shared-secret header that a WAF or proxy in front of EmailEngine requires. An entry that is not a valid header name stops EmailEngine at startup. Since v2.91.0 |
+| `SENTRY_DSN` | string | none | Sentry DSN for error reporting. When set, it pins the DSN and overrides the runtime Sentry toggle |
+| `SENTRY_ENVIRONMENT` | string | `production` | Environment name on the reports |
+| `SENTRY_NAME` | string | host name | Server name on the reports |
 
 **Log Levels:**
 - `trace` - Very detailed, includes all protocol messages
@@ -863,21 +810,9 @@ Logging configuration and error tracking.
 
 The default is `trace`, which suits a first run and fills a disk in production. Set `info` once the deployment works.
 
-**Examples:**
-
-**Development/debugging:**
-```bash
-EENGINE_LOG_LEVEL=trace
-```
-
-**Production:**
+**Production logging, with errors reported to a Sentry server of your own:**
 ```bash
 EENGINE_LOG_LEVEL=info
-```
-
-**Enable error tracking:**
-```bash
-# Pin a Sentry DSN (overrides the runtime toggle)
 SENTRY_DSN=https://public-key@sentry.example.com/1
 ```
 
@@ -893,7 +828,7 @@ Activating a trial license turns error reporting on, so that problems with evalu
 A [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key sends error reports to the EmailEngine developers' Sentry, with email addresses and message content removed, whatever `sentryEnabled`, `sentryDsn` or `SENTRY_DSN` say (since v2.94.0). The Configuration > Logging page shows the setting as managed by the license. Starter and Business keys leave error reporting to these settings.
 :::
 
-[Monitoring and logging →](/docs/advanced/monitoring)
+[Logging](/docs/advanced/logging) covers the log format, redaction and shipping, and [Monitoring](/docs/advanced/monitoring) the health and metrics endpoints.
 
 ## Test Suite Overrides
 
@@ -948,8 +883,6 @@ Pre-configured settings for automated deployments.
 | `EENGINE_PREPARED_TOKEN` | `--preparedToken` | `preparedToken` | Exported token hash (from `emailengine tokens export`) |
 | `EENGINE_PREPARED_PASSWORD` | `--preparedPassword` | `preparedPassword` | Admin password hash (from `emailengine password --hash`). Written at startup when it differs from the stored hash |
 | `EENGINE_PREPARED_LICENSE` | `--preparedLicense` | `preparedLicense` | License key |
-
-**Examples:**
 
 **Prepared settings:**
 ```bash
@@ -1018,145 +951,80 @@ EENGINE_PREPARED_LICENSE="$(cat /path/to/license.txt)"
 
 Without a license key an instance runs unlicensed until a key is registered or a trial is activated from the dashboard, which also offers a free Developer plan key. [Licensing](/docs/licensing) covers the plans, the trial, activation and what a suspended license stops.
 
-[Prepared configuration guide →](/docs/configuration/prepared-settings)
-
 ## Complete Examples
 
-### Minimal Production
+### Production With Tuning
 
 ```bash
-# Required
-EENGINE_REDIS=redis://localhost:6379
-EENGINE_HOST=0.0.0.0
+# Server, behind a reverse proxy on the same host
+EENGINE_HOST=127.0.0.1
 EENGINE_PORT=3000
+EENGINE_API_PROXY_ADDRESSES=127.0.0.1,::1
 
-# Recommended
-EENGINE_LOG_LEVEL=info
-```
+# Redis and encryption
+EENGINE_REDIS=redis://redis.example.com:6379/8
+EENGINE_SECRET=your-generated-secret
 
-### High-Performance Production
-
-```bash
-# Server
-EENGINE_HOST=0.0.0.0
-EENGINE_PORT=3000
-
-# Redis
-EENGINE_REDIS=redis://redis-cluster:6379
-EENGINE_REDIS_PREFIX={ee-prod}
-
-# Performance
+# Workers and queues
 EENGINE_WORKERS=8
-EENGINE_WORKERS_SUBMIT=4
 EENGINE_WORKERS_WEBHOOKS=4
+EENGINE_WORKERS_SUBMIT=2
 
 # Limits
-EENGINE_MAX_SIZE=20971520  # 20 MB attachments
-EENGINE_TIMEOUT=30000
+EENGINE_MAX_SIZE=20M
+EENGINE_TIMEOUT=30s
 
-# Queue
-EENGINE_QUEUE_REMOVE_AFTER=5000
-
-# TLS
-EENGINE_TLS_MIN_VERSION=TLSv1.3
+# TLS towards mail servers
+EENGINE_TLS_MIN_VERSION=TLSv1.2
 EENGINE_TLS_MIN_DH_SIZE=2048
 
 # Logging
 EENGINE_LOG_LEVEL=info
-SENTRY_DSN=https://public-key@sentry.example.com/1
 ```
 
-### Development Setup
+[Performance Tuning](/docs/advanced/performance-tuning) explains how to choose the worker counts.
 
-```bash
-# Server
-EENGINE_HOST=127.0.0.1
-EENGINE_PORT=3001
+### Docker Compose
 
-# Redis (separate DB for dev)
-EENGINE_REDIS=redis://localhost:6379/8
-EENGINE_REDIS_PREFIX={ee-dev}
-
-# Debugging
-EENGINE_LOG_LEVEL=trace
-
-# Relaxed limits for testing
-EENGINE_MAX_SIZE=104857600  # 100 MB
-EENGINE_TIMEOUT=180000
-```
-
-### Docker Compose Example
+Compose reads the `${...}` values from a `.env` file next to `docker-compose.yml`:
 
 ```yaml
-version: '3.8'
-
 services:
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes
+    command: redis-server --save 900 1 --save 300 10 --save 60 10000 --maxmemory-policy noeviction
     volumes:
       - redis-data:/data
+    restart: unless-stopped
 
   emailengine:
     image: postalsys/emailengine:v2
     depends_on:
       - redis
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      # Server
-      - EENGINE_HOST=0.0.0.0
-      - EENGINE_PORT=3000
-
-      # Redis
-      - EENGINE_REDIS=redis://redis:6379
-      - EENGINE_REDIS_PREFIX={ee-prod}
-
-      # Performance
-      - EENGINE_WORKERS=4
-      - EENGINE_WORKERS_SUBMIT=2
-      - EENGINE_WORKERS_WEBHOOKS=2
-
-      # Settings
-      - EENGINE_SETTINGS=${EENGINE_SETTINGS}
-
-      # Credentials (EENGINE_PREPARED_PASSWORD requires hash, not plain password)
-      # Generate hash: emailengine password -p "your-password" --hash
-      - EENGINE_PREPARED_PASSWORD=${ADMIN_PASSWORD_HASH}
-      - EENGINE_PREPARED_LICENSE=${LICENSE_KEY}
-
-      # Logging
-      - EENGINE_LOG_LEVEL=info
+      EENGINE_REDIS: redis://redis:6379/8
+      EENGINE_SECRET: ${EENGINE_SECRET}
+      EENGINE_WORKERS: 4
+      EENGINE_LOG_LEVEL: info
+      EENGINE_SETTINGS: >
+        {
+          "serviceUrl": "https://emailengine.example.com",
+          "webhooks": "https://your-app.com/webhook",
+          "webhooksEnabled": true,
+          "webhookEvents": ["messageNew", "messageSent"]
+        }
+      # The output of: emailengine password -p "your-password" --hash
+      EENGINE_PREPARED_PASSWORD: ${ADMIN_PASSWORD_HASH}
+      EENGINE_PREPARED_LICENSE: ${LICENSE_KEY}
+    restart: unless-stopped
 
 volumes:
   redis-data:
 ```
 
-### With Proxy Servers Enabled
-
-```bash
-# Server
-EENGINE_HOST=0.0.0.0
-EENGINE_PORT=3000
-
-# Redis
-EENGINE_REDIS=redis://localhost:6379
-
-# IMAP Proxy
-EENGINE_IMAP_PROXY_ENABLED=true
-EENGINE_IMAP_PROXY_HOST=0.0.0.0
-EENGINE_IMAP_PROXY_PORT=2993
-EENGINE_IMAP_PROXY_SECRET=imap-proxy-secret
-
-# SMTP Proxy
-EENGINE_SMTP_ENABLED=true
-EENGINE_SMTP_HOST=0.0.0.0
-EENGINE_SMTP_PORT=2525
-EENGINE_SMTP_SECRET=smtp-proxy-secret
-
-# Logging
-EENGINE_LOG_LEVEL=info
-```
+The image already binds to `0.0.0.0` inside the container, so `EENGINE_HOST` is not needed. The port is published on the loopback address of the host, for a reverse proxy to use.
 
 ## Environment Variable to CLI Mapping
 
@@ -1167,7 +1035,7 @@ Environment variables and their command-line equivalents:
 | `EENGINE_REDIS` or `REDIS_URL` | `--dbs.redis` | Redis connection URL |
 | `EENGINE_HOST` | `--api.host` | HTTP server bind address |
 | `EENGINE_PORT` or `PORT` | `--api.port` | HTTP server port |
-| `EENGINE_API_PROXY` | `--api.proxy` | Seed for the Behind Reverse Proxy setting |
+| `EENGINE_API_PROXY` | `--api.proxy` | Seed for the Behind reverse proxy setting |
 | `EENGINE_LOG_LEVEL` | `--log.level` | Log level |
 | `EENGINE_LOG_RAW` | `--log.raw` | Raw IMAP protocol logging |
 | `EENGINE_SECRET` | `--service.secret` | Encryption secret |
@@ -1182,7 +1050,7 @@ Environment variables and their command-line equivalents:
 | `EENGINE_TIMEOUT` | `--service.commandTimeout` | IMAP command timeout |
 | `EENGINE_CONNECTION_SETUP_DELAY` | `--service.setupDelay` | Delay between assigning connections to workers |
 | `EENGINE_FETCH_BATCH_SIZE` | `--service.fetchBatchSize` | Messages per fetch batch |
-| `EENGINE_SUBMIT_DELAY` | `--submitDelay` | Pause between submissions |
+| `EENGINE_SUBMIT_DELAY` | `--submitDelay` | Minimum time between two sends |
 | `EENGINE_SUBMIT_QC` | `--queues.submit` | Concurrent email submissions |
 | `EENGINE_NOTIFY_QC` | `--queues.notify` | Concurrent webhook deliveries |
 | `EENGINE_EXPORT_QC` | `--queues.export` | Concurrent exports per export worker |

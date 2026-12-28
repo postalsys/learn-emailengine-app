@@ -125,7 +125,7 @@ The downloaded file is named `client_secret_<client id>.json`. **Load from the c
 | `web.client_secret` | **Client secret** | `clientSecret` |
 | `web.project_id` | **Google Cloud project ID** (Change notifications card, Gmail API only) | `googleProjectId` |
 
-The redirect URL in EmailEngine has to match one of the authorized redirect URIs exactly, scheme and trailing path included. EmailEngine fills it in from the **Service URL** setting.
+The redirect URL in EmailEngine has to match one of the authorized redirect URIs exactly, scheme and trailing path included. EmailEngine fills it in from the **Service URL** setting, and warns when the loaded file does not list it.
 
 ## Create a Service Account
 

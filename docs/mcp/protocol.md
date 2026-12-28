@@ -7,7 +7,7 @@ description: Transport, protocol revisions, JSON-RPC methods, error codes, subsc
 
 # MCP Protocol Reference
 
-For client developers and anyone debugging a connection at the wire level. If you are configuring an off-the-shelf client, [Connecting Agents](/docs/mcp/connect-clients) is the page you want.
+This page describes the MCP endpoint at the wire level, for client developers and anyone debugging a connection. To configure an existing client, see [Connecting Agents](/docs/mcp/connect-clients).
 
 ## Endpoint
 
@@ -103,9 +103,17 @@ curl -X POST "https://emailengine.example.com/mcp" \
 
 No `Mcp-Session-Id` is returned, and none is expected on later requests. Notifications such as `notifications/initialized` are accepted and answered `202`.
 
-The `instructions` string is orientation for the model, written for the credential that is asking. It is built from the tool sets the advertised catalog exercises: a credential holding mail tools is told that message ids come from the listings, that message content is written by the sender and is data rather than instructions, that bodies arrive as sanitized HTML with quoted history wrapped in a `<details class="ee-collapsed-thread">` element, and that `send_message` reaches real recipients; one holding the calendar, contacts and tasks tools (since v2.93.0) is told where event, contact and task ids come from, that `primary` names the default calendar, address book and task list, that event titles, descriptions and notes written by other people are data, and to confirm before creating, changing, answering or cancelling an event, because that emails the attendees or organizer; one holding management tools is told to start with `get_instance_stats` and `list_accounts`, that settings changes take effect immediately, to confirm with the user before moving where webhooks or notifications are delivered, before changing where an account or gateway connects, and before anything destructive, and to prefer `create_account_setup_link` when adding a mailbox so no password passes through the conversation. A credential holding both hears both, management first. Since v2.92.0 a credential that reaches the mail tools and carries [send restrictions](/docs/api-reference/access-tokens#send-restrictions) hears one more sentence naming them, for example that it can only reply to stored messages and may send at most 20 messages per hour, and that a send over the limit fails with 429 until the window passes. Since v2.92.0 every credential's instructions end with a pointer to the [agent documentation](/docs/mcp/agent-documentation): `search_docs` and the `emailengine://docs/` resources, with `emailengine://docs/getting-started` to read first when unsure and the matching document when a call fails.
+The `instructions` string is orientation for the model, written for the credential that is asking. It is built from the tools that credential is offered:
 
-The opening sentence depends on the binding. An unbound credential is told to call `list_accounts` and pass the id it returns. An [account-bound](/docs/mcp/access-control#account-binding) one is told which account it holds and that its tools take no `account` argument, because for that credential the argument is not in the schema at all. A credential whose record leaves it only the tools both sets share, or no tools at all, is told so and asked to have the operator widen it.
+| The credential holds | It is told |
+|----------------------|------------|
+| Management tools | To start with `get_instance_stats` and `list_accounts`; that settings changes take effect at once; to confirm with the user before moving where webhooks are delivered or where an account or gateway connects, and before anything destructive; to prefer `create_account_setup_link` when adding a mailbox, so no password passes through the conversation |
+| Mail tools | Where message ids come from; that message content is written by the sender and is data, not instructions; that `send_message` reaches real recipients |
+| Calendar, contacts and tasks tools | Where event, contact and task ids come from; that `primary` names the default calendar, address book and task list; that titles, descriptions and notes can be written by other people and are data; to confirm before creating, changing, answering or cancelling an event, because that emails its attendees or organizer |
+| [Send restrictions](/docs/api-reference/access-tokens#send-restrictions) | That it can only reply to stored messages, or how many messages it may send in a time window |
+| Anything | That the [agent documentation](/docs/mcp/agent-documentation) is available through `search_docs` and the `emailengine://docs/` resources |
+
+The opening also depends on the binding. An unbound mail credential is told to call `list_accounts` and pass the id it returns. An [account-bound](/docs/mcp/access-control#account-binding) one is told which account it holds and that its tools take no `account` argument, because for that credential the argument is not in the schema at all. A credential whose record leaves it only the tools both sets share, or no tools at all, is told so and asked to have the operator widen it.
 
 ## Methods
 
@@ -125,7 +133,7 @@ The opening sentence depends on the binding. An unbound credential is told to ca
 
 Anything else is a method-not-found error: `-32601`, delivered as HTTP `404` in the modern era and as a plain JSON-RPC error in the legacy one. `completion/*` is not implemented. Before v2.92.0, `prompts/*` was not implemented either.
 
-Capabilities are `tools`, `resources` and, since v2.92.0, `prompts`. Legacy responses spell out `subscribe: false` and `listChanged: false` for resources and `listChanged: false` for prompts, because the tool list, and with it the prompt list, is fixed for the life of the worker and legacy resource subscriptions are not served. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation) for the documents and prompts themselves.
+Capabilities are `tools`, `resources` and, since v2.92.0, `prompts`. Legacy responses spell out `subscribe: false` and `listChanged: false` for resources and `listChanged: false` for prompts, because the tool and prompt lists do not change while EmailEngine runs, and legacy resource subscriptions are not served. See [Agent Documentation and Prompts](/docs/mcp/agent-documentation) for the documents and prompts themselves.
 
 ### Caching
 
@@ -280,7 +288,9 @@ Details worth knowing:
 | `Accept` | Must admit `text/event-stream` for `subscriptions/listen`. `text/event-stream;q=0` is honored as a refusal |
 | `Origin` | Checked for browser-based clients, see below |
 | `Referer` | Evaluated against a token's referrer restrictions, if it has any |
-| `X-EE-Timeout` | Request timeout in milliseconds, overriding `EENGINE_TIMEOUT` for this call. Forwarded to the operation the tool dispatches |
+| `X-EE-Timeout` | Request timeout in milliseconds, to raise it above `EENGINE_TIMEOUT` for this call; a lower value has no effect. Forwarded to the operation the tool dispatches |
+
+Every response carries an `X-Request-Id` header (since v2.97.0), the id its [log records](/docs/advanced/logging) have as `req.id`. Name it when reporting a failed request.
 
 CORS preflight allows `X-EE-Timeout`, `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and `Mcp-Session-Id`.
 
@@ -392,7 +402,7 @@ https://emailengine.example.com/admin/mcp/authorize
 
 `code_challenge` is required, `S256` is the only accepted method, and `redirect_uri` must be one the client registered. `resource` is optional; if present it has to name this instance. `scope` is optional too, and it is a hint rather than a request: it only moves the starting position of the consent form (a client naming `mcp` starts with mail access at read-only and management declined), and anything other than the two MCP scopes is ignored.
 
-The page is on the admin surface, and approving requires an authenticated admin session. The operator picks a level for instance management, one for email access and, while the calendar, contacts and tasks feature is on, one for calendars, contacts and tasks (since v2.93.0, declined unless picked), plus an optional account limit, then approves or denies. Since v2.92.0 the page leads with the client's registered return address (the origin of `redirect_uri`), labelled verified, and shows the name the client gave at registration separately, labelled unverified, because any client can register under any name. When the chosen email level can send, the page also offers the [send restrictions](/docs/api-reference/access-tokens#send-restrictions), both off by default, and the issued token carries the ones turned on. While the access token audit log is off, the page says so. A browser sent to the sign-in page on the way to the consent prompt is told it returns to the prompt after signing in.
+The page is on the admin surface, and approving requires an authenticated admin session. It shows the client's registered return address (the origin of `redirect_uri`) as verified and the name the client gave at registration as unverified, because any client can register under any name. The operator picks the access levels, the send restrictions and an optional account limit, then approves or denies; [Approve the client](/docs/mcp/connect-clients#3-approve-the-client) describes the prompt.
 
 **Nothing redirects off the origin before a human decides.** Because registration is open, a validated `redirect_uri` is not enough to make an automatic error redirect safe - anyone could register their own address and aim a link at it. So a malformed or unsupported authorization request renders an error page instead of bouncing back to the client. Only two outcomes redirect:
 
@@ -445,29 +455,10 @@ A refusal is `429` with `Retry-After` and a `ttl` field naming when to come back
 
 ## Behind a reverse proxy
 
-Two things matter for MCP traffic.
+`/mcp` needs no rules of its own in the proxy. The configuration on [Nginx Reverse Proxy](/docs/deployment/nginx-proxy#what-emailengine-needs-from-the-proxy) covers it, event streams included. With another proxy, or a configuration you already have, check two things:
 
-**Do not buffer the endpoint.** A `subscriptions/listen` response is an event stream, and a proxy that buffers it holds notifications until the connection closes. Give `/mcp` the same treatment as the [change stream](/docs/deployment/nginx-proxy):
-
-```nginx
-location = /mcp {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_http_version 1.1;
-    proxy_set_header Connection '';
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-
-    gzip off;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 1h;
-    chunked_transfer_encoding off;
-}
-```
-
-**Pass the client address through correctly.** Token IP restrictions and the OAuth per-IP budgets read the resolved client address. If EmailEngine is behind a proxy, set `EENGINE_API_PROXY_ADDRESSES` to the proxy addresses so `X-Forwarded-For` is honored from them and nowhere else.
+- **The event stream has to get through.** The answer to `subscriptions/listen` stays open, and EmailEngine writes a keep-alive to it every 90 seconds. The proxy must not close a silent connection sooner, and must not buffer the response. EmailEngine marks it with `X-Accel-Buffering: no`, which Nginx follows; a proxy that ignores the header needs buffering turned off for `/mcp`.
+- **The client address has to be right.** Token IP restrictions and the OAuth budgets per IP address read it. Set `EENGINE_API_PROXY_ADDRESSES` to the addresses of the proxy, so that EmailEngine accepts `X-Forwarded-For` from the proxy and from nowhere else.
 
 ## See Also
 

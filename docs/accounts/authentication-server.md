@@ -1,33 +1,12 @@
 ---
 title: Using an Authentication Server
 sidebar_position: 10
-description: Delegate OAuth2 flows to an external authentication server for centralized token management
+description: Keep mailbox passwords and OAuth2 tokens in your own application, and hand them to EmailEngine through an HTTP endpoint whenever it connects
 ---
 
 # Using an Authentication Server
 
-The authentication server feature lets you keep mailbox credentials outside EmailEngine. Instead of storing a password or an OAuth2 refresh token with the account, EmailEngine asks an HTTP endpoint of yours for a credential every time it needs one. This is useful when you already have an OAuth2 integration in your application and do not want to ask users for permission twice, or when passwords live in a vault and must not be copied into Redis.
-
-## Overview
-
-### Standard OAuth2 Flow
-
-Normally with EmailEngine:
-
-```mermaid
-flowchart TD
-    A[User clicks 'Connect Email'] --> B[Redirected to EmailEngine's hosted auth form]
-    B --> C[EmailEngine redirects to Google/Microsoft OAuth]
-    C --> D[User grants permissions]
-    D --> E[EmailEngine stores tokens]
-    E --> F[EmailEngine uses tokens for email access]
-```
-
-EmailEngine manages the entire OAuth2 lifecycle.
-
-### Authentication Server Flow
-
-With an authentication server:
+An authentication server is an HTTP endpoint of yours that hands out mailbox credentials. An account that uses it stores no password or refresh token in EmailEngine. EmailEngine asks your endpoint for a credential every time it needs one.
 
 ```mermaid
 flowchart TD
@@ -39,41 +18,14 @@ flowchart TD
     F --> G[EmailEngine uses it for IMAP/SMTP/API]
 ```
 
-Your application manages the credentials; EmailEngine only uses them.
+Use it when:
 
-## When to Use an Authentication Server
+- your application already runs an OAuth2 flow with Google or Microsoft, and users should not have to grant access twice
+- passwords live in a vault, rotate often, or must not be copied into Redis
+- several EmailEngine instances share one set of credentials
+- the credentials come from a provider or an identity system that EmailEngine does not support itself
 
-### Good Use Cases
-
-**Existing OAuth2 Integration:**
-
-- You already authenticate users with Google/Microsoft
-- Users grant permissions for multiple services at once
-- You want to manage tokens centrally
-- Avoid asking users for permission multiple times
-
-**Centralized Credential Management:**
-
-- Single source of truth for OAuth2 tokens or passwords
-- Consistent token refresh logic across services
-- Easier to audit and monitor token usage
-- Credentials that rotate, or that must not be stored in EmailEngine
-
-**Custom Authentication Flows:**
-
-- Non-standard OAuth2 providers
-- Custom token acquisition logic
-- Integration with existing identity systems
-
-### When NOT to Use an Authentication Server
-
-- EmailEngine is your only OAuth2 integration
-- The hosted authentication form is sufficient
-- You do not want to maintain a separate service that every connection depends on
-
-:::tip[Alternative Approach]
-If you do not need external credential management, use [Hosted Authentication](/docs/accounts/hosted-authentication) instead. EmailEngine then stores and refreshes the tokens itself.
-:::
+Every connection then depends on your endpoint, so it has to be as available as the mail service you build on it. If EmailEngine is the only application that needs the tokens, let it run the OAuth2 flow and renew the tokens itself, with the [hosted authentication form](/docs/accounts/hosted-authentication).
 
 ## How It Works
 
@@ -86,7 +38,7 @@ Your authentication server is a single HTTP endpoint that EmailEngine calls with
 ```http
 GET /authenticate?account=user123&proto=imap HTTP/1.1
 Host: auth.example.com
-User-Agent: emailengine-app/2.95.0 (+https://emailengine.app/)
+User-Agent: emailengine-app/2.99.0 (+https://emailengine.app/)
 ```
 
 EmailEngine appends two query parameters to the configured URL, keeping any query string the URL already has:
@@ -168,7 +120,7 @@ An **outage** is logged as a warning and never reported as an authentication err
 
 Up to v2.79.9 every failure was reported as an authentication error, except that an account registered with an `oauth2` block treated a connection-level failure as a connection problem. The authentication server's own HTTP status never becomes EmailEngine's: a `401` or `404` from your server reaches an API caller as the `403` or `503` above, not as a rejection of the caller's EmailEngine token.
 
-Because every account depends on the same endpoint, an outage of the authentication server affects all of them at once. An account that keeps failing authentication for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) (three days by default) is switched off: it reports the `unset` state with a non-null `authFailureDisabledAt` (since v2.79.4). An authentication-server account has no credentials to re-supply, so once the server is fixed bring the account back with **Resume syncing** on its page in the admin interface, or by registering it again with `POST /v1/account` under the same account ID. See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
+Because every account depends on the same endpoint, an outage of the authentication server affects all of them at once. The accounts recover by themselves when it ends. Refusals are different: an account that keeps failing authentication for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) (three days by default) is switched off: it reports the state `unset`, and `authFailureDisabledAt` holds the time. Such an account has no credentials to re-supply, so once your server answers for it again, bring the account back with **Resume syncing** on its page in the admin interface, or with [`PUT /v1/account/{account}/resume`](/docs/accounts/managing-accounts#resuming-an-account-through-the-api). See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
 
 ## Setup Guide
 
@@ -180,45 +132,18 @@ The authentication server can return OAuth2 access tokens or passwords, per acco
 
 Your own OAuth2 application with Google or Microsoft requests the scopes EmailEngine needs for the protocol it will use. These are the scopes EmailEngine's own applications request:
 
-**Microsoft 365, IMAP and SMTP:**
-
-```
-IMAP.AccessAsUser.All
-SMTP.Send
-offline_access
-```
-
-**Microsoft 365, MS Graph API:**
-
-```
-Mail.ReadWrite
-Mail.Send
-offline_access
-```
-
-**Gmail, IMAP and SMTP:**
-
-```
-https://mail.google.com/
-```
-
-**Gmail, Gmail API:**
-
-```
-https://www.googleapis.com/auth/gmail.modify
-```
+| Provider and protocol | Scopes |
+|-----------------------|--------|
+| Microsoft 365, IMAP and SMTP | `https://outlook.office.com/IMAP.AccessAsUser.All`, `https://outlook.office.com/SMTP.Send`, `offline_access` |
+| Microsoft 365, MS Graph API | `https://graph.microsoft.com/Mail.ReadWrite`, `https://graph.microsoft.com/Mail.Send`, `offline_access` |
+| Gmail, IMAP and SMTP | `https://mail.google.com/` |
+| Gmail, Gmail API | `https://www.googleapis.com/auth/gmail.modify` |
 
 EmailEngine's own applications also request the identity scopes (`openid`, `email` and `profile` for Google; `openid`, `profile` and `User.Read` for Microsoft) to learn the signed-in address. They are not needed for the mailbox connection itself. Include the scopes in the `scope` parameter when you send users to the provider's sign-in page. See the [Gmail](./gmail/gmail-imap) and [Microsoft 365](./microsoft-365/outlook-365) setup guides for the provider-side configuration, and the [Gmail API scopes reference](./gmail/gmail-api-scopes) for narrower Gmail scope sets.
 
 #### For Password-Based Accounts
 
-For IMAP/SMTP accounts that use password authentication, your authentication server returns the username and password. No OAuth2 setup is required.
-
-This is useful for:
-- Self-hosted email servers
-- Email providers that do not support OAuth2
-- Centralized password management across multiple EmailEngine instances
-- Credential rotation without updating every account in EmailEngine
+For an IMAP and SMTP account with a password, the server returns the username and the password. No OAuth2 application is needed, and a rotated password does not have to be updated in EmailEngine.
 
 ### Step 2: Build the Authentication Server
 
@@ -245,7 +170,7 @@ const credentialStore = {
 };
 
 app.get("/authenticate", async (req, res) => {
-  const { account, proto } = req.query;
+  const { account } = req.query;
 
   if (!account) {
     return res.status(400).json({ error: "Missing account parameter" });
@@ -272,7 +197,7 @@ app.listen(3001, () => {
 
 #### Example: OAuth2 Authentication Server
 
-For OAuth2 accounts where you manage tokens externally. The server refreshes an expired token before answering, because EmailEngine uses whatever it receives right away:
+For OAuth2 accounts where you manage tokens externally. The server refreshes an expired token before answering, because EmailEngine uses whatever it receives right away. The status codes matter: they decide whether EmailEngine reports a [refusal or an outage](#what-happens-on-failure):
 
 ```javascript
 const express = require("express");
@@ -289,40 +214,22 @@ const tokenStore = {
 };
 
 app.get("/authenticate", async (req, res) => {
-  const { account, proto } = req.query;
-
-  if (!account) {
-    return res.status(400).json({ error: "Missing account parameter" });
-  }
-
-  // Fetch tokens for this account
-  const tokens = tokenStore[account];
+  const tokens = tokenStore[req.query.account];
 
   if (!tokens) {
     return res.status(404).json({ error: "Account not found" });
   }
 
-  // Refresh the token if it has expired
-  if (new Date(tokens.expiresAt) <= new Date()) {
-    const newTokens = await refreshAccessToken(tokens.refreshToken);
-
-    // Update storage
-    tokenStore[account] = {
-      ...tokens,
-      ...newTokens,
-    };
-
-    return res.json({
-      user: tokens.email,
-      accessToken: newTokens.accessToken,
-    });
+  try {
+    if (new Date(tokens.expiresAt) <= new Date()) {
+      Object.assign(tokens, await refreshAccessToken(tokens.refreshToken));
+    }
+  } catch (err) {
+    // 403 when the provider refused the refresh token, 503 when it could not be asked
+    return res.status(err.refused ? 403 : 503).json({ error: err.message });
   }
 
-  // Return current token
-  res.json({
-    user: tokens.email,
-    accessToken: tokens.accessToken,
-  });
+  res.json({ user: tokens.email, accessToken: tokens.accessToken });
 });
 
 async function refreshAccessToken(refreshToken) {
@@ -337,6 +244,12 @@ async function refreshAccessToken(refreshToken) {
       grant_type: "refresh_token",
     }),
   });
+
+  if (!response.ok) {
+    const err = new Error(`Token refresh failed with HTTP ${response.status}`);
+    err.refused = response.status < 500 && response.status !== 429;
+    throw err;
+  }
 
   const data = await response.json();
 
@@ -363,12 +276,14 @@ Set the authentication server URL with the [settings API](/docs/api/post-v-1-set
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "authServer": "https://auth.example.com/authenticate"
   }'
 ```
+
+The endpoint hands out mailbox credentials, so accept requests only from EmailEngine: put a username and a password in the URL, which arrive as HTTP Basic authentication, and use HTTPS.
 
 The value must be an absolute `http://` or `https://` URL. Setting it to an empty string removes it. It applies to the whole instance; there is no per-account URL. Since v2.82.0 `GET /v1/settings` returns the URL with any credentials it carries masked as `******`; leave the field out of a later settings update rather than writing the masked value back.
 
@@ -382,7 +297,7 @@ Register the account with its host and port, and let the server supply the crede
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -403,7 +318,7 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-For Microsoft 365 over IMAP/SMTP the hosts are `outlook.office365.com:993` and `smtp-mail.outlook.com:587`; for Gmail, `imap.gmail.com:993` and `smtp.gmail.com:587`.
+For Microsoft 365 over IMAP/SMTP the hosts are `outlook.office365.com:993` and `smtp.office365.com:587`; for Gmail, `imap.gmail.com:993` and `smtp.gmail.com:587`.
 
 **Key Points:**
 
@@ -418,7 +333,7 @@ An account can also carry the flag in its `oauth2` block, together with the ID o
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -480,19 +395,20 @@ const authEndpoints = {
   user456: "https://auth.example.com/microsoft",
 };
 
-app.get("/authenticate", (req, res) => {
-  const { account, proto } = req.query;
-  const endpoint = authEndpoints[account];
+app.get("/authenticate", async (req, res) => {
+  const endpoint = authEndpoints[req.query.account];
 
   if (!endpoint) {
     return res.status(404).json({ error: "Account not found" });
   }
 
-  // Proxy to the appropriate endpoint
-  fetch(`${endpoint}?account=${encodeURIComponent(account)}&proto=${encodeURIComponent(proto)}`)
-    .then((r) => r.json())
-    .then((data) => res.json(data))
-    .catch((err) => res.status(500).json({ error: err.message }));
+  try {
+    const response = await fetch(`${endpoint}?${new URLSearchParams(req.query)}`);
+    // pass the status on, so that a refusal and an outage stay apart
+    res.status(response.status).type("json").send(await response.text());
+  } catch (err) {
+    res.status(503).json({ error: err.message });
+  }
 });
 ```
 

@@ -1,6 +1,6 @@
 ---
 title: API Reference Overview
-description: Complete API reference for EmailEngine with authentication, conventions, and error handling
+description: Conventions of the EmailEngine REST API - base URL, authentication, requests and responses, errors, pagination, timeouts and idempotency
 sidebar_position: 1
 ---
 
@@ -9,27 +9,23 @@ import TabItem from '@theme/TabItem';
 
 # EmailEngine API Reference
 
-The EmailEngine API is a REST interface for managing email accounts, sending and receiving messages, reading and changing calendars, contacts and tasks, and configuring webhooks, so an application never has to speak IMAP, SMTP, CalDAV or CardDAV itself.
+The EmailEngine API is a REST interface for managing email accounts, sending and receiving messages, reading and changing calendars, contacts and tasks, and configuring webhooks. An application that uses it never has to speak IMAP, SMTP, CalDAV or CardDAV itself.
 
-## Overview
+This page describes what every endpoint has in common. Then go to the page of the resource you need:
 
-### What is the EmailEngine API
+| Page | Covers |
+|------|--------|
+| [Accounts API](/docs/api-reference/accounts-api) | Registering accounts, the account object and its states, the state change stream |
+| [Messages API](/docs/api-reference/messages-api) | The message object, listing, searching, flags, moves, deletes and uploads |
+| [Sending API](/docs/api-reference/sending-api) | Submitting messages, replies, attachments, scheduling, and the outbox |
+| [Webhooks API](/docs/api-reference/webhooks-api) | The default webhook target, webhook routes, test deliveries, and queued or failed deliveries |
+| [Calendars, Contacts and Tasks](/docs/calendars-contacts) | Events, invitations, free/busy, contacts and tasks (since v2.93.0) |
+| [Access Tokens](/docs/api-reference/access-tokens) | Creating, narrowing and revoking the tokens requests are made with |
+| [Error Codes](/docs/api-reference/error-codes) | Every HTTP status and `code` value |
+| [OpenAPI Specification](/docs/api-reference/openapi-spec) | The machine-readable document, for client generators and API tools |
+| [All endpoints](/docs/api/emailengine-api) | The generated reference, with the parameters and schemas of each endpoint |
 
-The EmailEngine API is a RESTful HTTP API that:
-
-- Manages email accounts across multiple providers (Gmail, Outlook, IMAP/SMTP)
-- Sends and receives emails programmatically
-- Reads and changes the calendars, contacts and tasks of accounts that have them (since v2.93.0)
-- Provides real-time notifications via webhooks
-- Handles OAuth2 authentication automatically
-- Maintains mailbox synchronization in the background
-
-### Architecture
-
-- **RESTful design**: Uses standard HTTP methods (GET, POST, PUT, DELETE)
-- **JSON format**: All requests and responses use JSON
-- **Stateless**: Each request contains all necessary authentication
-- **Event-driven**: Webhooks notify your application of changes in real-time
+An AI agent that should work with mailboxes itself connects to the [MCP endpoint](/docs/mcp), which offers a curated set of the same operations as tools.
 
 ## Base URL
 
@@ -41,121 +37,23 @@ https://emailengine.example.com/v1
 
 A freshly installed instance listens on port 3000, so on the machine you just started it on the same paths are reachable at `http://localhost:3000/v1`.
 
-### Versioning
-
-The API version is included in the URL path (`/v1`). This ensures backward compatibility when new versions are released.
-
 ## Authentication
 
-All API requests require authentication using Bearer tokens.
-
-### API Token Authentication
-
-Include your access token in the `Authorization` header:
+Every request carries an access token as a bearer token:
 
 ```http
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
-### Creating Access Tokens
+A client that cannot set headers, such as a browser `EventSource`, can send it as the `access_token` query parameter instead. Query strings end up in proxy and server logs, so use the header wherever you can.
 
-**Via Settings Page (System-Wide Tokens):**
+To create a token, open **Integrations** > **Access Tokens** in the admin interface, click **Create access token**, and copy the value, which is shown only once. On the command line the same is `emailengine tokens issue -d "My app" -s "api"`.
 
-1. Log in to the EmailEngine web interface
-2. Navigate to **Integrations** > **Access Tokens**
-3. Click **Create access token**
-4. Assign a description, choose the scopes, and optionally bind the token to an account, set an expiry or narrow what it may do
-5. Click **Create access token** at the bottom of the form and copy the value, which is shown only once
-
-**Via API (Narrowed Tokens Only):**
-
-```bash
-curl -X POST https://emailengine.example.com/v1/tokens \
-  -H "Authorization: Bearer EXISTING_SYSTEM_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "description": "User API Token",
-    "scopes": ["api"]
-  }'
-```
-
-**Important:** A token minted over the API is always narrowed: either bind it to an `account`, or send a `permissions` record. The API refuses to mint an instance-wide token that could reach every account and every endpoint. Minting requires an instance-wide `*` or `api` token that is not itself narrowed, and the new token cannot be less restricted than the one minting it.
-
-**Via CLI (System-Wide or Account-Specific):**
-
-```bash
-# System-wide token
-emailengine tokens issue -d "Admin token" -s "*"
-
-# Account-specific token
-emailengine tokens issue -d "User token" -s "api" -a "user123"
-```
-
-See [Access Tokens](/docs/api-reference/access-tokens) for complete documentation.
-
-### Token Types
-
-**System-Wide Tokens:**
-- Created via web interface or CLI, or via API with a `permissions` record
-- Access all accounts and endpoints, unless narrowed by `permissions`
-- Scopes: `"*"` (full), `"api"`, `"metrics"`, `"smtp"`, `"imap-proxy"`, `"mcp"`, `"mcp-manage"`
-
-**Account-Specific Tokens:**
-- Created via web interface, CLI, or API with the `account` field
-- Restricted to single account only
-- Cannot create other tokens
-- Recommended for multi-tenant applications
-
-### Security Best Practices
-
-- Never expose tokens in client-side code
-- Use environment variables for token storage
-- Rotate tokens periodically
-- Use account-specific tokens when possible
-- Revoke unused tokens immediately
+A token can be bound to one account, narrowed to some operations, and limited by address, request rate or expiry. Give each application its own token with no more than it needs, and keep tokens out of client-side code. [Access Tokens](/docs/api-reference/access-tokens) describes all of this, including how to mint tokens over the API.
 
 ## Making Requests
 
-### HTTP Methods
-
-| Method | Purpose            | Example              |
-| ------ | ------------------ | -------------------- |
-| GET    | Retrieve resources | Get account details  |
-| POST   | Create resources   | Register new account |
-| PUT    | Update resources   | Update message flags |
-| DELETE | Remove resources   | Delete account       |
-
-### Request Headers
-
-Required headers for most requests:
-
-```http
-Authorization: Bearer YOUR_ACCESS_TOKEN
-Content-Type: application/json
-```
-
-### Request Body Format
-
-Use JSON for request bodies:
-
-```json
-{
-  "account": "user@example.com",
-  "name": "John Doe",
-  "imap": {
-    "host": "imap.example.com",
-    "port": 993,
-    "secure": true,
-    "auth": {
-      "user": "user@example.com",
-      "pass": "password"
-    }
-  }
-}
-```
-
-### Example Requests
+Send request bodies as JSON with `Content-Type: application/json`. Account IDs, message IDs and other values that go into the path have to be URL-encoded.
 
 <Tabs groupId="language">
 <TabItem value="curl" label="cURL" default>
@@ -206,13 +104,26 @@ curl_close($ch);
 </TabItem>
 </Tabs>
 
-## Response Format
+### Request headers
 
-### Success Responses
+| Header | Purpose |
+|--------|---------|
+| `Authorization` | `Bearer` and the access token |
+| `Content-Type` | `application/json` on requests with a body |
+| `X-EE-Timeout` | Raises the timeout of this request above `EENGINE_TIMEOUT` (10 seconds by default), in milliseconds. A lower value has no effect. Use it for slow operations on large mailboxes |
+| `Idempotency-Key` | On [message submission](/docs/api-reference/sending-api#request-parameters): a repeated request with the same key returns the stored result instead of queueing the message again |
 
-Every successful request answers **200 OK** with a JSON body. The API does not use 201 or 204, so a creation reports what it created in the body of a 200.
+### Response headers
 
-Example success response, from registering an account:
+| Header | Meaning |
+|--------|---------|
+| `X-Request-Id` | The ID of the request, on every response since v2.97.0. The records EmailEngine [logged](/docs/advanced/logging) for the request have it as `req.id`, so store it with a failure you may have to look into |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | The state of the token's [rate limit](/docs/api-reference/access-tokens#rate-limiting), when it has one. `X-RateLimit-Reset` is in seconds |
+| `Retry-After` | Seconds to wait, on a `429` |
+
+## Responses
+
+Every successful request answers `200` with a JSON body; the API does not use 201 or 204. Exceptions are downloads, such as attachments, which answer with the file itself. The body is not wrapped in an envelope: each endpoint returns its own object. Registering an account, for example, answers:
 
 ```json
 {
@@ -221,70 +132,11 @@ Example success response, from registering an account:
 }
 ```
 
-Here `state` reports whether the account was created or already existed (`new` or `existing`), not its connection state. Read `/v1/account/{account}` for that.
-
-### Error Responses
-
-Error requests return HTTP status codes in the 4xx or 5xx range:
-
-- **400 Bad Request**: Invalid request parameters
-- **401 Unauthorized**: Missing or invalid authentication
-- **403 Forbidden**: Insufficient permissions
-- **404 Not Found**: Resource not found
-- **413 Payload Too Large**: The request body or an attachment exceeds the configured size limit
-- **422 Unprocessable Entity**: The request was understood but the mail server or provider refused the operation
-- **429 Too Many Requests**: Rate limit exceeded
-- **500 Internal Server Error**: Server error
-- **503 Service Unavailable**: Service temporarily unavailable
-- **504 Gateway Timeout**: A worker did not answer within `EENGINE_TIMEOUT` or the `x-ee-timeout` header
-
-Example error response, from requesting an account that does not exist:
-
-```json
-{
-  "statusCode": 404,
-  "error": "Not Found",
-  "message": "Account record was not found for requested ID"
-}
-```
-
-### Response Structure
-
-Successful responses are not wrapped in an envelope. Each endpoint returns its own object with the fields it documents, so read the [full API reference](/docs/api/emailengine-api) for the exact shape of a given endpoint.
-
-Paginated endpoints share one convention, wrapping their results alongside pagination counters, with the array named after what is being listed:
-
-```json
-{
-  "total": 472,
-  "page": 0,
-  "pages": 24,
-  "nextPageCursor": "eyJhIjoxfQ",
-  "prevPageCursor": null,
-  "messages": []
-}
-```
-
-Not every list is paginated. `GET /v1/account/{account}/mailboxes` returns the folder tree in one response, as just `{ "mailboxes": [] }`.
+New fields are added to responses between releases, so ignore the ones you do not know.
 
 ## Error Handling
 
-### HTTP Status Codes
-
-| Code | Meaning             | Action                       |
-| ---- | ------------------- | ---------------------------- |
-| 400  | Bad Request         | Check request parameters     |
-| 401  | Unauthorized        | Verify authentication token  |
-| 403  | Forbidden           | Check token permissions      |
-| 404  | Not Found           | Verify resource exists       |
-| 413  | Payload Too Large   | Reduce the body or attachment size |
-| 422  | Unprocessable Entity | The provider refused the operation, not the request shape |
-| 429  | Too Many Requests   | Implement retry with backoff |
-| 500  | Server Error        | Retry after delay            |
-| 503  | Service Unavailable | Service restarting, retry    |
-| 504  | Gateway Timeout     | Retry, or raise `x-ee-timeout` for a long operation |
-
-### Error Response Format
+An error answers with a `4xx` or `5xx` status and a JSON body:
 
 ```json
 {
@@ -292,110 +144,75 @@ Not every list is paginated. `GET /v1/account/{account}/mailboxes` returns the f
   "error": "Bad Request",
   "message": "Invalid input",
   "fields": [
-    { "message": "\"pageSize\" must be less than or equal to 1000", "key": "pageSize" }
+    {
+      "message": "\"PageSize\" must be less than or equal to 1000",
+      "key": "pageSize",
+      "path": "pageSize"
+    }
   ]
 }
 ```
 
 | Field | Contents |
 |-------|----------|
-| `statusCode` | The HTTP status code, repeated in the body |
-| `error` | The HTTP status text, such as `Bad Request` or `Unauthorized` |
-| `message` | The human-readable reason. **This is the field to show or log**, not `error` |
-| `code` | A machine-readable code, present when the failure has one. See [Error Codes](/docs/api-reference/error-codes) |
-| `fields` | Present on validation failures, listing each rejected input as `key` and `message` |
+| `statusCode`, `error` | The HTTP status code and its text |
+| `message` | The human-readable reason. Show or log this field, not `error` |
+| `code` | A machine-readable code, when the failure has one. Branch on it rather than on `message` |
+| `fields` | On validation failures, each rejected input |
 
-### Common Error Codes
+| Status | Meaning | Retry? |
+|--------|---------|--------|
+| `400` | The request is wrong, or the mail server refused the operation | No |
+| `401` | The token is missing, unknown or expired | No |
+| `403` | The token does not allow this operation | No |
+| `404` | The account, message, folder or other entity does not exist | No |
+| `409` | The entity is not in a state that allows the operation | No |
+| `413` | The request body or the message is too large | No |
+| `422` | The account's mail server lacks a feature the request needs | No |
+| `429` | A rate limit or send limit is used up | After `ttl` seconds |
+| `500`, `502` | Unexpected failure, or an unusable answer from the mail server | With backoff |
+| `503` | The account is not connected. `code` and `state` say why | With backoff, except `AuthenticationFails` and `NotSyncing` |
+| `504` | No answer within the timeout | With backoff, or a higher `X-EE-Timeout` |
 
-| Code                     | Status | Description                             | Solution                        |
-| ------------------------ | ------ | --------------------------------------- | ------------------------------- |
-| `AccountAlreadyExists`   | 400    | Another account uses the same OAuth2 user | Update the existing account instead |
-| `MessageNotFound`        | 404    | Message doesn't exist                   | Check message ID                |
-| `AuthenticationFails`    | 503    | The account is in `authenticationError`, so the request cannot reach the mailbox | Re-authorize the account |
-| `ConnectionError`        | 503    | The account is in `connectError`        | Check host, port, and network   |
-| `NotYetConnected`        | 503    | The account has not connected yet       | Retry once it has initialized   |
-| `IMAPUnavailable`        | 503    | No IMAP connection is up for the account | Retry later                    |
-| `SMTPUnavailable`        | 404    | The account has no usable SMTP configuration | Configure SMTP or a gateway |
-| `Timeout`                | 504    | A worker did not answer in time         | Retry, or raise `x-ee-timeout` |
-
-A missing or rejected token answers `401` with `Unauthorized` or `Bad token` as the message and no `code`. A missing account answers `404` with no `code`. A token that has exhausted its rate limit answers `429` with no `code` either, but with a `ttl` field carrying the seconds until the window resets. Validation failures do not carry a `code`. They return `400` with a `fields` array instead. See [Error Codes](/docs/api-reference/error-codes) for the full list.
-
-### Retry Strategies
-
-For transient errors (429, 500, 503, 504):
-
-```javascript
-async function requestWithRetry(url, options, maxRetries = 3) {
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    const res = await fetch(url, options);
-    if (res.ok) return res;
-
-    if (res.status !== 429 && res.status < 500) {
-      // The request itself is wrong, so retrying it changes nothing
-      const { message } = await res.json();
-      throw new Error(message);
-    }
-
-    // A 429 tells you exactly how long to wait, so prefer it over guessing
-    const body = await res.json().catch(() => ({}));
-    const delay = body.ttl ? body.ttl * 1000 : 2 ** attempt * 1000;
-    await new Promise(r => setTimeout(r, delay));
-  }
-
-  throw new Error('Max retries exceeded');
-}
-```
-
-Retry only `429` and `5xx`. Every other `4xx` reports something about the request that will not change on its own.
+[Error Codes](/docs/api-reference/error-codes) lists every `code` and has a [retry function](/docs/api-reference/error-codes#retry-logic) to copy.
 
 ## Pagination
 
-For endpoints that return lists (accounts, messages, etc.), use pagination parameters:
-
-### Parameters
-
-| Parameter  | Type   | Default | Description                                         |
-| ---------- | ------ | ------- | --------------------------------------------------- |
-| `page`     | number | 0       | Page number (0-indexed). For message listings, only IMAP accounts support it |
-| `pageSize` | number | 20      | Items per page                                      |
-| `cursor`   | string | -       | Paging cursor from `nextPageCursor` or `prevPageCursor`, the way to page Gmail API and MS Graph accounts |
-
-### Example Request
-
-```bash
-curl "https://emailengine.example.com/v1/account/user@example.com/messages?path=INBOX&page=0&pageSize=50" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-### Response Metadata
-
-Paginated responses include navigation metadata:
+Listings take `page` (zero-based, default 0) and `pageSize` (default 20, at most 1000), and wrap their results in counters, with the array named after what is listed:
 
 ```json
 {
   "total": 523,
   "page": 0,
   "pages": 11,
-  "messages": []
+  "accounts": []
 }
 ```
 
-### Navigation Example
+Not every list is paginated. `GET /v1/account/{account}/mailboxes`, for example, returns the whole folder list as `{ "mailboxes": [] }`.
+
+### Paging through messages
+
+Message listings and searches also return `nextPageCursor` and `prevPageCursor`. Send the value back as `cursor` until it is `null`. Cursors work on every account type, while `page` works only on IMAP accounts:
 
 ```javascript
 async function* eachMessage(account, path = 'INBOX') {
   const base = `https://emailengine.example.com/v1/account/${encodeURIComponent(account)}/messages`;
+  let cursor = null;
 
-  for (let page = 0; ; page++) {
-    const res = await fetch(`${base}?path=${encodeURIComponent(path)}&page=${page}&pageSize=100`, {
+  do {
+    const query = new URLSearchParams({ path, pageSize: 100 });
+    if (cursor) query.set('cursor', cursor);
+
+    const res = await fetch(`${base}?${query}`, {
       headers: { Authorization: 'Bearer YOUR_ACCESS_TOKEN' }
     });
+    if (!res.ok) throw new Error((await res.json()).message);
 
-    const { messages, pages } = await res.json();
+    const { messages, nextPageCursor } = await res.json();
     yield* messages;
-
-    if (page >= pages - 1) return;
-  }
+    cursor = nextPageCursor;
+  } while (cursor);
 }
 
 for await (const message of eachMessage('user@example.com')) {
@@ -404,79 +221,12 @@ for await (const message of eachMessage('user@example.com')) {
 ```
 
 :::caution[Paging a mailbox that is changing]
-Pages are computed per request, so a message arriving mid-walk shifts everything down by one and you can see the same message twice or skip one. Deduplicate on `id` while walking, and prefer [webhooks](/docs/webhooks/overview) over re-listing to keep up with new mail.
+Pages are computed per request, so a message that arrives while you page can shift the rest, and you can see a message twice or miss one. Deduplicate on `id`, and use [webhooks](/docs/webhooks/overview) rather than repeated listings to keep up with new mail.
 :::
-
-## Filtering & Search
-
-### Query Parameters
-
-The messages list endpoint supports basic query parameters:
-
-```bash
-# List messages in a specific mailbox
-curl "https://emailengine.example.com/v1/account/user@example.com/messages?path=INBOX" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-### Search Syntax
-
-Use the search endpoint for advanced queries including flag filtering:
-
-```bash
-# Search for unread messages from a specific sender
-curl -X POST "https://emailengine.example.com/v1/account/user@example.com/search?path=INBOX" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "search": {
-      "from": "sender@example.com",
-      "subject": "Important",
-      "unseen": true
-    }
-  }'
-```
-
-## Webhooks
-
-Instead of polling the API, use webhooks to receive real-time notifications.
-
-### Event-Driven Architecture
-
-Webhooks provide instant notifications when:
-
-- New messages arrive
-- Messages are deleted or updated
-- Accounts connect or disconnect
-- Messages are sent or fail
-
-### Benefits
-
-- **Real-time**: Immediate notification of events
-- **Efficient**: No polling overhead
-- **Scalable**: Handles high-volume accounts
-- **Reliable**: Automatic retry logic
-
-### Setup
-
-Register a webhook endpoint:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooks": "https://your-app.com/webhook",
-    "webhooksEnabled": true,
-    "webhookEvents": ["messageNew", "messageSent"]
-  }'
-```
-
-`webhooksEnabled` is the global switch, and `webhookEvents` is an allowlist with no default, so both are needed before anything is delivered. Learn more in the [Webhooks API documentation](./webhooks-api.md).
 
 ## Quick Start Example
 
-Register an account, send a message, and subscribe to new mail. Each step is one request:
+Subscribe to new mail, register an account, and send a message. Each step is one request:
 
 ```javascript
 const BASE = 'https://emailengine.example.com/v1';
@@ -489,7 +239,14 @@ const api = (path, body) =>
     body: body && JSON.stringify(body)
   }).then(res => res.json());
 
-// 1. Register an account. EmailEngine stores it and connects in the background
+// 1. Subscribe to new mail before it can arrive
+await api('/settings', {
+  webhooks: 'https://your-app.com/webhook',
+  webhooksEnabled: true,
+  webhookEvents: ['messageNew']
+});
+
+// 2. Register an account. EmailEngine stores it and connects in the background
 const { account } = await api('/account', {
   account: 'user@example.com',
   name: 'John Doe',
@@ -503,13 +260,6 @@ const { account } = await api('/account', {
   }
 });
 
-// 2. Subscribe to new mail before it can arrive
-await api('/settings', {
-  webhooks: 'https://your-app.com/webhook',
-  webhooksEnabled: true,
-  webhookEvents: ['messageNew']
-});
-
 // 3. Send a message
 const { messageId } = await api(`/account/${encodeURIComponent(account)}/submit`, {
   to: [{ address: 'recipient@example.com' }],
@@ -521,105 +271,12 @@ const { messageId } = await api(`/account/${encodeURIComponent(account)}/submit`
 const { messages } = await api(`/account/${encodeURIComponent(account)}/messages?path=INBOX&pageSize=10`);
 ```
 
-Registering an account returns as soon as the account is stored, so it is normal for the first `/messages` call to come back empty while the initial sync runs. Rather than sleeping, subscribe to the [`accountInitialized`](/docs/webhooks/accountinitialized) webhook, which fires once the first sync completes.
-
-## API Categories
-
-The EmailEngine API is organized into these main categories:
-
-### Accounts API
-
-Manage email accounts, credentials, and connections.
-
-- Register and delete accounts
-- Update account settings
-- Monitor account status
-- Handle OAuth2 authentication
-
-[View Accounts API documentation](./accounts-api.md)
-
-### Messages API
-
-Read, search, and manage email messages.
-
-- List and filter messages
-- Get message details and source
-- Update message flags
-- Move and delete messages
-- Search messages
-
-[View Messages API documentation](./messages-api.md)
-
-### Sending API
-
-Send emails with attachments and templates.
-
-- Send immediate emails (Submit API)
-- Queue emails for later (Outbox API)
-- Handle replies and forwards
-- Track delivery status
-
-[View Sending API documentation](./sending-api.md)
-
-### Webhooks API
-
-Configure webhooks and event notifications.
-
-- Register webhook endpoints
-- Filter events
-- Secure webhooks
-- Monitor webhook delivery
-
-[View Webhooks API documentation](./webhooks-api.md)
-
-### Calendars, Contacts and Tasks API
-
-Read and change the calendars, address books and task lists of an account, through Microsoft Graph, the Google APIs or CalDAV and CardDAV, depending on the account (since v2.93.0).
-
-- List events across calendars, create, change and delete events, and answer invitations
-- Check free/busy
-- List, search, create and change contacts
-- List, create and complete tasks
-- Read and answer meeting invitations received by email (`GET /v1/account/{account}/message/{message}/invitations`, `POST /v1/account/{account}/message/{message}/rsvp`)
-
-[View Calendars, Contacts and Tasks documentation](/docs/calendars-contacts)
-
-### MCP Endpoint
-
-Not part of the REST API, but the same functionality for a different caller: `POST /mcp` serves the Model Context Protocol, so an AI agent can call a curated tool set with an access token you narrow and revoke like any other.
-
-- A curated tool set over accounts, folders, messages, sending, templates, calendars, contacts and tasks, plus instance management tools
-- Every tool call is dispatched as the equivalent REST request, with the same permission checks
-- Off by default
-
-[View MCP documentation](/docs/mcp)
-
-### Full API Reference
-
-Complete auto-generated API documentation with all endpoints, parameters, and examples.
-
-[Browse full API reference](/docs/api/emailengine-api)
-
-### OpenAPI Specification
-
-The machine-readable document behind the reference above, served by every EmailEngine instance at `/swagger.json`.
-
-- Import the API into Postman, Insomnia, or Bruno
-- Generate a typed client in your language
-- Feed the API surface to AI coding assistants
-
-[View OpenAPI documentation](./openapi-spec.md)
-
-## Support
-
-- **Documentation**: Browse the complete [documentation](/docs)
-- **GitHub Issues**: Report reproducible bugs at [postalsys/emailengine](https://github.com/postalsys/emailengine/issues)
-- **Support channels**: See [Support](/docs/support) for the options available to license holders
+Registering an account returns as soon as the account is stored, so the last call answers `503` with the code `NotYetConnected` until EmailEngine has connected to the mail server. Rather than sleeping, subscribe to the [`accountInitialized`](/docs/webhooks/accountinitialized) webhook as well, which is sent once the first sync completes.
 
 ## See Also
 
-- [Accounts API](/docs/api-reference/accounts-api) - Registering and managing accounts
-- [Messages API](/docs/api-reference/messages-api) - Reading, searching, and modifying mail
-- [Sending API](/docs/api-reference/sending-api) - The submit endpoint and its options
-- [Access tokens](/docs/api-reference/access-tokens) - Scopes, restrictions, and the audit log
-- [Full endpoint reference](/docs/api/emailengine-api) - Every endpoint with its schemas
+- [Quick Reference](/docs/reference/quick-reference) - Endpoints, account states and settings on one page
+- [Webhooks Overview](/docs/webhooks/overview) - Receiving events instead of polling
+- [Message Operations](/docs/receiving/message-operations) - Working with messages, with examples per account type
+- [Basic Sending](/docs/sending/basic-sending) - The submit endpoint as a walkthrough
+- [Troubleshooting](/docs/troubleshooting) - When requests or accounts fail

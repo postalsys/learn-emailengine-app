@@ -14,9 +14,9 @@ The `messageFailed` event fires when the delivery job for a queued message ends 
 
 - All delivery attempts were used up: the `deliveryAttempts` of the submission, or the `deliveryAttempts` setting, or 10 by default
 - An attempt failed permanently, so the remaining attempts were not spent. For SMTP submissions that is a `5xx` server reply other than `503`, or, without a server reply, an `EAUTH`, `ENOAUTH`, `EOAUTH2`, `ETLS`, `EENVELOPE`, `EMESSAGE` or `EPROTOCOL` error. Since v2.88.0 a delivery that runs past `EENGINE_SMTP_SEND_DEADLINE` (8 minutes by default) is permanent too, see [Retry Behavior](/docs/webhooks/messagedeliveryerror#retry-behavior)
-- The [gateway](/docs/sending/transactional-service) the submission named no longer exists (`GatewayNotFound`). This is decided before any connection is made, so no `messageDeliveryError` precedes it
+- The [gateway](/docs/sending/smtp-gateways) the submission named no longer exists (`GatewayNotFound`)
 
-The event is sent for every submission type: SMTP, Gmail API and Microsoft Graph API. Each failed attempt has already produced a [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) event with the details of the error. For Gmail API and Graph submissions that is the case since v2.79.8; in earlier releases this event was the only report of their failure.
+The event is sent for every submission type: SMTP, Gmail API and Microsoft Graph API. Usually each failed attempt has already produced a [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) event with the details of the error. The exceptions are the attempts that fail [before EmailEngine connects to the SMTP server](/docs/webhooks/messagedeliveryerror#when-this-event-is-triggered), such as a missing gateway or an OAuth2 token that cannot be renewed: for those, and for Gmail API and Graph submissions before v2.79.8, this event is the only report.
 
 ## Payload Schema
 
@@ -60,29 +60,12 @@ There is no `envelope` on this event. Correlate by `queueId` or `messageId` with
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T08:15:32.456Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "messageFailed",
   "data": {
     "messageId": "<305eabf4-9538-2747-acec-dc32cb651a0e@example.com>",
     "queueId": "183e4b18f0ffe977476",
     "error": "Error: Invalid login: 535 5.7.8 Error: authentication failed",
-    "networkRouting": null
-  }
-}
-```
-
-### Connection Timeout
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "user123",
-  "date": "2025-10-17T09:30:15.123Z",
-  "event": "messageFailed",
-  "data": {
-    "messageId": "<abc123@example.com>",
-    "queueId": "184a5c29e1aaf988567",
-    "error": "Error: Connection timeout",
     "networkRouting": null
   }
 }
@@ -94,11 +77,11 @@ There is no `envelope` on this event. Correlate by `queueId` or `messageId` with
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T10:45:00.000Z",
+  "date": "2026-12-15T10:45:00.000Z",
   "event": "messageFailed",
   "data": {
     "messageId": "<msg-456@company.com>",
-    "queueId": "184b6d30f2bbg099678",
+    "queueId": "184b6d30f2bbf099678",
     "error": "Error: Can't send mail - all recipients were rejected: 550 5.1.1 The email account that you tried to reach does not exist",
     "networkRouting": null
   }
@@ -113,14 +96,14 @@ Every SMTP submission carries the field. It is `null` unless a [local address](/
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T11:22:33.789Z",
+  "date": "2026-12-15T11:22:33.789Z",
   "event": "messageFailed",
   "data": {
     "messageId": "<campaign-789@marketing.com>",
-    "queueId": "184c7e41g3cch110789",
+    "queueId": "184c7e41a3cce110789",
     "error": "Error: connect ECONNREFUSED 203.0.113.25:587",
     "networkRouting": {
-      "localAddress": "192.168.1.100",
+      "localAddress": "192.0.2.15",
       "name": "mail.company.com"
     }
   }
@@ -129,23 +112,9 @@ Every SMTP submission carries the field. It is `null` unless a [local address](/
 
 ## Field Details
 
-### messageId
+### queueId and messageId
 
-The Message-ID header from the original email. This is an RFC 5322 compliant identifier that can be used to:
-
-- Correlate with the original submission request
-- Match with any `messageDeliveryError` events that preceded this failure
-- Track the message through your email pipeline
-
-Format: `<unique-identifier@hostname.domain>`
-
-### queueId
-
-EmailEngine's queue identifier for this submission. Use this to:
-
-- Correlate with the original [Submit API](/docs/api/post-v-1-account-account-submit) response
-- Match with `messageDeliveryError` events during retry attempts
-- Find the job in the **Failed** tab of **Outgoing messages** under **System > Queues**
+`queueId` is the value the [Submit API](/docs/api/post-v-1-account-account-submit) returned, and the one the `messageDeliveryError` events of the same message carry. In the admin interface it finds the job in the **Failed** tab of **Outgoing messages** under **System > Queues**. `messageId` is the Message-ID header of the message, as EmailEngine wrote it when the message was queued.
 
 ### error
 
@@ -199,17 +168,6 @@ Before `messageFailed` is sent, the queue retries transient failures with an exp
 The failed job stays in the submit queue for inspection: the last 500 failed jobs are kept for 7 days by default, see [Keep Completed and Failed Jobs](/docs/sending/outbox-queue#keep-completed-and-failed-jobs).
 
 Since v2.84.0 the message content of the most recent failures is kept with the job (100 messages and 100 MB in total by default, `EENGINE_QUEUE_KEEP_FAILED_CONTENT` and `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE`), so the message can be sent again with a fresh set of attempts: with [Retry a failed message](/docs/api/post-v-1-outbox-queueid-retry) (`POST /v1/outbox/{queueId}/retry`), or with the retry action on the message's page in the queue browser. The retry keeps the `queueId`, so a later `messageSent` or `messageFailed` carries the same one. Once the content has been dropped the retry is refused, and the message has to be submitted again. Earlier releases deleted the content when the job failed.
-
-## Relationship to Other Events
-
-The `messageFailed` event is the terminal failure state in the email delivery lifecycle:
-
-| Event | Description |
-|-------|-------------|
-| `messageSent` | Successful handoff to the provider |
-| `messageDeliveryError` | A failed delivery attempt, retried or not |
-| `messageFailed` | EmailEngine has given up (this event) |
-| `messageBounce` | Bounce notification received after a successful handoff |
 
 ## Difference from messageDeliveryError
 

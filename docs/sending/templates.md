@@ -1,186 +1,135 @@
 ---
 title: Email Templates
 sidebar_position: 6
-description: Create and manage reusable email templates with Handlebars for consistent messaging
+description: Store subjects and bodies in EmailEngine, fill them in with Handlebars when a message is sent, and look up the template syntax and every helper
 ---
 
 # Email Templates
 
-A stored template holds a subject, a plain-text body, an HTML body, and preview text, each of them a Handlebars template. A submit call that names the template by ID gets that content, rendered with the values the call supplies, so the message text lives in EmailEngine rather than in every call that sends it.
+A stored template holds a subject, an HTML body, a plain-text body and a preview text. A submission that names the template by its ID gets that content, filled in with the values the submission supplies. The wording then lives in EmailEngine, where it can be edited without changing your application.
 
-## Why Use Templates
-
-- **One place to edit**: Change the wording once, and every subsequent send picks it up
-- **Smaller requests**: A submit call carries a template ID and a `params` object instead of the full HTML
-- **Personalization**: The same Handlebars syntax and helpers as [mail merge](./mail-merge.md)
-- **Ownership**: A template belongs to one account, or to the instance when created with `account: null`
-
-## Managing Templates
-
-You can manage templates in two ways:
-
-1. **Templates API**: Programmatically create, update, and delete templates
-2. **Admin Interface**: Visual interface at **Templates** in the side menu
-
-A template is either bound to one account or public. An account-bound template can only be used by that account; a submit call that names another account's template is refused with 404 (`TemplateNotFound`). A public template (`account: null`) can be used by every account. The account is encoded in the template ID, so an ID that EmailEngine did not issue is answered with 404 by every template endpoint (before v2.79.8 a malformed ID produced a 500).
-
-![Email Templates List](/img/screenshots/15-templates-with-data.png)
-*Email templates list in the admin interface*
-
-![Template Editor](/img/screenshots/16-template-editor.png)
-*Template editor showing Handlebars syntax and fields*
+```bash
+curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": { "name": "Alice", "address": "alice@example.com" },
+    "template": "AAABgUIbuG0AAAAE",
+    "render": {
+      "params": {
+        "firstName": "Alice",
+        "companyName": "Acme Corp"
+      }
+    }
+  }'
+```
 
 ## Creating Templates
 
-### Via API
+A template belongs to one account or is public. An account's template can be used by that account only; naming it for another account is refused with `404` and the code `TemplateNotFound`. A public template can be used by every account.
 
-Create a template using the [create template API](/docs/api/post-v-1-templates-template):
+### In the Admin Interface
+
+1. Open **Templates** in the side menu for a public template. For a template of one account, open the account's page and follow the **Email templates** link.
+2. Click **Create template**.
+3. In the **Template** card, enter a **Name** and, if you like, a **Description**.
+4. In the **Message** card, enter the **Subject** and the **Preview text**, choose HTML or Markdown under **Write the body in**, and write the body on the **HTML** and **Plain text** tabs.
+5. Click **Create template**.
+
+![The template form: name and description in the Template card, and subject, preview text and an HTML body that uses params.name in the Message card](/img/screenshots/template-editor.png)
+*The form of a stored template, opened with **Edit template**. The form for a new template is the same, with a **Create template** button*
+
+The template's page shows its **Template ID**, which a submission refers to. **Send test email** on the same page renders the template with values you enter and sends it to an address of your choice.
+
+![The Templates page listing two templates with their descriptions](/img/screenshots/templates-list.png)
+*The list of public templates*
+
+### Over the API
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/templates/template" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "example",
+    "account": null,
     "name": "Welcome Email",
     "description": "Welcome new users to the platform",
     "format": "html",
     "content": {
       "subject": "Welcome to {{params.companyName}}!",
       "text": "Hello {{params.firstName}},\n\nWelcome to {{params.companyName}}!",
-      "html": "<h1>Hello {{params.firstName}}</h1><p>Welcome to <strong>{{params.companyName}}</strong>!</p>",
+      "html": "<h1>Hello {{params.firstName}}</h1><p>Welcome!</p>",
       "previewText": "Your account is ready"
     }
   }'
 ```
 
-| Field | Description |
-|-------|-------------|
-| `account` | The owning account ID, or `null` for a public template. Required |
-| `name` | Display name. Required |
-| `description` | Free text, optional |
-| `format` | What the `html` field contains: `html` (default) or `markdown`, which is converted to HTML at render time |
-| `content.subject` | Subject line |
-| `content.text` | Plain-text body |
-| `content.html` | HTML body, or Markdown when `format` is `markdown` |
-| `content.previewText` | Text shown by mail clients after the subject line in the inbox list, injected into the HTML body as a hidden block |
-
-**Response:**
-
 ```json
 {
   "created": true,
-  "account": "example",
+  "account": null,
   "id": "AAABgUIbuG0AAAAE"
 }
 ```
 
-Save the `id` value to reference this template when sending.
+| Field | Required | Description |
+|-------|----------|-------------|
+| `account` | Yes | The account ID the template belongs to, or `null` for a public template |
+| `name` | Yes | Display name, up to 256 characters |
+| `description` | No | Free text |
+| `format` | No | What `content.html` holds: `html` (the default) or `markdown`, which is converted to HTML when the message is sent |
+| `content.subject` | No | Subject line |
+| `content.text` | No | Plain-text body. Without it, the text part is generated from the HTML |
+| `content.html` | No | HTML body, or Markdown when `format` is `markdown` |
+| `content.previewText` | No | The line mail clients show after the subject in the message list. Added to the HTML body as a hidden block |
 
-### Via Admin Interface
+## Sending with a Template
 
-1. Open **Templates** in the admin menu for a public template, or follow the **Email templates** link on an account's page for one bound to that account
-2. Click **Create template**
-3. Fill in the form:
-   - **Name** and **Description**
-   - **Write the body in**: HTML or Markdown
-   - **Template content**: **Subject**, **Preview text**, **HTML**, and **Plain text**, each with optional Handlebars
-4. Click **Create template**
+Set `template` to the ID and put the values into `render.params`, as in the example at the top of the page. All other submission fields, such as `attachments`, `replyTo` or `sendAt`, work as usual.
 
-The template page has a **Send test email** action that renders the template and sends it to an address you enter, so the output can be checked in a real mailbox.
+- The template's `subject`, `text`, `html` and `previewText` replace the same fields of the request. A field that the template does not have keeps the value from the request.
+- The template's stored `format` applies, and overrides a `render.format` in the request.
+- A placeholder with no value renders as an empty string.
+- A template that cannot be rendered, for example because a block is not closed, fails the request with `422` and a message that names the field, such as `Failed rendering html template`.
 
-## Using Templates
+Whether the placeholders are filled in depends on `render`:
 
-### Basic Usage
+| Request | Template with an HTML body | Template without one |
+|---------|----------------------------|----------------------|
+| `render` with or without `params` | Rendered | Rendered |
+| No `render` | Rendered, with no `params` | Sent as it is, placeholders included |
+| `"render": false` | Sent as it is (since v2.82.1, rendered before that) | Sent as it is |
 
-When sending emails using the Submission API, set the `template` property instead of `subject`, `html`, or `text`:
-
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": [
-      {
-        "name": "Recipient Name",
-        "address": "recipient@example.com"
-      }
-    ],
-    "template": "AAABgUIbuG0AAAAE",
-    "render": {
-      "params": {
-        "firstName": "Alice",
-        "companyName": "Acme Corp"
-      }
-    }
-  }'
-```
-
-EmailEngine loads the template's `subject`, `text`, `html`, and `previewText` into the message, replacing the matching fields of the call, and renders them with `render.params`. The template's stored `format` decides how its HTML is interpreted; a `render.format` in the call is overridden by it. A template that carries `html` is always rendered. A template with only a subject or a plain-text body is rendered when the call includes `render` (an empty object is enough); without it the placeholders go out as literal text.
-
-### With Other Properties
-
-You can include any other valid submission properties:
-
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": [{ "address": "recipient@example.com" }],
-    "template": "AAABgUIbuG0AAAAE",
-    "render": {
-      "params": {
-        "firstName": "Alice",
-        "companyName": "Acme Corp"
-      }
-    },
-    "replyTo": { "address": "support@example.com" },
-    "attachments": [
-      {
-        "filename": "welcome.pdf",
-        "content": "JVBERi0xLjQKJSBtaW5pbWFsIGV4YW1wbGUK"
-      }
-    ]
-  }'
-```
+In a [mail merge](/docs/sending/mail-merge#using-a-stored-template) each entry carries its own `params`, and `render` is not accepted.
 
 ## Template Syntax
 
-Templates use [Handlebars](https://handlebarsjs.com/) for dynamic content. EmailEngine registers additional helpers that follow the names and semantics of [SendGrid's dynamic templates](https://docs.sendgrid.com/for-developers/sending-email/using-handlebars), so a template written for SendGrid renders the same way here. The same renderer handles the inline `subject`, `text`, `html`, and `previewText` of a submit call when it carries `render`, or, in a mail merge, for each entry that carries `params`.
+Templates use [Handlebars](https://handlebarsjs.com/) for dynamic content. EmailEngine registers additional helpers that follow the names and semantics of [SendGrid's dynamic templates](https://docs.sendgrid.com/for-developers/sending-email/using-handlebars), so a template written for SendGrid renders the same way here. The same syntax works without a stored template: the `subject`, `text`, `html` and `previewText` of a submission are rendered when it carries `render`, and in a [mail merge](/docs/sending/mail-merge#personalization) for each entry that carries `params`.
 
 ### Variables
 
-Insert variables using double or triple braces:
-
 ```handlebars
 Hello {{params.firstName}} {{params.lastName}}!
-
-Subject: Welcome {{params.name}}
 ```
 
-- **Double braces** `{{...}}`: HTML-escape the value in HTML content (`html`, `previewText`, `markdown`); plain-text fields (`subject`, `text`) are rendered without escaping, so double braces are always safe there
-- **Triple braces** `{{{...}}}`: No escaping - only needed in HTML content when you want to inject raw HTML
+Your own values are always under `params`: a value sent as `"firstName"` is `{{params.firstName}}` in the template, and `{{firstName}}` renders as nothing.
 
-### Built-in Variables
+| Variable | Value |
+|----------|-------|
+| `{{params.*}}` | The values of the submission |
+| `{{account.name}}`, `{{account.email}}` | Name and address of the sending account |
+| `{{service.url}}` | The `serviceUrl` setting, or the `baseUrl` of the submission |
+| `{{rcpt.unsubscribeUrl}}`, `{{rcpt.address}}`, `{{rcpt.name}}` | The recipient and a signed unsubscribe link. Only in a mail merge that names a [`listId`](/docs/sending/deliverability/suppression-lists) |
 
-EmailEngine provides built-in variables:
+### Escaping
 
-```handlebars
-From: {{account.name}} <{{account.email}}>
-Support: {{service.url}}
-Custom params: {{params.anyKey}}
-```
+| Where | `{{value}}` | `{{{value}}}` |
+|-------|-------------|---------------|
+| `subject`, `text` | Inserted as it is | Inserted as it is |
+| `html` as HTML, `previewText` | HTML is escaped | Inserted as HTML |
+| `html` as Markdown | HTML and Markdown syntax are escaped | Inserted as Markdown |
 
-Available variables:
-
-- `{{account.email}}` - Sender's email address
-- `{{account.name}}` - Sender's display name
-- `{{service.url}}` - EmailEngine instance URL (the `serviceUrl` setting, or the submission's `baseUrl`)
-- `{{params.*}}` - Any custom parameters you provide
-- `{{rcpt.unsubscribeUrl}}` - The recipient's unsubscribe link, in a mail merge that names a `listId` (see [virtual mailing lists](/docs/sending/deliverability/suppression-lists))
-
-A rendering error (for example an unclosed block) fails the submit call with 422 and `Failed rendering html template`, naming the field that did not compile.
+Use triple braces only with values you trust, because their markup becomes part of the message. To write literal braces, put a backslash in front: `\{{not a placeholder}}`.
 
 ### Conditionals
 
@@ -225,35 +174,53 @@ With data:
 }
 ```
 
-### Basic Helpers
+Inside a loop these variables are available:
 
-Common built-in Handlebars helpers:
+| Variable | Value |
+|----------|-------|
+| `{{this}}` | The current item |
+| `{{@index}}` | Position of the item, starting from 0 |
+| `{{@first}}`, `{{@last}}` | `true` for the first and the last item |
+| `{{@root.params.*}}`, `{{@root.service.url}}` | The top-level variables, which a loop otherwise hides |
 
 ```handlebars
-{{!-- Comments --}}
-{{! This is a comment and won't appear in output }}
+{{#each params.orders}}
+  <div{{#if @last}} class="last"{{/if}}>
+    <p>Order #{{this.id}} for {{@root.params.customerName}}</p>
+  </div>
+{{/each}}
+```
 
-{{!-- Unless (opposite of if) --}}
+### Other Built-in Blocks
+
+```handlebars
+{{! This comment is not part of the message }}
+
 {{#unless params.isSubscribed}}
   <p>Subscribe to our newsletter!</p>
 {{/unless}}
 
-{{!-- With (change context) --}}
 {{#with params.user}}
   <p>{{firstName}} {{lastName}}</p>
   <p>{{email}}</p>
 {{/with}}
 ```
 
-### SendGrid-Compatible Helpers
+### Helpers
 
-EmailEngine provides additional helpers that are compatible with SendGrid's dynamic templates. These helpers enable advanced templating capabilities for comparisons, date formatting, and default values.
+These helpers are added to the ones Handlebars has. The first six are blocks and take an optional `{{else}}`.
 
-#### Comparison Helpers
-
-##### equals
-
-Check if two values are equal. Uses loose equality (`==`) for automatic type coercion.
+| Helper | Renders the block or returns | Example |
+|--------|------------------------------|---------|
+| `equals` | When both values are equal. `1` and `"1"` count as equal | `{{#equals params.status "active"}}...{{/equals}}` |
+| `notEquals` | When the values differ | `{{#notEquals params.role "admin"}}...{{/notEquals}}` |
+| `greaterThan` | When the first number is larger. A value that is not a number is never larger | `{{#greaterThan params.score 90}}...{{/greaterThan}}` |
+| `lessThan` | When the first number is smaller. A value that is not a number is never smaller | `{{#lessThan params.stock 10}}...{{/lessThan}}` |
+| `and` | When no value is missing, empty, `0` or `false`. Takes any number of values | `{{#and params.a params.b}}...{{/and}}` |
+| `or` | When at least one value is not missing, empty, `0` or `false`. Takes any number of values | `{{#or params.a params.b}}...{{/or}}` |
+| `insert` | The value, or the default when it is missing, empty, `0` or `false` | `{{insert params.firstName "default=Customer"}}` |
+| `length` | The number of items in an array | `{{length params.items}}` |
+| `formatDate` | A [formatted date](#date-formatting) | `{{formatDate params.date "MMM D, YYYY"}}` |
 
 ```handlebars
 {{#equals params.status "active"}}
@@ -263,139 +230,27 @@ Check if two values are equal. Uses loose equality (`==`) for automatic type coe
 {{/equals}}
 ```
 
-```handlebars
-{{#equals params.customerCode params.winningCode}}
-  <p>Congratulations! You have a winning code.</p>
-{{/equals}}
-```
-
-##### notEquals
-
-Check if two values are not equal. Uses loose inequality (`!=`) for automatic type coercion.
+A helper that returns a value can be used inside another one, in parentheses:
 
 ```handlebars
-{{#notEquals params.role "admin"}}
-  <p>You don't have admin privileges.</p>
-{{/notEquals}}
-```
-
-##### greaterThan
-
-Check if the first numeric value is greater than the second.
-
-```handlebars
-{{#greaterThan params.score 90}}
-  <p>Excellent score! You're in the top tier.</p>
-{{else}}
-  <p>Keep working to improve your score.</p>
-{{/greaterThan}}
-```
-
-```handlebars
-{{#greaterThan params.cartTotal 100}}
-  <p>You qualify for free shipping!</p>
-{{/greaterThan}}
-```
-
-##### lessThan
-
-Check if the first numeric value is less than the second.
-
-```handlebars
-{{#lessThan params.daysRemaining 7}}
-  <p>Your subscription expires soon. Renew now!</p>
-{{/lessThan}}
-```
-
-```handlebars
-{{#lessThan params.inventory 10}}
-  <p>Low stock - only {{params.inventory}} items left!</p>
-{{/lessThan}}
-```
-
-#### Logical Helpers
-
-##### and
-
-Renders content only when all conditions are true. Accepts multiple arguments.
-
-```handlebars
-{{#and params.isVerified params.hasSubscription}}
-  <p>Welcome back, verified subscriber!</p>
-{{else}}
-  <p>Please verify your email or subscribe to continue.</p>
-{{/and}}
-```
-
-```handlebars
-{{#and params.inStock params.hasDiscount params.isPremiumMember}}
-  <p>Exclusive deal available for you!</p>
-{{/and}}
-```
-
-##### or
-
-Renders content when at least one condition is true. Accepts multiple arguments.
-
-```handlebars
-{{#or params.isAdmin params.isModerator}}
-  <p>You have moderation privileges.</p>
-{{/or}}
-```
-
-```handlebars
-{{#or params.hasCoupon params.isPremium params.isFirstOrder}}
-  <p>You're eligible for a discount!</p>
-{{/or}}
-```
-
-#### Value Helpers
-
-##### insert
-
-Insert a value with an optional default if the value is missing or empty.
-
-```handlebars
-<p>Hello {{insert params.firstName "default=Customer"}}!</p>
-```
-
-If `params.firstName` is empty or undefined, displays "Customer" instead. The second argument is a string; `"default=Customer"` and the bare `"Customer"` mean the same thing.
-
-```handlebars
-<p>Your membership level: {{insert params.tier "default=Standard"}}</p>
-```
-
-##### length
-
-Get the length of an array. Useful in conditionals to check if an array has items.
-
-```handlebars
-{{#if (length params.items)}}
+{{#greaterThan (length params.items) 10}}
   <p>You have {{length params.items}} items in your cart.</p>
-{{else}}
-  <p>Your cart is empty.</p>
-{{/if}}
-```
-
-```handlebars
-{{#greaterThan (length params.orders) 10}}
-  <p>Thank you for being a loyal customer with over 10 orders!</p>
 {{/greaterThan}}
 ```
 
-#### Date Formatting
+### Date Formatting
 
-##### formatDate
+`{{formatDate date format offset}}` writes a date in the given format.
 
-Format dates using Moment.js-compatible [format tokens](https://momentjs.com/docs/#/displaying/format/). Accepts an optional UTC offset, as `"+0200"`, `"-05:00"`, or a number of minutes; without it the date is formatted in UTC.
+| Argument | Description |
+|----------|-------------|
+| `date` | An ISO 8601 string or a millisecond timestamp. Anything that cannot be read as a date renders as an empty string |
+| `format` | [Moment.js format tokens](https://momentjs.com/docs/#/displaying/format/); the common ones are listed below. Text in square brackets is copied as it is. Without a format the output is ISO 8601 |
+| `offset` | Offset from UTC, as `"+0200"`, `"-05:00"` or a number of minutes. Without it the date is written in UTC |
 
-**Syntax:** `{{formatDate timestamp format [timezoneOffset]}}`
+Month and weekday names are always in English.
 
-`timestamp` is anything Moment.js parses: an ISO 8601 string, a millisecond epoch, or a `Date`.
-
-**Common format tokens:**
-
-| Token | Output | Example |
+| Token | Writes | Example |
 |-------|--------|---------|
 | `YYYY` | 4-digit year | 2025 |
 | `YY` | 2-digit year | 25 |
@@ -415,245 +270,90 @@ Format dates using Moment.js-compatible [format tokens](https://momentjs.com/doc
 | `a` | am/pm | pm |
 | `ZZ` | Timezone offset | +0000 |
 
-**Examples:**
+With `params.date` set to `2025-01-15T14:30:00.000Z`:
+
+| Template | Output |
+|----------|--------|
+| `{{formatDate params.date "MMMM D, YYYY"}}` | January 15, 2025 |
+| `{{formatDate params.date "dddd, MMMM D [at] h:mm A"}}` | Wednesday, January 15 at 2:30 PM |
+| `{{formatDate params.date "YYYY-MM-DD HH:mm" "-0500"}}` | 2025-01-15 09:30 |
+
+## Example: Order Confirmation
+
+The subject:
 
 ```handlebars
-<p>Order date: {{formatDate params.orderDate "MMMM DD, YYYY"}}</p>
-<!-- Output: Order date: January 15, 2025 -->
+Order #{{params.orderNumber}} confirmed
 ```
 
-```handlebars
-<p>Event time: {{formatDate params.eventTime "dddd, MMMM D, YYYY [at] h:mm A"}}</p>
-<!-- Output: Event time: Monday, January 15, 2025 at 2:30 PM -->
-```
+The HTML body, with a loop over the ordered items:
 
 ```handlebars
-<p>Delivery: {{formatDate params.deliveryDate "MMM D, YYYY" "-0500"}}</p>
-<!-- Output with EST timezone offset: Delivery: Jan 15, 2025 -->
-```
+<p>Hello {{insert params.customerName "default=there"}},</p>
+<p>Your order <strong>#{{params.orderNumber}}</strong> is confirmed.</p>
 
-```handlebars
-<p>Created: {{formatDate params.timestamp "YYYY-MM-DD HH:mm:ss"}}</p>
-<!-- Output: Created: 2025-01-15 14:30:00 -->
-```
-
-#### Iteration Helpers
-
-##### each with Special Variables
-
-When iterating over arrays, you have access to special variables:
-
-```handlebars
-<ol>
-{{#each params.steps}}
-  <li>Step {{@index}}: {{this}}</li>
-{{/each}}
-</ol>
-```
-
-| Variable | Description |
-|----------|-------------|
-| `{{@index}}` | Zero-based index of the current item |
-| `{{@first}}` | True if this is the first item |
-| `{{@last}}` | True if this is the last item |
-| `{{this}}` | The current item value |
-
-```handlebars
-<ul>
-{{#each params.items}}
-  <li{{#if @first}} class="first"{{/if}}{{#if @last}} class="last"{{/if}}>
-    {{this.name}}
-  </li>
-{{/each}}
-</ul>
-```
-
-#### Root Context Access
-
-Access top-level variables from within nested blocks using `@root`:
-
-```handlebars
-{{#each params.orders}}
-  <div class="order">
-    <p>Order #{{this.id}}</p>
-    <p>Customer: {{@root.params.customerName}}</p>
-    <p>Support: {{@root.service.url}}/support</p>
-  </div>
-{{/each}}
-```
-
-### Helpers Quick Reference
-
-| Helper | Purpose | Example |
-|--------|---------|---------|
-| `{{#if}}` | Conditional rendering | `{{#if params.active}}...{{/if}}` |
-| `{{#unless}}` | Inverse conditional | `{{#unless params.disabled}}...{{/unless}}` |
-| `{{#each}}` | Iterate over arrays | `{{#each params.items}}...{{/each}}` |
-| `{{#with}}` | Change context | `{{#with params.user}}...{{/with}}` |
-| `{{#equals}}` | Equality check | `{{#equals a b}}...{{/equals}}` |
-| `{{#notEquals}}` | Inequality check | `{{#notEquals a b}}...{{/notEquals}}` |
-| `{{#greaterThan}}` | Numeric greater than | `{{#greaterThan a b}}...{{/greaterThan}}` |
-| `{{#lessThan}}` | Numeric less than | `{{#lessThan a b}}...{{/lessThan}}` |
-| `{{#and}}` | All conditions true | `{{#and a b c}}...{{/and}}` |
-| `{{#or}}` | Any condition true | `{{#or a b c}}...{{/or}}` |
-| `{{insert}}` | Value with default | `{{insert var "default=fallback"}}` |
-| `{{length}}` | Array length | `{{length params.items}}` |
-| `{{formatDate}}` | Format dates | `{{formatDate date "MMM D, YYYY"}}` |
-
-## Template Examples
-
-### Welcome Email
-
-```handlebars
-Subject: Welcome to {{params.companyName}}, {{params.firstName}}!
-
-HTML:
-<html>
-<head>
-  <style>
-    body { font-family: Arial, sans-serif; }
-    .header { background: #4CAF50; color: white; padding: 20px; }
-    .content { padding: 20px; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <h1>Welcome to {{params.companyName}}!</h1>
-  </div>
-  <div class="content">
-    <p>Hello {{params.firstName}},</p>
-    <p>Thank you for joining {{params.companyName}}. We're excited to have you on board!</p>
-
-    {{#if params.nextSteps}}
-    <h2>Next Steps:</h2>
-    <ul>
-    {{#each params.nextSteps}}
-      <li>{{this}}</li>
-    {{/each}}
-    </ul>
-    {{/if}}
-
-    <p>If you have any questions, reply to this email or visit our <a href="{{service.url}}/help">help center</a>.</p>
-
-    <p>Best regards,<br>
-    The {{params.companyName}} Team</p>
-  </div>
-</body>
-</html>
-
-Text:
-Welcome to {{params.companyName}}!
-
-Hello {{params.firstName}},
-
-Thank you for joining {{params.companyName}}. We're excited to have you on board!
-
-{{#if params.nextSteps}}
-Next Steps:
-{{#each params.nextSteps}}
-- {{this}}
-{{/each}}
-{{/if}}
-
-If you have any questions, reply to this email or visit our help center at {{service.url}}/help.
-
-Best regards,
-The {{params.companyName}} Team
-```
-
-### Order Confirmation
-
-```handlebars
-Subject: Order #{{params.orderNumber}} Confirmed
-
-HTML:
-<h1>Order Confirmation</h1>
-<p>Hello {{params.customerName}},</p>
-<p>Your order <strong>#{{params.orderNumber}}</strong> has been confirmed!</p>
-
-<h2>Order Details:</h2>
 <table style="width: 100%; border-collapse: collapse;">
-  <thead>
-    <tr style="background: #f5f5f5;">
-      <th style="padding: 10px; text-align: left;">Item</th>
-      <th style="padding: 10px; text-align: right;">Qty</th>
-      <th style="padding: 10px; text-align: right;">Price</th>
-    </tr>
-  </thead>
-  <tbody>
+  <tr>
+    <th style="padding: 10px; text-align: left;">Item</th>
+    <th style="padding: 10px; text-align: right;">Qty</th>
+    <th style="padding: 10px; text-align: right;">Price</th>
+  </tr>
   {{#each params.items}}
-    <tr style="border-bottom: 1px solid #ddd;">
-      <td style="padding: 10px;">{{this.name}}</td>
-      <td style="padding: 10px; text-align: right;">{{this.quantity}}</td>
-      <td style="padding: 10px; text-align: right;">${{this.price}}</td>
-    </tr>
+  <tr>
+    <td style="padding: 10px;">{{this.name}}</td>
+    <td style="padding: 10px; text-align: right;">{{this.quantity}}</td>
+    <td style="padding: 10px; text-align: right;">${{this.price}}</td>
+  </tr>
   {{/each}}
-  </tbody>
-  <tfoot>
-    <tr style="font-weight: bold; background: #f5f5f5;">
-      <td colspan="2" style="padding: 10px; text-align: right;">Total:</td>
-      <td style="padding: 10px; text-align: right;">${{params.total}}</td>
-    </tr>
-  </tfoot>
 </table>
 
-<p>Estimated delivery: {{params.estimatedDelivery}}</p>
+<p>Estimated delivery: {{formatDate params.deliveryDate "dddd, MMMM D"}}</p>
 
-<p>Track your order: <a href="{{params.trackingUrl}}">{{params.trackingNumber}}</a></p>
+{{#if params.trackingUrl}}
+<p><a href="{{params.trackingUrl}}">Track your order</a></p>
+{{/if}}
 ```
 
-### Password Reset
+The values in the submission:
 
-```handlebars
-Subject: Reset Your Password
-
-HTML:
-<h1>Password Reset Request</h1>
-<p>Hello {{params.firstName}},</p>
-<p>We received a request to reset your password for your {{account.name}} account.</p>
-
-<p>Click the button below to reset your password:</p>
-
-<p style="text-align: center; margin: 30px 0;">
-  <a href="{{params.resetUrl}}" style="background: #4CAF50; color: white; padding: 15px 30px; text-decoration: none; border-radius: 5px; display: inline-block;">
-    Reset Password
-  </a>
-</p>
-
-<p>Or copy and paste this link into your browser:</p>
-<p style="word-break: break-all; color: #666;">{{params.resetUrl}}</p>
-
-<p><strong>This link will expire in {{params.expiryHours}} hours.</strong></p>
-
-<p>If you didn't request this password reset, you can safely ignore this email.</p>
-
-<p>Best regards,<br>
-{{account.name}}</p>
+```json
+{
+  "render": {
+    "params": {
+      "customerName": "Alice",
+      "orderNumber": "12345",
+      "items": [
+        { "name": "Product A", "quantity": 1, "price": "29.99" },
+        { "name": "Product B", "quantity": 2, "price": "39.99" }
+      ],
+      "deliveryDate": "2025-01-20",
+      "trackingUrl": "https://tracking.example.com/1Z999AA10123456784"
+    }
+  }
+}
 ```
 
-## Template Management
-
-The Templates API has six operations:
+## Managing Templates over the API
 
 | Operation | Endpoint |
 |-----------|----------|
-| Create a template | `POST /v1/templates/template` |
-| List templates | `GET /v1/templates` |
-| Get a template with its content | `GET /v1/templates/template/{template}` |
-| Update a template | `PUT /v1/templates/template/{template}` |
-| Delete a template | `DELETE /v1/templates/template/{template}` |
-| Delete every template of an account | `DELETE /v1/templates/account/{account}?force=true` |
+| [Create a template](/docs/api/post-v-1-templates-template) | `POST /v1/templates/template` |
+| [List templates](/docs/api/get-v-1-templates) | `GET /v1/templates` |
+| [Get a template with its content](/docs/api/get-v-1-templates-template-template) | `GET /v1/templates/template/{template}` |
+| [Update a template](/docs/api/put-v-1-templates-template-template) | `PUT /v1/templates/template/{template}` |
+| [Delete a template](/docs/api/delete-v-1-templates-template-template) | `DELETE /v1/templates/template/{template}` |
+| [Delete every template of an account](/docs/api/delete-v-1-templates-account-account) | `DELETE /v1/templates/account/{account}?force=true` |
 
-### List All Templates
+An unknown template ID is answered with `404`.
 
-List templates with the [list templates API](/docs/api/get-v-1-templates). `account` selects one account's templates; leave it out to list the public ones. The listing is paged with `page` and `pageSize` (default 20, up to 1000), and does not include the content:
+### List Templates
+
+`account` selects the templates of one account; without it, the public templates are listed. `query` searches the ID, name and description (since v2.86.0). The listing is paged with `page` and `pageSize` (20 by default, up to 1000), starts from the newest template, and does not include the content:
 
 ```bash
 curl "https://emailengine.example.com/v1/templates?account=example" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-**Response:**
 
 ```json
 {
@@ -663,39 +363,36 @@ curl "https://emailengine.example.com/v1/templates?account=example" \
   "pages": 1,
   "templates": [
     {
-      "id": "AAABgUIbuG0AAAAE",
-      "name": "Welcome Email",
-      "description": "Welcome new users",
-      "format": "html",
-      "created": "2025-05-14T10:00:00.000Z",
-      "updated": "2025-05-14T12:00:00.000Z"
-    },
-    {
-      "id": "AAABgUIbuG0AAAAF",
+      "id": "AAABgUIbuG0AAAAFZXhhbXBsZQ",
       "name": "Order Confirmation",
       "description": "Confirm orders",
       "format": "html",
-      "created": "2025-05-14T11:00:00.000Z",
-      "updated": "2025-05-14T11:00:00.000Z"
+      "created": "2025-05-14T11:00:00.000Z"
+    },
+    {
+      "id": "AAABgUIbuG0AAAAEZXhhbXBsZQ",
+      "name": "Welcome Email",
+      "description": "Welcome new users to the platform",
+      "format": "html",
+      "created": "2025-05-14T10:00:00.000Z",
+      "updated": "2025-05-14T12:00:00.000Z"
     }
   ]
 }
 ```
 
-### Get Template Details
+`updated` is present once a template has been changed.
 
-Use the [get template API](/docs/api/get-v-1-templates-template-template):
+### Get a Template
 
 ```bash
 curl "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAAAE" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-**Response:**
 
 ```json
 {
-  "account": "example",
+  "account": null,
   "id": "AAABgUIbuG0AAAAE",
   "name": "Welcome Email",
   "description": "Welcome new users to the platform",
@@ -705,19 +402,17 @@ curl "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAAAE" \
   "content": {
     "subject": "Welcome to {{params.companyName}}!",
     "text": "Hello {{params.firstName}},\n\nWelcome to {{params.companyName}}!",
-    "html": "<h1>Hello {{params.firstName}}</h1><p>Welcome to <strong>{{params.companyName}}</strong>!</p>",
+    "html": "<h1>Hello {{params.firstName}}</h1><p>Welcome!</p>",
     "previewText": "Your account is ready"
   }
 }
 ```
 
-### Update Template
-
-Use the [update template API](/docs/api/put-v-1-templates-template-template):
+### Update a Template
 
 ```bash
 curl -XPUT "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAAAE" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "content": {
@@ -729,35 +424,37 @@ curl -XPUT "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAA
   }'
 ```
 
-Top-level fields (`name`, `description`, `format`) are merged - include only the ones you want to change. Before v2.79.8 an update that left `format` out reset it to `html`. The `content` object is different: when provided, it replaces the stored content entirely, so resubmit all content fields (`subject`, `text`, `html`, `previewText`) - any field you omit is removed from the template. The response is `{"updated": true, "account": "example", "id": "AAABgUIbuG0AAAAE"}`.
-
-### Delete Template
-
-Use the [delete template API](/docs/api/delete-v-1-templates-template-template):
-
-```bash
-curl -XDELETE "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAAAE" \
-  -H "Authorization: Bearer <token>"
-```
-
-**Response:**
-
 ```json
 {
-  "deleted": true,
-  "account": "example",
+  "updated": true,
+  "account": null,
   "id": "AAABgUIbuG0AAAAE"
 }
 ```
 
-To remove every template of one account at once, use the [flush templates API](/docs/api/delete-v-1-templates-account-account). It refuses to run without `force=true`:
+`name`, `description` and `format` keep their values when you leave them out. Before v2.79.8 an update without `format` reset it to `html`. `content` is replaced as a whole: send every content field, because one that you leave out is removed from the template.
+
+### Delete Templates
+
+```bash
+curl -XDELETE "https://emailengine.example.com/v1/templates/template/AAABgUIbuG0AAAAE" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "deleted": true,
+  "account": null,
+  "id": "AAABgUIbuG0AAAAE"
+}
+```
+
+To delete every template of one account, name the account and confirm with `force=true`:
 
 ```bash
 curl -XDELETE "https://emailengine.example.com/v1/templates/account/example?force=true" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-**Response:**
 
 ```json
 {
@@ -766,42 +463,9 @@ curl -XDELETE "https://emailengine.example.com/v1/templates/account/example?forc
 }
 ```
 
-## Using Templates with Mail Merge
-
-Templates work great with mail merge for bulk personalized sending:
-
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "template": "AAABgUIbuG0AAAAE",
-    "mailMerge": [
-      {
-        "to": { "name": "Alice", "address": "alice@example.com" },
-        "params": {
-          "firstName": "Alice",
-          "companyName": "Acme Corp",
-          "isPremium": true
-        }
-      },
-      {
-        "to": { "name": "Bob", "address": "bob@example.com" },
-        "params": {
-          "firstName": "Bob",
-          "companyName": "Acme Corp",
-          "isPremium": false
-        }
-      }
-    ]
-  }'
-```
-
-Each recipient gets a personalized email based on their `params`. Give every entry a `params` object, even an empty one; an entry without it is sent unrendered.
-
 ## See Also
 
 - [Mail merge](/docs/sending/mail-merge) - Sending one template to a list with per-recipient values
 - [Basic sending](/docs/sending/basic-sending) - The submit fields a template fills in
 - [Templates API](/docs/api/get-v-1-templates) - The endpoint reference
-- [Virtual mailing lists](/docs/sending/deliverability/suppression-lists) - The unsubscribe link a template can place
+- [Suppression Lists](/docs/sending/deliverability/suppression-lists) - The unsubscribe link a template can place

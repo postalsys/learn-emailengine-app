@@ -1,11 +1,12 @@
 ---
 title: Webhook Overview
 sidebar_position: 1
-description: "Complete guide to EmailEngine webhooks - setup, event types, testing, debugging, and best practices"
+description: "How EmailEngine webhooks work: setup, a signature-checking receiver, where each event is delivered, retries, request headers, testing and debugging"
 keywords:
   - webhooks
   - real-time notifications
   - webhook events
+  - webhook signature
   - webhook debugging
   - webhook testing
 ---
@@ -15,42 +16,26 @@ import TabItem from '@theme/TabItem';
 
 # Webhooks
 
-Webhooks are the primary mechanism for receiving real-time notifications from EmailEngine about mailbox events, message changes, and delivery status. Instead of repeatedly polling for updates, EmailEngine pushes notifications to your application as events occur.
-
-## What Webhooks Cover
-
-EmailEngine posts a JSON document to your endpoint as each event happens, so an integration does not have to poll for changes. The events fall into five groups:
-
-- **Message lifecycle** - a message arrived, its flags or labels changed, it is gone
-- **Delivery status** - a queued message was accepted, an attempt failed, EmailEngine gave up, a bounce or a complaint came back
-- **Mailbox changes** - a folder appeared, disappeared, or had its UIDVALIDITY reset
-- **Account status** - registered, initialized, authenticated, failing to connect, deleted
-- **Recipient actions** - opens, clicks, unsubscribes
-- **Exports** - a bulk export finished or failed
-
-Accounts that sync calendars, contacts or tasks send events of their own, documented in [Calendar, contact and task webhooks](/docs/calendars-contacts/webhooks).
+EmailEngine sends an HTTP `POST` request with a JSON body to your application when something happens in a connected account: a message arrives, a queued message is delivered or bounces, a folder appears, a login starts to fail. Your application does not have to poll for changes.
 
 Deliveries are queued rather than sent inline with the mail operation that produced them, so a slow endpoint delays webhooks but never syncing.
 
 ## Setting Up Webhooks
 
-### 1. Configure Webhook URL
+### 1. Configure the Webhook URL
 
-Set your webhook endpoint URL in EmailEngine:
+**In the admin interface:**
 
-**Via Web UI:**
-1. Navigate to **Configuration > Webhooks**
-2. Switch on **Send webhooks**
-3. In the **Default webhook** card, enter the **Webhook URL**: `https://your-app.com/webhooks/emailengine`
-4. Under **Events**, check **All events** or pick events by category (Messages, Folders, Sending, Account and connection, Tracking and lists, Exports). Each event is shown by a short name; hovering it shows its API name. Selecting none means the default webhook receives nothing
+1. Go to **Configuration > Webhooks** and switch on **Send webhooks**
+2. In the **Default webhook** card, enter the **Webhook URL**, for example `https://your-app.com/webhooks/emailengine`
+3. Under **Events**, check **All events**, or open a category and pick events. Each event has a short name, such as **New email** for `messageNew`; hovering it shows the API name. Two names look alike: **Message bounced** is `messageFailed`, EmailEngine giving up on a queued message, and **Bounce received** is `messageBounce`, a bounce arriving in the mailbox. With nothing selected the default webhook receives nothing
+4. Optionally adjust **Payload contents**: which email headers, how much of the text, and whether attachments and calendar invites are included
 5. Click **Save changes**
 
-![Webhooks configuration page](/img/screenshots/05-webhooks-config.png)
-_The Webhooks settings page with the target URL and event selection_
+![The Webhooks settings page: the Send webhooks switch, the Default webhook card with its URL, and the event picker](/img/screenshots/webhooks/webhook-settings.png)
+_**Configuration > Webhooks**: the switch, the default target and its events_
 
-**Via API:**
-
-Use the [settings API](/docs/api/post-v-1-settings) to configure webhooks:
+**Over the API,** the same values are [settings](/docs/configuration/settings#webhooks), written with [`POST /v1/settings`](/docs/api/post-v-1-settings):
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -59,112 +44,98 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   -d '{
     "webhooks": "https://your-app.com/webhooks/emailengine",
     "webhooksEnabled": true,
-    "webhookEvents": ["*"],
-    "notifyHeaders": ["list-id", "x-priority"],
-    "notifyTextSize": 65536,
-    "notifyWebSafeHtml": true,
-    "notifyCalendarEvents": true
+    "webhookEvents": ["messageNew", "messageSent", "messageFailed", "messageBounce"]
   }'
 ```
 
 :::warning[`webhookEvents` is an allowlist with no default]
-Nothing is delivered unless the event is named in `webhookEvents`, and an unset `webhookEvents` names nothing. `["*"]` allows every event; a list of names allows exactly those. This is the first thing to check when a correctly configured URL receives nothing.
-
-The allowlist applies to the default webhook URL above and to accounts' own webhook URLs. [Webhook routes](/docs/webhooks/webhook-routing) carry their own filters and are not affected by it.
+Nothing is delivered to the default webhook unless `webhookEvents` names the event, and an unset `webhookEvents` names nothing. `["*"]` allows every event, including event types added in later versions. This is the first thing to check when a correctly configured URL receives nothing.
 :::
 
-:::tip[Advanced: Webhook Routes]
-For more advanced scenarios, you can configure multiple webhook routes to send different events to different endpoints. Each route selects its events with a code-free event filter, by event type, account, folder and conditions on the payload, and can deliver the whole payload, selected fields, or a JSON body of your own, such as a Slack message.
+### 2. Create a Webhook Handler {#create-a-webhook-handler}
 
-Routes are created and edited in the admin interface under **Integrations** > **Webhook Routes**, and since v2.92.0 also through the API. See [Webhook Routes](/docs/webhooks/webhook-routing).
-:::
+A receiver has four jobs, in this order:
 
-### 2. Create Webhook Handler
+1. **Verify the signature** over the raw body, before parsing anything
+2. **Deduplicate** on the `X-EE-Wh-Event-Id` header, because a retried delivery repeats an event you may already have handled
+3. **Acknowledge with a `2xx` status** once the payload is stored. A delivery that is not answered within 30 seconds counts as failed
+4. **Do the work afterwards**, outside the request, so that a slow database never turns into a retry
 
-Your webhook endpoint must:
-- Accept HTTP POST requests
-- Return a 2xx status code before the delivery times out (30 seconds by default)
-- Process events asynchronously, so that acknowledging never waits on your own work
+The examples below use `store` and `queue` as stand-ins for your own storage and job queue. `SERVICE_SECRET` is the [service secret](#verify-webhook-authenticity) of the EmailEngine instance.
 
-<Tabs>
+<Tabs groupId="code-examples">
 <TabItem value="nodejs" label="Node.js" default>
 
 ```javascript
+const crypto = require('crypto');
 const express = require('express');
+
 const app = express();
+const SECRET = process.env.SERVICE_SECRET;
 
-app.use(express.json());
-
-app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
-
-  // Acknowledge receipt immediately
-  res.status(200).json({ success: true });
-
-  // Process asynchronously
-  processEvent(event).catch(err => {
-    console.error('Webhook processing error:', err);
-  });
-});
-
-async function processEvent(event) {
-  console.log(`Received ${event.event} event for account ${event.account}`);
-
-  switch (event.event) {
-    case 'messageNew':
-      await handleNewMessage(event);
-      break;
-    case 'messageSent':
-      await handleMessageSent(event);
-      break;
-    case 'messageFailed':
-      await handleMessageFailed(event);
-      break;
-    // Handle other events...
-  }
+function verifySignature(rawBody, signature) {
+  const digest = crypto.createHmac('sha256', SECRET).update(rawBody).digest('base64url');
+  const expected = Buffer.from(digest);
+  const given = Buffer.from(signature || '');
+  return given.length === expected.length && crypto.timingSafeEqual(expected, given);
 }
 
-app.listen(3000, () => {
-  console.log('Webhook server running on port 3000');
+// express.raw keeps the exact bytes that were signed
+const rawBody = express.raw({ type: 'application/json', limit: '20mb' });
+
+app.post('/webhooks/emailengine', rawBody, async (req, res) => {
+  if (!verifySignature(req.body, req.get('X-EE-Wh-Signature'))) {
+    return res.sendStatus(401);
+  }
+
+  const event = JSON.parse(req.body);
+
+  // Store first, then acknowledge. false means the event is already there
+  const isNew = await store.insertIfAbsent(req.get('X-EE-Wh-Event-Id'), event);
+  res.sendStatus(200);
+
+  if (isNew) {
+    queue.push(event);
+  }
 });
+
+app.listen(3000);
 ```
 
 </TabItem>
 <TabItem value="python" label="Python">
 
 ```python
-from concurrent.futures import ThreadPoolExecutor
+import base64
+import hashlib
+import hmac
+import os
 
-from flask import Flask, jsonify, request
+from flask import Flask, request
 
 app = Flask(__name__)
-executor = ThreadPoolExecutor(max_workers=4)
+SECRET = os.environ['SERVICE_SECRET'].encode()
+
+
+def verify_signature(raw_body, signature):
+    digest = hmac.new(SECRET, raw_body, hashlib.sha256).digest()
+    expected = base64.urlsafe_b64encode(digest).rstrip(b'=')
+    return hmac.compare_digest(expected, (signature or '').encode())
 
 
 @app.route('/webhooks/emailengine', methods=['POST'])
 def webhook_handler():
+    # get_data() returns the exact bytes that were signed
+    if not verify_signature(request.get_data(), request.headers.get('X-EE-Wh-Signature')):
+        return '', 401
+
     event = request.get_json()
 
-    # Hand the work off to a worker thread and acknowledge right away
-    executor.submit(process_event, event)
-    return jsonify({'success': True}), 200
+    # False means the event is already there
+    if store.insert_if_absent(request.headers.get('X-EE-Wh-Event-Id'), event):
+        queue.push(event)
 
-
-def process_event(event):
-    event_type = event.get('event')
-    account = event.get('account')
-
-    print(f"Processing {event_type} for {account}")
-
-    if event_type == 'messageNew':
-        handle_new_message(event)
-    elif event_type == 'messageSent':
-        handle_message_sent(event)
-    # Handle other events...
-
-
-if __name__ == '__main__':
-    app.run(port=3000)
+    return '', 200
 ```
 
 </TabItem>
@@ -172,67 +143,137 @@ if __name__ == '__main__':
 
 ```php
 <?php
-// webhook.php
 
-// Read the webhook payload
-$payload = file_get_contents('php://input');
-$event = json_decode($payload, true);
+$rawBody = file_get_contents('php://input');
+$given = $_SERVER['HTTP_X_EE_WH_SIGNATURE'] ?? '';
 
-// Respond immediately
-http_response_code(200);
-header('Content-Type: application/json');
-echo json_encode(['success' => true]);
+$digest = hash_hmac('sha256', $rawBody, getenv('SERVICE_SECRET'), true);
+$expected = rtrim(strtr(base64_encode($digest), '+/', '-_'), '=');
 
-// Close connection and process asynchronously
-fastcgi_finish_request();
-
-// Process the event
-processEvent($event);
-
-function processEvent($event) {
-    $eventType = $event['event'] ?? '';
-    $account = $event['account'] ?? '';
-
-    error_log("Processing $eventType for $account");
-
-    switch ($eventType) {
-        case 'messageNew':
-            handleNewMessage($event);
-            break;
-        case 'messageSent':
-            handleMessageSent($event);
-            break;
-        // Handle other events...
-    }
+if (!hash_equals($expected, $given)) {
+    http_response_code(401);
+    exit;
 }
-?>
+
+$event = json_decode($rawBody, true);
+
+// false means the event is already there
+if ($store->insertIfAbsent($_SERVER['HTTP_X_EE_WH_EVENT_ID'] ?? null, $event)) {
+    $queue->push($event);
+}
+
+http_response_code(200);
 ```
 
 </TabItem>
 </Tabs>
 
+The `limit` in the Node.js example matters: Express refuses a body over 100 KB by default, and a `messageNew` payload can carry megabytes of text and attachments. Other servers have a limit of their own to raise.
+
+Use durable storage with a unique constraint on the event ID for the second step. A set kept in memory is lost on a restart and is not shared between processes. The event ID stays the same across retries, while a key built from the event type and the message ID also matches events that are distinct, such as a message flagged twice.
+
+Once the payload is on your queue, branch on `event` and ignore the types you do not use. New event types are added in EmailEngine releases, and a receiver that fails on an unknown type starts failing after an upgrade.
+
+### 3. Send a Test Webhook {#send-a-test-webhook}
+
+In the **Default webhook** card, pick what to send in **Test with** and click **Send test webhook**. The page reports whether the endpoint answered with a `2xx` status, and why not when it did not. The test goes to the URL and the custom headers as the form shows them, saved or not, and to that URL only.
+
+- **a connection test** posts an event named `test`, which proves that the URL is reachable and that the signature verifies
+- any other choice, such as **messageNew**, posts a sample of that event (since v2.97.0), so you can check that the receiver handles the payload it was written for. A sample is made-up data: it carries `"test": true` in the body and names the account `sample-account`, so nothing in it can be fetched through the API
+
+The same test over the API is [`POST /v1/webhooks/test`](/docs/api/post-v-1-webhooks-test) (since v2.86.0), described under [Test the Default Webhook](/docs/api-reference/webhooks-api#test-the-default-webhook).
+
+## Where an Event Is Delivered {#where-an-event-is-delivered}
+
+An event can have more than one destination:
+
+| Target | Receives | Set with |
+| --- | --- | --- |
+| **Default webhook** | The events `webhookEvents` allows, from every account that has no URL of its own | The `webhooks` setting, **Webhook URL** on **Configuration > Webhooks** |
+| **Account webhook** | The events `webhookEvents` allows, from that one account. It replaces the default webhook for the account | `webhooks` in the account data, **Webhook URL** on the account's edit page |
+| **[Webhook routes](/docs/webhooks/webhook-routing)** | The events the route's own filter selects, in addition to the delivery above. `webhookEvents` does not apply | **Integrations > Webhook Routes**, or [the API](/docs/api-reference/webhooks-api#webhook-routes) |
+
+While **Send webhooks** (`webhooksEnabled`) is off, none of them receives anything. Events that happen in the meantime are not stored for later.
+
+To give an account its own URL, set `webhooks` with the [Update Account API](/docs/api/put-v-1-account-account). An empty string removes it, and the account's events go to the default webhook again:
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/account/user123" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "webhooks": "https://customer-a.example.com/webhooks" }'
+```
+
+Use a route instead when a customer has several accounts, when the receiver needs only some events or fields, or when it expects a body of its own, such as a Slack message.
+
 ## Delivery and Retries
 
-Each event becomes a job in the notify queue, and the queue worker posts it.
+Each delivery is a job in the webhooks queue.
 
 | Behavior | Value |
 |----------|-------|
 | Success | Any `2xx` response |
 | Retried | Every other outcome: a `4xx` or `5xx` response, a refused or dropped connection, a TLS failure, a timeout. A `4xx` is retried on purpose, so that an endpoint whose path or credentials are being fixed still receives the event once it is |
+| Not retried | A destination refused by the [egress policy](#blocked-destinations-and-redirects) (`EEGRESSBLOCKED`) and an endpoint that answers with a redirect (`EREDIRECTNOTFOLLOWED`). Retrying could not change either, so the delivery fails for good at once |
 | Attempts | 10, counting the first. Set with the `webhooksDeliveryAttempts` setting (1 to 100) |
-| Backoff | Exponential, the delay doubling with every attempt, starting at 5 seconds, with 20% jitter. Set the first delay with the `webhooksRetryDelay` setting, in milliseconds (1000 to 3600000) |
+| Backoff | Exponential, the delay doubling with every attempt, starting at 5 seconds, each one shortened by up to 20% at random. Set the first delay with the `webhooksRetryDelay` setting, in milliseconds (1000 to 3600000) |
 | Per-attempt timeout | 30 seconds, configurable with `EENGINE_WEBHOOK_TIMEOUT` |
-| After the last attempt | The event is dropped. The job moves to the **Failed** tab of the webhooks queue, where at least the last 500 failures are kept for 7 days (`EENGINE_QUEUE_KEEP_FAILED` and `EENGINE_QUEUE_KEEP_FAILED_AGE`, or the `queueKeepFailed` and `queueKeepFailedAge` settings) |
+| After the last attempt | The delivery moves to the **Failed** tab of the webhooks queue, from where it can be retried. The last 500 failures are kept for 7 days (the `queueKeepFailed` and `queueKeepFailedAge` settings, or `EENGINE_QUEUE_KEEP_FAILED` and `EENGINE_QUEUE_KEEP_FAILED_AGE`) |
 
 `webhooksDeliveryAttempts` and `webhooksRetryDelay` are under **Delivery retries** on **Configuration > Webhooks**, where the delay is entered in seconds. They apply to every webhook target, routes included, and to events queued after the change, never to deliveries already waiting. Both settings were added in v2.86.0; earlier releases always used 10 attempts and a 5 second first delay.
 
-A target that holds an attempt until it times out, or for at least half the timeout, is penalized for twice the timeout (at most 5 minutes). While the penalty lasts, deliveries to the same origin wait in the delayed set instead of being attempted, without spending an attempt, so one slow receiver does not hold up the deliveries of every other account. A refused connection or a name that does not resolve fails at once and is not penalized. Since v2.84.2.
+### Pauses for a Slow or Busy Receiver {#pauses-for-a-slow-or-busy-receiver}
 
-Two failures are treated as final and consume the whole retry budget at once, because retrying could not change the outcome: a destination refused by the [egress policy](#blocked-destinations-and-redirects) (`EEGRESSBLOCKED`) and an endpoint that answers with a redirect (`EREDIRECTNOTFOLLOWED`).
+In two cases EmailEngine pauses every delivery to the receiver's origin (scheme, host and port), whichever account, route or path it is for. The deliveries wait as delayed jobs, and the wait does not spend an attempt.
 
-:::warning[Design your handler for repeat deliveries]
-Because a timed-out or failed attempt is retried, your endpoint will sometimes receive the same event more than once. Respond `2xx` as soon as you have durably accepted the payload and do the real work afterwards, and deduplicate on the `X-EE-Wh-Event-Id` header. This matters most for handlers with side effects, such as creating a ticket or charging for a message.
-:::
+| Cause | Pause |
+| --- | --- |
+| **The receiver is slow**: an attempt timed out, or took at least half the timeout, whatever the answer (since v2.84.2) | Twice the timeout, so 1 minute by default |
+| **The receiver asks for it**: a `429` or `503` response with a `Retry-After` header, either a number of seconds or an HTTP date (since v2.97.0) | As long as the header says. The answered attempt itself still counts as a failed one |
+
+A pause lasts at most 5 minutes, also when `Retry-After` names a longer time. A refused connection, or a name that does not resolve, fails at once and causes no pause.
+
+## Webhook HTTP Headers
+
+| Header | Description |
+|--------|-------------|
+| `X-EE-Wh-Event-Id` | Unique identifier for the event, the same on every retry. Use it for deduplication. A [webhook route](/docs/webhooks/webhook-routing#choosing-what-to-send) that sends selected fields or a body of its own carries it only when it names `eventId` |
+| `X-EE-Wh-Signature` | HMAC-SHA256 signature of the request body, base64url encoded. Always sent, see [Verify Webhook Authenticity](#verify-webhook-authenticity) |
+| `X-EE-Wh-Id` | Queue job ID of this delivery, the same on every retry. Identifies the job in **System > Queues** |
+| `X-EE-Wh-Attempts-Made` | How many attempts have already been made for this delivery. `0` on the first attempt |
+| `X-EE-Wh-Queued-Time` | Time since the event was queued, in whole seconds, for example `3s` |
+| `X-EE-Wh-Custom-Route` | ID of the [webhook route](/docs/webhooks/webhook-routing) that produced this delivery. Only on route deliveries |
+| `User-Agent` | `emailengine-app/<version> (+https://emailengine.app/)` |
+| `Content-Type` | Always `application/json` |
+| `Authorization` | `Basic` credentials, when the webhook URL embeds a user name and password. They are taken out of the URL and moved into this header. Percent-encoded characters are decoded first (v2.79.8; earlier releases sent them encoded) |
+
+A test delivery carries the signature and the custom headers, but none of the other `X-EE-Wh-*` headers.
+
+### Custom Request Headers (webhooksCustomHeaders)
+
+`webhooksCustomHeaders` adds headers to every request sent to the default webhook, for example a token your endpoint checks. In the admin interface it is the **Custom headers** card on **Configuration > Webhooks**, one `Header-Name: value` per line.
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/settings" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "webhooksCustomHeaders": [
+      { "key": "Authorization", "value": "Bearer my-endpoint-token" },
+      { "key": "X-Tenant", "value": "acme" }
+    ]
+  }'
+```
+
+An account and a webhook route can have header lists of their own. Which lists travel with a delivery depends on the URL it goes to, so that a credential meant for one receiver is not sent to another:
+
+| Delivery goes to | Custom headers sent |
+|------------------|--------------|
+| The default webhook | `webhooksCustomHeaders`, then the account's own `webhooksCustomHeaders`, which overwrites a header of the same name. The account's list is left out while the URL is one [a restricted access token set](/docs/api-reference/webhooks-api#changing-the-global-target) (since v2.99.0) |
+| An account's own webhook URL | The account's own `webhooksCustomHeaders` only (since v2.83.0; earlier releases also sent the global list) |
+| A webhook route | The route's own list only (since v2.82.0; earlier releases added the account's list) |
+
+A header list cannot set `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Expect`, `TE`, `Upgrade` or any `X-EE-Wh-*` header; such entries are ignored.
 
 ## Webhook Events
 
@@ -247,22 +288,52 @@ Every event name EmailEngine can send is listed, with its payload, on the [Webho
 | Tracking and lists | [trackOpen](/docs/webhooks/trackopen), [trackClick](/docs/webhooks/trackclick), [listUnsubscribe](/docs/webhooks/listunsubscribe), [listSubscribe](/docs/webhooks/listsubscribe) | A recipient opens a tracked message, clicks a tracked link, or unsubscribes from or re-subscribes to a list |
 | Exports | [exportCompleted](/docs/webhooks/exportcompleted), [exportFailed](/docs/webhooks/exportfailed) | A bulk export finishes or fails |
 | OAuth2 apps | [oauthSecretExpiring](/docs/webhooks/oauthsecretexpiring) | The client secret of a Microsoft OAuth2 app expires within 30 days, within 7 days, or has expired. Since v2.96.0. `account` is `null`, and the event never goes to a webhook URL set on an account |
+| Calendars, Contacts, Tasks, Calendar and contact sync | See [Calendar, contact and task webhooks](/docs/calendars-contacts/webhooks) | A calendar event, contact or task changes, or its sync stops, on accounts that sync them. Since v2.93.0 |
+
+### Inbox-Only Webhooks (inboxNewOnly)
+
+By default `messageNew` is sent for a new message in any monitored folder, the Sent folder included. With the `inboxNewOnly` setting on, the default webhook and account webhooks receive it only for messages that arrive in the Inbox. In the admin interface this is the **Inbox only** checkbox under **New email**.
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/settings" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "inboxNewOnly": true }'
+```
+
+Other events are not affected, and neither are [webhook routes](/docs/webhooks/webhook-routing), which select folders with their own filter.
+
+## Webhook Security
+
+### Use HTTPS
+
+A webhook payload carries subjects, addresses, and, with `notifyText` on, message bodies. Use an `https:` target so that the content, and any credentials in the URL or in custom headers, cannot be read in transit.
+
+### Verify Webhook Authenticity
+
+Every webhook is signed. `X-EE-Wh-Signature` is the HMAC-SHA256 of the raw request body, keyed with the `serviceSecret` setting and encoded as base64url without padding. A signature that verifies proves that the request came from your EmailEngine instance and was not altered on the way. A source address check or a secret in a custom header says nothing about the content.
+
+- **The key** is generated when EmailEngine first needs it. Read it as **Service secret** in the **Secrets and encryption** card on **Configuration > Security**, or set a value of your own there or with [`POST /v1/settings`](/docs/api/post-v-1-settings).
+- **The input** is the exact bytes received. Parsing the JSON and serializing it again produces different bytes, and the signature then does not match.
+- **The comparison** should run in constant time, as `crypto.timingSafeEqual`, `hmac.compare_digest` and `hash_equals` do.
+
+[Create a Webhook Handler](#create-a-webhook-handler) has complete examples for Node.js, Python and PHP.
 
 ## Testing Webhooks
 
-### Using webhook.site
+Before a receiver exists, point EmailEngine at an inspector that shows every request it gets, such as [webhook.site](https://webhook.site/), and [send a test webhook](#send-a-test-webhook) or cause a real event by sending a message to a connected account. A public inspector sees whatever the payload holds, so use a test mailbox with it.
 
-The easiest way to test webhooks is using a temporary webhook inspector:
+To reach a receiver on your own machine, expose it with a tunnel:
 
-1. Visit [https://webhook.site/](https://webhook.site/)
-2. Copy your unique webhook URL
-3. Set it as the webhook URL in EmailEngine
-4. Trigger an event (send a test email, add an account, etc.)
-5. View the webhook payload in real-time
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
+
+Use the `https://` address the tunnel prints, with the path of your handler appended, as the webhook URL.
 
 ### Tailing Webhooks to a Log File
 
-For ongoing webhook monitoring, you can log all webhooks to a file and tail them:
+To watch webhooks over a longer time on your own server, log them to a file and tail it. This logger does not verify signatures, so keep it off a public address.
 
 **Step 1: Create log file**
 
@@ -311,114 +382,84 @@ sudo apt update && sudo apt install -y jq
 tail -f /var/log/emailengine-webhooks.log | jq
 ```
 
-This gives you a real-time, pretty-printed view of all incoming webhooks.
-
-### Send Test Webhook
-
-EmailEngine posts a test event, with `event` set to `test`, signed and carrying the configured custom headers the way a real delivery does:
-
-1. Go to **Configuration > Webhooks**
-2. Click **Send test webhook** in the **Default webhook** card
-3. Check your webhook endpoint receives the test
-
-The page reports whether the endpoint accepted it. The same test is available through the API as [`POST /v1/webhooks/test`](/docs/api/post-v-1-webhooks-test) (since v2.86.0): without a body it tests the default webhook URL, with `webhookRoute` set it tests that route's target. The result says whether the receiver answered `2xx`, and why not when it did not.
-
 ## Debugging Webhooks
 
-If webhooks aren't working as expected, follow this diagnostic process:
+When an expected webhook does not arrive, first find out how far it got:
 
-### 1. Verify External Connectivity
+| What you see | Where to look |
+| --- | --- |
+| A webhook error on **Configuration > Webhooks**, the account page or the route's page | The delivery was attempted and failed: [Inspect Failed Deliveries](#inspect-failed-deliveries) |
+| Jobs under **Waiting** or **Delayed** in the webhooks queue | The delivery has not been made yet: [Monitor the Webhook Queue](#monitor-the-webhook-queue) |
+| Neither | The event was not produced, or nothing selected it: [Verify Event Generation](#verify-event-generation) |
 
-**Test with webhook.site:**
-1. Set webhook URL to https://webhook.site/your-unique-id
-2. Trigger an event in EmailEngine
-3. Check if webhook.site receives the request
+The last failure of each target is stored as its webhook error: the event, the error message and code, the HTTP status, the URL and the time. The next successful delivery to the same target clears it. A route's error is also in `webhookErrorFlag` of the [route listing](/docs/api-reference/webhooks-api#list-webhook-routes), and the code and status of the default webhook's last error are in [`GET /v1/instance/health`](/docs/api/get-v-1-instance-health) (since v2.99.0).
 
-If no request appears:
-- Check firewall rules
-- Verify DNS resolution
-- Ensure EmailEngine can make outbound HTTPS requests
-- Check for typos in webhook URL
-- Check whether EmailEngine refused the destination itself, see below
+### Monitor the Webhook Queue {#monitor-the-webhook-queue}
+
+Go to **System > Queues** and open **Webhooks**:
+
+| Tab | Holds |
+| --- | --- |
+| **Waiting** | Deliveries waiting for a free worker, or for a paused queue to resume |
+| **Active** | Deliveries being posted now |
+| **Delayed** | Deliveries waiting for their next attempt, or for a [pause](#pauses-for-a-slow-or-busy-receiver) to end |
+| **Failed** | Deliveries that were given up on: every attempt is spent, or the failure was final |
+| **Completed** | Deliveries the endpoint answered with `2xx`, and events dropped before delivery because no target was set or because a setting changed after they were queued |
+
+Failed deliveries are kept by default. Completed ones are not: to keep them, go to **Configuration > General** and set **Completed job history limit** to, for example, 100. See [Queue Management](/docs/advanced/queue-management#enable-job-retention).
+
+Over the API, [`GET /v1/webhooks/queued`](/docs/api-reference/webhooks-api#list-queued-deliveries) lists the deliveries that have not been made yet (since v2.99.0).
+
+### Inspect Failed Deliveries {#inspect-failed-deliveries}
+
+Open a failed delivery in the queue to see what failed in plain words, such as "The endpoint answered 500", the target, account and event it was for, the attempts made, and, under **Raw queue record**, the payload. A failed delivery can be retried from the same page with a fresh set of attempts. Over the API, use [`GET /v1/webhooks/failed`](/docs/api-reference/webhooks-api#failed-deliveries) and its retry endpoint.
+
+| Failure | Meaning |
+| --- | --- |
+| A `4xx` status | Your endpoint rejected the request. Check the path, the authentication headers and the signature check |
+| A `5xx` status | Your endpoint failed while handling the request |
+| `ETIMEDOUT` | The endpoint did not finish answering within the timeout, 30 seconds by default |
+| `ECONNREFUSED`, `ENOTFOUND` and other socket errors | The host refuses the connection, does not resolve or is not reachable from the EmailEngine server. Check DNS and firewall rules, and try the URL with `curl` from that server |
+| A certificate error | The endpoint's TLS certificate did not validate |
+| `EEGRESSBLOCKED`, `EREDIRECTNOTFOLLOWED` | EmailEngine refused the destination, see below |
+
+The body of your endpoint's response is read and discarded, so it is not in the record.
+
+![The page of a failed webhook delivery: the endpoint answered 500, the event, the account, the target and the number of attempts, and a Retry button](/img/screenshots/webhooks/webhook-failed-delivery.png)
 
 #### Blocked destinations and redirects
 
-EmailEngine will not deliver to every address. Two refusals come from EmailEngine rather than from the network, and both report themselves in the webhook error flag on the account or configuration page:
+Two refusals come from EmailEngine rather than from the network:
 
 | Error code | Meaning | Fix |
 |------------|---------|-----|
-| `EEGRESSBLOCKED` | The destination resolves to an address the egress policy blocks. By default that is the link-local range where cloud instance metadata services live | Point the webhook at a routable address, or widen `EENGINE_WEBHOOK_EGRESS_POLICY` |
-| `EREDIRECTNOTFOLLOWED` | The endpoint answered with a redirect (301, 302, 307, ...). Since v2.75.0 redirects are refused rather than followed, because a permitted host could redirect to a blocked one | Configure the webhook with the endpoint's final URL |
+| `EEGRESSBLOCKED` | The destination resolves to an address the egress policy blocks. By default that is the link-local range, where cloud instance metadata services live | Point the webhook at an address the policy allows, or change `EENGINE_WEBHOOK_EGRESS_POLICY` |
+| `EREDIRECTNOTFOLLOWED` | The endpoint answered with a redirect. Since v2.75.0 redirects are refused rather than followed, because a permitted host could redirect to a blocked one | Use the endpoint's final URL as the webhook URL |
 
-Both fail immediately without consuming the retry budget, since the same address would be refused, and the same endpoint would redirect, on every attempt.
-
-Both checks apply to the **Send test webhook** button as well, so the button reports the same refusal you would see on a real delivery. Set `EENGINE_WEBHOOK_EGRESS_POLICY=off` to restore the previous behavior, including following redirects. A [webhook route](/docs/webhooks/webhook-routing) whose target was set with a restricted access token never follows a redirect, whatever the policy.
-
-The same policy also governs the IMAP and SMTP autodiscovery lookups.
+Both fail the delivery at once, without retries, and both apply to test webhooks as well. `EENGINE_WEBHOOK_EGRESS_POLICY=off` switches the check off and follows redirects again. A target set with a [restricted access token](/docs/webhooks/webhook-routing#restricted-credentials) never follows a redirect, whatever the policy.
 
 See [Webhook Delivery settings](/docs/configuration/environment-variables#webhook-delivery) for the available policies.
 
-### 2. Monitor Webhook Queue
+### Verify Event Generation {#verify-event-generation}
 
-EmailEngine uses BullMQ to manage webhook delivery. To inspect webhook jobs:
+If nothing was queued, check these in order:
 
-1. Go to **System > Queues**
-2. Open **Webhooks**
-3. Check these tabs:
-   - **Active**: Currently being posted
-   - **Delayed**: An attempt failed and the next one is waiting out the backoff
-   - **Failed**: Every attempt is spent, or the failure was final
-   - **Completed**: The endpoint answered `2xx`, or the event was dropped before delivery because no target was set, or because `webhooksEnabled`, `webhookEvents` or `inboxNewOnly` changed after it was queued. Since v2.85.0, an event those settings already rule out is not queued at all, so it does not appear here
+1. **Send webhooks** is switched on, and the event is selected under **Events** (the `webhookEvents` setting) or by a route
+2. The **Webhook routing** card on the account's page names the target you expect. An account with a webhook URL of its own does not use the default one
+3. For `messageNew`: the message arrived in a folder EmailEngine monitors, and **Inbox only** does not rule that folder out. Check that the API sees it:
 
-Failed webhooks are retained with full error details by default, so there is nothing to enable before inspecting them. To also keep successful deliveries, go to **Configuration > General** and set **Completed job history limit** to, for example, 100. See [Queue Management](/docs/advanced/queue-management#enable-job-retention).
+   ```bash
+   curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+   ```
 
-### 3. Inspect Failed Jobs
+4. The account is connected. An account in an error state reports nothing until it recovers
 
-Open a failed delivery in the queue browser to see:
-- What failed, in plain terms (the endpoint answered 500, the endpoint did not answer in time, the destination is blocked by the egress policy) with the error text under it
-- Which webhook route or default target it was for, and which account and event
-- How many attempts were made and when
-- The payload that was being delivered, the failure reason and the stack trace of each attempt, under **Raw queue record**
+A message in the Inbox of an IMAP account is normally reported within seconds. Other IMAP folders are checked periodically, every 15 minutes by default, unless they are [sub-connections](/docs/accounts/managing-accounts#enable-sub-connections).
 
-A failed delivery can be retried from the same page, with a fresh set of attempts. The webhook route page links straight to the route's failed and waiting deliveries.
+### Accounts on the Gmail API and Microsoft Graph {#accounts-on-the-gmail-api-and-microsoft-graph}
 
-The same list is available through the API (since v2.86.0): [`GET /v1/webhooks/failed`](/docs/api/get-v-1-webhooks-failed) lists failed deliveries with the reason the last attempt failed, [`GET /v1/account/{account}/webhooks/failed`](/docs/api/get-v-1-account-account-webhooks-failed) those of one account, and [`POST /v1/webhooks/failed/{delivery}/retry`](/docs/api/post-v-1-webhooks-failed-delivery-retry) queues one again with a fresh set of attempts.
-
-The response body from your endpoint is read and discarded rather than stored, so a failure is described by its status code and error code alone.
-
-Common failures:
-- **`ETIMEDOUT`**: The attempt ran past the 30 second cap, either connecting or reading the response
-- **Socket errors**: The host is unreachable, refuses the connection, or does not resolve
-- **TLS errors**: The endpoint's certificate did not validate
-- **A `4xx` status**: Your endpoint rejected the request. Check the path and any authentication headers
-- **A `5xx` status**: Your endpoint failed while handling it
-- **`EEGRESSBLOCKED` or `EREDIRECTNOTFOLLOWED`**: EmailEngine refused the destination, see [Blocked destinations and redirects](#blocked-destinations-and-redirects)
-
-### 4. Verify Event Generation
-
-Test if events are being generated at all:
-
-**Add a new account:**
-- Should trigger `accountAdded` and `accountInitialized` events
-
-**Send test email to an account:**
-- Should trigger `messageNew` within 10-60 seconds
-- If not, verify message arrived (check via webmail)
-- Check message is visible via API:
-
-```bash
-curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-[List messages API](/docs/api/get-v-1-account-account-messages)
-
-If message is missing:
-- Wrong account credentials
-- OAuth token lacks required scopes
-- Message filtered to different folder
-
-### 5. Special Requirements for API Backends
+These accounts learn about changes from the provider, so a problem with the change notifications delays or stops their webhooks.
 
 #### Gmail API + Cloud Pub/Sub
 
@@ -440,193 +481,19 @@ If something is not created:
 
 #### Microsoft Graph API
 
-If using MS Graph (not IMAP):
-
-1. Go to **Accounts**
-2. Select the account
-3. Scroll to **Change subscription**
-4. Verify status is **Created** and expiration is in future
-
-If not created:
-- EmailEngine not reachable from Microsoft servers
-- TLS certificate invalid
-- Service URL not configured correctly
-- OAuth app missing required scopes
-
-Microsoft Graph requires these endpoints to be publicly accessible:
+Microsoft Graph posts change notifications to EmailEngine, so these URLs have to be reachable from the internet over HTTPS with a valid certificate:
 
 ```text
 https://emailengine.example.com/oauth/msg/lifecycle
 https://emailengine.example.com/oauth/msg/notification
 ```
 
-## Webhook Security
-
-### Use HTTPS
-
-A webhook payload carries subjects, addresses, and, with `notifyText` on, message bodies. Use an `https:` target so that content is not readable in transit, and so that credentials embedded in the URL or carried in a custom header are not exposed.
-
-### Verify Webhook Authenticity
-
-Every webhook is signed with HMAC-SHA256 over the raw request body, sent as `X-EE-Wh-Signature`. The key is the `serviceSecret` setting, which EmailEngine generates automatically the first time it needs one, so the header is present whether or not you configured anything. Set your own value so that you know the secret your handler should verify against.
-
-**1. Set a service secret using the [settings API](/docs/api/post-v-1-settings):**
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"serviceSecret": "your-secret-key-here"}'
-```
-
-**2. Verify signature in your handler:**
-
-The signature is computed on the raw request body using HMAC-SHA256 and encoded as base64url.
-
-```javascript
-const crypto = require('crypto');
-
-function verifyWebhookSignature(rawBody, signature, secret) {
-  const expected = crypto
-    .createHmac('sha256', secret)
-    .update(rawBody)
-    .digest('base64url');
-
-  // Compare in constant time so the comparison cannot be used as an oracle
-  const a = Buffer.from(expected);
-  const b = Buffer.from(signature || '', 'utf8');
-
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-// Important: Use raw body parser to get the exact bytes for signature verification
-app.post('/webhooks/emailengine', express.raw({ type: 'application/json' }), (req, res) => {
-  const signature = req.headers['x-ee-wh-signature'];
-  const secret = process.env.SERVICE_SECRET;
-
-  if (!verifyWebhookSignature(req.body, signature, secret)) {
-    return res.status(401).json({ error: 'Invalid signature' });
-  }
-
-  // Parse body after verification
-  const event = JSON.parse(req.body.toString());
-
-  // Process webhook...
-  res.json({ success: true });
-});
-```
-
-## Advanced Webhook Settings
-
-### Inbox-Only Webhooks (inboxNewOnly)
-
-By default, EmailEngine triggers `messageNew` webhooks for new messages in all monitored folders. If you only care about incoming mail, enable the `inboxNewOnly` setting to limit `messageNew` webhooks to messages arriving in the Inbox folder only.
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"inboxNewOnly": true}'
-```
-
-In the admin interface this is the **Inbox only** checkbox under **New email** in the event list on **Configuration > Webhooks**.
-
-When enabled:
-- `messageNew` webhooks are only triggered for messages in the Inbox
-- Messages arriving in Sent, Drafts, Junk, Trash, and other folders are silently ignored
-- Other webhook events (`messageDeleted`, `messageUpdated`, etc.) are not affected
-- [Webhook routes](/docs/webhooks/webhook-routing) are not affected; a route selects folders with its own filter
-
-This is useful for reducing webhook volume when you only need to process incoming emails.
-
-### Custom Request Headers (webhooksCustomHeaders)
-
-`webhooksCustomHeaders` adds headers to every request sent to the default webhook target. It is an array of `{key, value}` objects:
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooksCustomHeaders": [
-      { "key": "Authorization", "value": "Bearer my-endpoint-token" },
-      { "key": "X-Tenant", "value": "acme" }
-    ]
-  }'
-```
-
-In the admin interface the same list is **Custom Headers** on **Configuration > Webhooks**, written one `Key: Value` pair per line.
-
-Which lists travel with a delivery depends on which URL it goes to:
-
-| Delivery goes to | Headers sent |
-|------------------|--------------|
-| The default webhook URL (`webhooks` setting) | `webhooksCustomHeaders`, then the account's own `webhooksCustomHeaders`, which overwrites a header of the same name |
-| An account's own webhook URL | The account's own `webhooksCustomHeaders` only |
-| A webhook route | The route's own header list only |
-
-An account's own URL and header list are set through the [Update Account API](/docs/api/put-v-1-account-account). Since v2.83.0 the global list is not sent to an account's own URL, because an account-scoped token can set that URL and would otherwise receive the credential meant for your receiver; earlier releases sent both lists there.
-
-A header list cannot set `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Expect`, `TE`, `Upgrade` or any `X-EE-Wh-*` header; such entries are ignored.
-
-A delivery that belongs to a [webhook route](/docs/webhooks/webhook-routing) carries the route's own header list and nothing else. Since v2.82.0 neither the global nor the account list is added to it, so an account's credentials never reach a route's endpoint and an account header cannot override the route's `Authorization`. Earlier releases applied the account's headers on top of the route's.
-
-### Webhook Error Tracking (webhookErrorFlag)
-
-EmailEngine automatically tracks webhook delivery errors. When a webhook delivery fails, the error details are stored and displayed in the admin panel: on **Configuration > Webhooks** for the default target, on the account details page for an account-specific target, and on the route's page for a [webhook route](/docs/webhooks/webhook-routing). When a subsequent delivery to the same target succeeds, the error flag is automatically cleared.
-
-The error flag includes:
-- Event type that failed
-- Error message
-- Webhook URL
-- Error code and HTTP status code
-- Timestamp
-
-This is an internal tracking mechanism - there is no configuration needed. Check the admin panel or account details API response for the current webhook error status.
-
-### Webhook HTTP Headers
-
-EmailEngine includes the following HTTP headers with each webhook request:
-
-| Header | Description |
-|--------|-------------|
-| `X-EE-Wh-Event-Id` | Unique identifier for the event. Use for deduplication. Present whenever the payload carries an event ID, and moved out of the JSON body into this header. |
-| `X-EE-Wh-Signature` | HMAC-SHA256 signature of the request body, base64url encoded. Always sent, see [Verify Webhook Authenticity](#verify-webhook-authenticity). |
-| `X-EE-Wh-Id` | Queue job ID for this delivery. Identifies the job in **System > Queues**. |
-| `X-EE-Wh-Attempts-Made` | How many attempts have already been made for this delivery. `0` on the first attempt. |
-| `X-EE-Wh-Queued-Time` | How long the event waited in the queue before this attempt, in seconds (for example `3s`). |
-| `X-EE-Wh-Custom-Route` | ID of the [custom route](/docs/webhooks/webhook-routing) that produced this delivery. Only sent for route deliveries. |
-| `User-Agent` | `emailengine-app/<version> (+https://emailengine.app/)`, for example `emailengine-app/2.82.0 (+https://emailengine.app/)` |
-| `Content-Type` | Always `application/json` |
-| `Content-Length` | Size of the request body in bytes |
-| `Authorization` | `Basic` credentials, only when the webhook URL itself embeds a user name or password. They are taken out of the URL and moved into this header. Percent-encoded characters in the user name or password are decoded first (v2.79.8; earlier releases sent them encoded) |
-
-Custom headers are added on top of this set, see [Custom Request Headers](#custom-request-headers-webhookscustomheaders).
-
-**Using the Event ID for Deduplication:**
-
-```javascript
-const processedEvents = new Set();
-
-app.post('/webhooks/emailengine', (req, res) => {
-  const eventId = req.headers['x-ee-wh-event-id'];
-
-  // Skip if already processed (idempotency)
-  if (processedEvents.has(eventId)) {
-    return res.json({ success: true, skipped: true });
-  }
-
-  processedEvents.add(eventId);
-
-  // Process the event...
-  res.json({ success: true });
-});
-```
+On the account's page, **Change subscription** should be **Created**, with an expiration date in the future. If it is not, check that the [service URL](/docs/configuration/settings) is the public address of the instance and that the OAuth2 application has the scopes it needs. While the subscription is in an error state, new messages are still found by a periodic check, but changes to existing messages and deletions are not reported.
 
 ## See Also
 
-- [Webhook events reference](/docs/reference/webhook-events) - The list of events, each linking to its payload reference
-- [Webhook routing](/docs/webhooks/webhook-routing) - Sending different events to different endpoints
+- [Webhook events reference](/docs/reference/webhook-events) - Every event and the fields it carries
+- [Webhook routes](/docs/webhooks/webhook-routing) - Sending selected events to targets of their own, in the shape the receiver expects
+- [Webhooks API](/docs/api-reference/webhooks-api) - The endpoints for targets, routes, tests and queued or failed deliveries
 - [Low-code integrations](/docs/integrations/low-code) - Posting events to Slack, Discord, Zapier, Make and n8n through routes
-- [Queue management](/docs/advanced/queue-management) - Watching and draining the notify queue
-- [Webhooks API](/docs/api-reference/webhooks-api) - The settings and listing endpoints behind the admin pages
+- [Queue management](/docs/advanced/queue-management) - Pausing, retrying and cleaning the queues

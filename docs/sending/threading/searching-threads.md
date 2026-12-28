@@ -1,7 +1,7 @@
 ---
 title: Searching Thread Messages
 sidebar_position: 3
-description: How to find and retrieve all messages in an email thread
+description: Get every message of a conversation with the conversation endpoint, with a search across folders, or from the message headers
 ---
 
 # Searching Thread Messages
@@ -14,7 +14,7 @@ Once you have a thread ID, you can fetch every message that carries it. Since v2
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/thread/1759349012996310407?compact=true" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -24,17 +24,17 @@ curl "https://emailengine.example.com/v1/account/example/thread/1759349012996310
   "messages": [
     {
       "id": "AAAAKAAACKM",
-      "path": "INBOX",
       "threadId": "1759349012996310407",
       "date": "2025-10-10T14:30:00.000Z",
+      "labels": ["\\Inbox"],
       "subject": "Project discussion",
       "from": { "name": "Colleague", "address": "colleague@example.com" }
     },
     {
       "id": "AAAAKAAACKN",
-      "path": "[Gmail]/Sent Mail",
       "threadId": "1759349012996310407",
       "date": "2025-10-10T15:45:00.000Z",
+      "labels": ["\\Sent"],
       "subject": "Re: Project discussion",
       "from": { "name": "Me", "address": "me@example.com" }
     }
@@ -78,7 +78,7 @@ Since v2.92.0, searching `\All` on an IMAP account without such a folder answers
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -99,24 +99,24 @@ curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll
   "messages": [
     {
       "id": "AAAAKAAACKO",
-      "path": "INBOX",
       "threadId": "1759349012996310407",
+      "labels": ["\\Inbox"],
       "subject": "Re: Project discussion",
       "from": { "name": "Colleague", "address": "colleague@example.com" },
       "date": "2025-10-10T16:20:00.000Z"
     },
     {
       "id": "AAAAKAAACKN",
-      "path": "[Gmail]/Sent Mail",
       "threadId": "1759349012996310407",
+      "labels": ["\\Sent"],
       "subject": "Re: Project discussion",
       "from": { "name": "Me", "address": "me@example.com" },
       "date": "2025-10-10T15:45:00.000Z"
     },
     {
       "id": "AAAAKAAACKM",
-      "path": "INBOX",
       "threadId": "1759349012996310407",
+      "labels": ["\\Inbox"],
       "subject": "Project discussion",
       "from": { "name": "Colleague", "address": "colleague@example.com" },
       "date": "2025-10-10T14:30:00.000Z"
@@ -125,13 +125,13 @@ curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll
 }
 ```
 
-On IMAP and Microsoft Graph accounts the results are returned newest first; sort client-side if you need chronological order. On those backends a `\All` listing carries `path` on every entry, which is how you tell which folder a message actually sits in. Gmail API entries carry no `path`; their `labels` say where the message is filed.
+On IMAP and Microsoft Graph accounts the results are returned newest first; sort client-side if you need chronological order. What tells you where a message is filed depends on the backend: a Gmail message has `labels`, over IMAP and over the Gmail API alike, and a Microsoft Graph message found through `\All` has the `path` of its folder.
 
 **Microsoft Graph API example**:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/outlook-graph/search?path=%5CAll" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -158,7 +158,7 @@ Where there is no `\All` folder, search each folder in turn.
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/yahoo/search?path=INBOX" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -171,7 +171,7 @@ curl -XPOST "https://emailengine.example.com/v1/account/yahoo/search?path=INBOX"
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/yahoo/search?path=%5CSent" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -185,8 +185,8 @@ curl -XPOST "https://emailengine.example.com/v1/account/yahoo/search?path=%5CSen
 ```javascript
 const token = process.env.EE_TOKEN;
 
-async function getCompleteThread(account, threadId) {
-  const folders = ['INBOX', '\\Sent', '\\Archive'];
+// Add the paths of other folders that can hold a part of the conversation, such as "Archive"
+async function getCompleteThread(account, threadId, folders = ['\\Inbox', '\\Sent']) {
   const path = `https://emailengine.example.com/v1/account/${encodeURIComponent(account)}/search`;
 
   const perFolder = await Promise.all(
@@ -196,19 +196,26 @@ async function getCompleteThread(account, threadId) {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ search: { threadId } })
       })
-        .then(res => res.json())
-        .then(data => data.messages || [])
+        .then(async res => {
+          const data = await res.json();
+          if (!res.ok) throw new Error(`Searching ${folder} failed: ${data.message}`);
+          return data.messages;
+        })
     )
   );
 
-  return perFolder
-    .flat()
-    .filter((msg, i, all) => all.findIndex(m => m.id === msg.id) === i)
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  // The same message has another "id" in every folder, so compare emailId or the Message-ID
+  const unique = new Map();
+  for (const msg of perFolder.flat()) {
+    const key = msg.emailId || msg.messageId || msg.id;
+    if (!unique.has(key)) unique.set(key, msg);
+  }
+
+  return [...unique.values()].sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 ```
 
-Searching the folders concurrently keeps the total close to the latency of the slowest single folder. Referring to folders by their special-use flags (`\Sent`, `\Archive`) rather than by name avoids breaking on localized mailbox names.
+Searching the folders concurrently keeps the total close to the latency of the slowest single folder. The aliases `\Inbox`, `\Sent`, `\Drafts`, `\Trash` and `\Junk` work whatever the folder is called on the server. Any other folder, an archive included, needs its real path from the [mailbox listing](/docs/receiving/mailbox-operations#listing-mailboxes).
 
 ### Limitations
 
@@ -277,7 +284,7 @@ function buildThread(startId, allMessages) {
 
 ## Search Strategy by Provider
 
-Which approach applies comes down to one question: does the account expose an `\All` folder?
+When you search instead of using the [conversation endpoint](#get-a-whole-conversation), the approach depends on whether the account has an `\All` folder and thread IDs:
 
 | Provider | Strategy | Search by |
 |----------|----------|-----------|
@@ -286,47 +293,7 @@ Which approach applies comes down to one question: does the account expose an `\
 | Yahoo, AOL, Verizon | One search per folder | `threadId` |
 | Other IMAP servers | One search per folder, then thread on headers | `subject`, then `References` |
 
-One function covers all four cases, because the only variables are the folders to search and whether the results need merging:
-
-```javascript
-const BASE = 'https://emailengine.example.com';
-const headers = {
-  Authorization: `Bearer ${process.env.EE_TOKEN}`,
-  'Content-Type': 'application/json'
-};
-
-async function searchThread(account, search, folders = ['\\All']) {
-  const path = `${BASE}/v1/account/${encodeURIComponent(account)}/search`;
-
-  const results = await Promise.all(
-    folders.map(folder =>
-      fetch(`${path}?path=${encodeURIComponent(folder)}`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ search })
-      })
-        .then(res => res.json())
-        .then(data => data.messages || [])
-    )
-  );
-
-  // One \All search returns an already complete thread; per-folder searches need merging
-  return results
-    .flat()
-    .filter((msg, i, all) => all.findIndex(m => m.id === msg.id) === i)
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
-}
-
-// Gmail or Microsoft Graph
-await searchThread('user@gmail.com', { threadId: '1759349012996310407' });
-
-// Yahoo and other providers without \All
-await searchThread('user@yahoo.com', { threadId: '501' }, ['INBOX', '\\Sent']);
-```
-
-Deduplicating on `id` matters for the per-folder path: a message can legitimately appear in more than one folder, and Gmail's labels make that the norm rather than the exception.
-
-For an IMAP server without thread IDs, search by `subject` first and then group on `inReplyTo` and the `References` header, as described in [Building threads manually](#building-threads-manually) above.
+For an IMAP server without thread IDs, search by `subject` first and then group the results on `inReplyTo` and the `References` header, as described in [Building threads manually](#building-threads-manually).
 
 ## Pagination
 
@@ -334,7 +301,7 @@ Thread searches page like any other search:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/gmail/search?path=%5CAll&pageSize=50" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {

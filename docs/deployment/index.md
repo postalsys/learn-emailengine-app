@@ -1,495 +1,129 @@
 ---
 title: Deployment Overview
-description: Deploy EmailEngine to production with Docker, cloud platforms, and server configurations
+description: Choose how to run EmailEngine in production, and what to set up around it - Redis, HTTPS, health checks, backups, failover and updates
 sidebar_position: 1
 ---
 
 # Deploying EmailEngine
 
-This guide helps you choose the right deployment method and provides best practices for production deployments.
+A production deployment is one EmailEngine process, one Redis database that holds all of its data, and a reverse proxy that terminates HTTPS. This page helps you choose where to run them and lists what to set up around them.
 
-## Deployment Options
+```mermaid
+graph LR
+    Clients[Your application<br/>and admin browsers] -->|HTTPS| Proxy[Reverse proxy]
+    Proxy -->|HTTP, port 3000| EmailEngine[EmailEngine<br/>one instance]
+    EmailEngine --> Redis[(Redis<br/>all data)]
+    EmailEngine <--> Mail[Mail servers and<br/>provider APIs]
 
-EmailEngine can be deployed in various ways depending on your infrastructure and requirements:
-
-| Method | Complexity | Best For | Scaling |
-|--------|------------|----------|---------|
-| [Docker](#docker) | Low | Quick start, containers | Vertical |
-| [Docker Compose](#docker-compose) | Low | Development, small teams | Limited |
-| [Kubernetes](#kubernetes) | High | Enterprise, cloud-native | Vertical |
-| [SystemD Service](#systemd-service) | Medium | Bare metal, VPS | Vertical |
-| [Render.com](#rendercom) | Low | Managed hosting | Vertical |
-| [Nginx Reverse Proxy](#nginx-reverse-proxy) | Medium | Production with SSL | N/A |
-
-## Quick Comparison
-
-### Docker
-**Pros:**
-- Quick to set up
-- Isolated environment
-- Easy updates
-- Portable
-
-**Cons:**
-- Requires Docker knowledge
-- Single container limitations
-
-**When to use:** Quick start, development, simple production
-
-[Docker deployment guide →](/docs/installation/docker)
-
----
-
-### Docker Compose
-**Pros:**
-- Multi-container orchestration
-- Easy configuration
-- Development-friendly
-- Includes Redis setup
-
-**Cons:**
-- Not production-grade at scale
-- Limited high-availability options
-
-**When to use:** Development, staging, small production
-
-[Docker Compose setup →](/docs/installation/docker#docker-compose-recommended)
-
----
-
-### Kubernetes
-**Pros:**
-- Declarative configuration and secrets
-- Automatic restarts on failure
-- Health probes and resource limits
-
-**Cons:**
-- Complex setup
-- Requires K8s knowledge
-- Higher resource overhead
-
-**When to use:** Enterprise, large scale, cloud deployments
-
-[Kubernetes deployment →](/docs/deployment/kubernetes)
-
----
-
-### SystemD Service
-**Pros:**
-- Native Linux integration
-- No containerization overhead
-- Full system access
-- Easy log management
-
-**Cons:**
-- Manual dependency management
-- OS-specific
-- Manual updates
-
-**When to use:** VPS, bare metal, traditional Linux servers
-
-[SystemD service guide →](./systemd.md)
-
----
-
-### Render.com
-**Pros:**
-- Fully managed
-- Zero DevOps
-- Auto SSL
-- Built-in monitoring
-
-**Cons:**
-- Vendor lock-in
-- Cost at scale
-- Limited customization
-
-**When to use:** Quick deployment, prototyping, small teams
-
-[Render deployment →](./render.md)
-
----
-
-### Nginx Reverse Proxy
-**Pros:**
-- SSL/TLS termination
-- Load balancing
-- Security hardening
-- Rate limiting
-
-**Cons:**
-- Additional component
-- Configuration complexity
-
-**When to use:** Production deployments requiring HTTPS
-
-[Nginx proxy setup →](./nginx-proxy.md)
-
-## Choosing the Right Method
-
-### For Development
-
-**Recommended:** Docker Compose
-
-```yaml
-services:
-  redis:
-    image: redis:7-alpine
-  emailengine:
-    image: postalsys/emailengine:v2
-    ports:
-      - "3000:3000"
-    environment:
-      - EENGINE_REDIS=redis://redis:6379/2
+    style Proxy fill:#e1f5ff,color:#1c1e21
+    style EmailEngine fill:#e8f5e9,color:#1c1e21
+    style Redis fill:#f3e5f5,color:#1c1e21
 ```
 
-**Why:** Quick setup, easy to tear down, includes all dependencies.
+:::warning[One instance per Redis database]
+EmailEngine does not scale horizontally. Two instances on the same Redis database both sync every account, deliver every webhook twice, and overwrite each other's state. This also rules out rolling updates that start the new version before the old one has stopped.
+:::
 
-### For Production (Small Scale)
+## Choose a Method
 
-**Recommended:** Docker + Render.com OR SystemD + Nginx
+| Method | Choose it when |
+|--------|----------------|
+| [Automated installer](/docs/installation/linux#method-1-automated-installer-ubuntudebian) | You have a fresh Ubuntu or Debian server. Sets up EmailEngine, Redis, and HTTPS in one run |
+| [SystemD service](/docs/deployment/systemd) | You manage the Linux server yourself and run the binary or a [source installation](/docs/installation/source) |
+| [Docker Compose](/docs/installation/docker#docker-compose-recommended) | You run containers on a single host |
+| [Kubernetes](/docs/deployment/kubernetes) | You already operate a cluster. It gives you restarts, probes, and Secrets, not more replicas |
+| [Render.com](/docs/deployment/render) | You want managed hosting without a server |
 
-**Docker on Render:**
-- Managed hosting
-- Auto SSL
-- Simple deployment
+Except for the installer and Render, put a [reverse proxy](/docs/deployment/nginx-proxy) in front of EmailEngine yourself. On Kubernetes that is the Ingress.
 
-**SystemD + Nginx:**
-- Full control
-- Cost-effective
-- VPS-friendly
-
-### For Production (Large Scale)
-
-**Recommended:** Kubernetes
-
-**What it gives you:**
-- Automatic restarts and health probes
-- Declarative secrets and configuration
-- A single, larger pod: EmailEngine still runs as one replica (see [Scaling Strategies](#scaling-strategies))
+Other one-click deployments, such as DigitalOcean and Heroku, are on the [installation page](/docs/installation#cloud-platforms).
 
 ## Production Checklist
 
-Before deploying to production, ensure you have:
+### Redis
 
-### Infrastructure
+- [ ] Redis 6.2 or newer, stand-alone, with `maxmemory-policy noeviction` and [persistence](/docs/configuration/redis#persistence-configuration-recommended)
+- [ ] [Enough memory](/docs/configuration/redis#memory-sizing): 1-2 MiB per account, provisioned twice over
+- [ ] Close to EmailEngine, on the same host or in the same data center
+- [ ] Protected with a password and not reachable from the internet
 
-- [ ] Redis 6.2 or newer deployed with persistence enabled (see [Redis](/docs/configuration/redis))
-- [ ] Sufficient Redis memory (1-2 MiB per account, provisioned twice over)
-- [ ] Fast network connection to Redis (< 5ms latency)
-- [ ] HTTPS/TLS configured
-- [ ] Firewall rules configured
+### EmailEngine
 
-### Configuration
+- [ ] `EENGINE_SECRET` set to a random value and stored outside the server, so that stored credentials are [encrypted](/docs/deployment/encryption)
+- [ ] [Admin password](/docs/deployment/admin-authentication) set
+- [ ] **Service URL** set to the public `https://` address
+- [ ] [License](/docs/licensing) registered
+- [ ] `EENGINE_LOG_LEVEL=info`. The default, `trace`, logs every IMAP command
 
-- [ ] `EENGINE_SECRET` set to a stable random value (32 bytes, `openssl rand -hex 32`) so stored credentials are encrypted
-- [ ] OAuth2 applications configured
-- [ ] Webhook endpoints configured
-- [ ] Base URL set correctly
-- [ ] License key activated
+### Network
 
-### Monitoring
+- [ ] HTTPS in front of EmailEngine, and port 3000 reachable only from the proxy
+- [ ] `EENGINE_API_PROXY_ADDRESSES` set to the [address of the proxy](/docs/configuration/environment-variables#trusted-proxy-addresses)
+- [ ] The API reachable only from your own backend, if possible
 
-- [ ] Prometheus scraping `/metrics` with a `metrics`-scoped token
-- [ ] Log aggregation configured
-- [ ] Health check endpoints monitored
-- [ ] Alerts configured for errors
-- [ ] Backup strategy for Redis
+### Operations
 
-### Security
+- [ ] [Health checks](#health-check-endpoint) and [Prometheus metrics](/docs/advanced/monitoring#prometheus-metrics) monitored
+- [ ] Logs [collected](/docs/advanced/logging#log-aggregation)
+- [ ] Redis data [backed up](/docs/configuration/redis#backups), and a restore tested
 
-- [ ] Secrets stored securely (not in code)
-- [ ] Network access restricted
-- [ ] API tokens rotated regularly
-- [ ] Redis password protected
-- [ ] Regular security updates
+The [security checklist](/docs/deployment/security#security-checklist) goes further.
 
-[Complete security checklist →](./security.md), [admin authentication](/docs/deployment/admin-authentication) and [secret encryption](/docs/deployment/encryption)
+## Health Check Endpoint
 
-## Scaling Strategies
+Three endpoints answer without authentication:
 
-### Vertical Scaling (Only Supported Method)
-
-:::warning[No Horizontal Scaling]
-EmailEngine does NOT support running multiple instances against the same Redis. Each instance would independently sync all accounts, causing conflicts and resource waste.
-:::
-
-**Increase resources on single instance:**
-
-- More CPU cores (increase `EENGINE_WORKERS`)
-- More RAM (more concurrent accounts)
-- Faster network (reduce latency)
-
-**Configuration:**
-```bash
-EENGINE_WORKERS=16           # Match CPU cores
-EENGINE_WORKERS_WEBHOOKS=8
-EENGINE_WORKERS_SUBMIT=4
-```
-
-**Good for:** Several thousand accounts per instance
-
-A [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) license, which carries the single-worker limit, runs one worker of each kind whatever these variables say.
-
-**Manual Sharding (Advanced):** For very large deployments, you can run completely separate EmailEngine instances with separate Redis databases and manually distribute accounts across them. This requires your application to route requests appropriately.
-
-[Scaling guide →](../advanced/performance-tuning.md)
-
-## High Availability
-
-### Redis HA (Recommended Approach)
-
-Since EmailEngine doesn't support multiple instances, focus on Redis high availability:
-
-**Requirements:**
-
-1. **Single EmailEngine instance** (primary)
-2. **Standby EmailEngine instance** (cold standby, not running)
-3. **A Redis primary with a replica**, and a failover mechanism that presents one stable address. EmailEngine connects to a single `redis://` or `rediss://` host; it does not speak the Sentinel protocol, and Redis Cluster is not supported. Put the promotion behind a virtual IP, a DNS name you update, or a proxy that follows the primary
-4. **Persistent storage** for Redis
-5. **Health monitoring** to detect failures
-
-### Architecture Example
-
-```mermaid
-graph TB
-    Monitor[Health Monitor<br/>Detects failures]
-    Monitor --> Primary[EE Primary<br/>Active]
-    Monitor --> Standby[EE Standby<br/>Stopped]
-    Primary --> Redis[Stable Redis address<br/>Primary + replica behind it]
-    Standby --> Redis
-
-    style Monitor fill:#e1f5ff
-    style Primary fill:#e8f5e9
-    style Standby fill:#fff4e1
-    style Redis fill:#f3e5f5
-```
-
-**Failover Process:**
-1. Health monitor detects primary failure
-2. Manually start standby instance (or use orchestration tool)
-3. Standby connects to the same Redis address, which now resolves to the promoted replica
-4. Service resumes with minimal downtime
-
-### Health Check Endpoint
+| Endpoint | Answers | Use it for |
+|----------|---------|------------|
+| `GET /health/ready` | `200` when every account worker runs, an enabled SMTP server or IMAP proxy listens, and Redis works. `503` with a `code` otherwise | Readiness probes and load balancers |
+| `GET /health/live` | `200` while the process runs, whatever the state of Redis | Liveness probes that restart the process |
+| `GET /health` | The same as `/health/ready` | Uptime monitors, and releases before v2.86.0, which have no other endpoint |
 
 ```bash
-curl https://emailengine.example.com/health
+curl https://emailengine.example.com/health/ready
 ```
 
-**Response:**
 ```json
 {
   "success": true
 }
 ```
 
-The endpoint needs no authentication. It is a readiness check: it checks that every IMAP worker thread the instance runs is up, that an enabled SMTP server or IMAP proxy has bound its port, then writes, reads back and deletes a probe key in Redis. A failed check answers `503` with a `code` naming it: `WorkersUnavailable` (`Not all IMAP workers available`), `ListenersStarting`, `DatabaseCheckFailed`, `WorkerCheckFailed`, or `ShuttingDown` while the API worker drains on shutdown. It says nothing about individual accounts. Use the [account list](/docs/api/get-v-1-accounts) or the `imap_connections` metric for those.
+Do not restart EmailEngine on a failed `/health` or `/health/ready`: both fail while Redis is away, and a restart does not help with that. The [monitoring page](/docs/advanced/monitoring#health-check-endpoints) lists the error codes, and describes [`GET /v1/instance/health`](/docs/advanced/monitoring#instance-health) (since v2.99.0), which reports problems with the license, workers, queues, webhooks, and certificates to a client with an access token.
 
-Since v2.92.0 there are two more endpoints for orchestrators, also without authentication:
+## Scaling
 
-| Endpoint | Answers |
-|----------|---------|
-| `GET /health/ready` | The same readiness check as `/health` |
-| `GET /health/live` | Liveness only: `{"success": true}` while the process runs, with `"draining": true` added during shutdown. It does not touch Redis, so a Redis outage does not get the process restarted |
-
-## Environment-Specific Configuration
-
-### Development
+Give the one instance more CPU cores and memory, and raise the worker counts to match:
 
 ```bash
-# .env.development
-EENGINE_LOG_LEVEL=trace
-EENGINE_PORT=3001
-EENGINE_REDIS=redis://localhost:6379/8
+EENGINE_WORKERS=16
+EENGINE_WORKERS_WEBHOOKS=8
+EENGINE_WORKERS_SUBMIT=4
 ```
 
-### Staging
+An instance configured like this handles several thousand accounts. Beyond that, split the accounts over fully separate EmailEngine instances, each with its own Redis database. [Scaling EmailEngine](/docs/advanced/performance-tuning#scaling-emailengine) covers both.
 
-```bash
-# .env.staging
-EENGINE_LOG_LEVEL=debug
-EENGINE_SETTINGS='{"serviceUrl":"https://staging-email.example.com"}'
-EENGINE_REDIS=redis://staging-redis:6379/2
-```
+## Failover
 
-### Production
+EmailEngine keeps its state in Redis, so a replacement instance continues where the failed one stopped. Two things need to survive a failure:
 
-```bash
-# .env.production
-EENGINE_LOG_LEVEL=info
-EENGINE_SETTINGS='{"serviceUrl":"https://emailengine.example.com"}'
-EENGINE_REDIS=redis://prod-redis:6379/2
-EENGINE_SECRET=${ENCRYPTION_KEY}
-```
+- **Redis.** Run a primary with a replica. EmailEngine connects to a single `redis://` or `rediss://` address and does not speak the Sentinel or Cluster protocols, so put the promoted server behind the same address: a virtual IP, a DNS name you update, or a proxy that follows the primary
+- **The EmailEngine host.** Keep a second host with the same version and the same configuration, `EENGINE_SECRET` included, and with the service **stopped**
 
-`.env` files are read from the directory EmailEngine is started in. `NODE_ENV` has no effect on EmailEngine's own behavior.
+When the primary host fails, make sure its EmailEngine is really down, then start the service on the standby and point the proxy at it. An orchestrator that never runs two copies at once, such as a Kubernetes Deployment with the `Recreate` strategy, does the same without a standby host.
 
-## Common Deployment Patterns
+## Updating EmailEngine
 
-### Pattern 1: Single Server
+Every update stops the old version before the new one starts, so the API is unavailable for the length of a restart. EmailEngine syncs the changes it missed when it is back, and sends webhooks for the mail that arrived in the meantime.
 
-**Use case:** Small teams, < 100 accounts
-
-```mermaid
-graph TB
-    Nginx[Nginx SSL]
-    EmailEngine[EmailEngine]
-    Redis[Redis]
-
-    Nginx --> EmailEngine
-    EmailEngine --> Redis
-
-    style Nginx fill:#e1f5ff
-    style EmailEngine fill:#e8f5e9
-    style Redis fill:#f3e5f5
-```
-
-[Setup guide →](./nginx-proxy.md)
-
----
-
-### Pattern 2: Managed Platform
-
-**Use case:** Quick deployment, minimal DevOps
-
-```mermaid
-graph TB
-    subgraph Render["Render.com"]
-        EmailEngine[EmailEngine]
-        Redis[Redis Add-on]
-        EmailEngine --> Redis
-    end
-
-    style EmailEngine fill:#e8f5e9
-    style Redis fill:#f3e5f5
-    style Render fill:#e1f5ff,stroke:#333,stroke-width:2px
-```
-
-[Render deployment →](./render.md)
-
----
-
-### Pattern 3: Kubernetes Cluster
-
-**Use case:** Enterprise, high availability
-
-```mermaid
-graph TB
-    Ingress[Ingress Controller<br/>SSL/LB]
-    EmailEngine[EmailEngine Pod<br/>Single instance]
-    Redis[Redis StatefulSet<br/>Master + Replica]
-
-    Ingress --> EmailEngine
-    EmailEngine --> Redis
-
-    style Ingress fill:#e1f5ff
-    style EmailEngine fill:#e8f5e9
-    style Redis fill:#f3e5f5
-```
-
-Note: EmailEngine runs as a single instance only. Kubernetes is used for container orchestration, health monitoring, and automatic restarts rather than horizontal scaling.
-
-[Kubernetes guide →](/docs/deployment/kubernetes)
-
-## Migration & Updates
-
-### Version Updates
-
-**Docker:**
-```bash
-docker pull postalsys/emailengine:v2
-docker stop emailengine
-docker rm emailengine
-docker run ... postalsys/emailengine:v2
-```
-
-**SystemD:**
-```bash
-# Download new version
-wget https://go.emailengine.app/emailengine.tar.gz
-tar xzf emailengine.tar.gz
-sudo mv emailengine /usr/local/bin/
-sudo chmod +x /usr/local/bin/emailengine
-
-# Restart service
-systemctl restart emailengine
-```
-
-**Kubernetes:**
-```bash
-kubectl set image deployment/emailengine \
-  emailengine=postalsys/emailengine:v2.95.0
-```
-
-Pin a version tag here: with a floating tag such as `v2` the image reference does not change and no rollout happens.
-
-### Updates with Brief Downtime
-
-Since EmailEngine doesn't support multiple instances, updates will have brief downtime:
-
-**Kubernetes recreate strategy:**
-```yaml
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-```
-
-**Docker Compose:**
-```bash
-docker compose pull emailengine
-docker compose up -d --no-deps emailengine
-```
-
-### Backup Before Updates
-
-```bash
-# Backup Redis data
-redis-cli --rdb /backup/dump.rdb
-
-# Or use BGSAVE
-redis-cli BGSAVE
-cp /var/lib/redis/dump.rdb /backup/
-```
-
-## Monitoring & Observability
-
-### Metrics
-
-The Prometheus metrics endpoint is available at `/metrics` on the main API server (same port as the web interface and API). It requires authentication with a token that has the `metrics` scope.
-
-**Access metrics:**
-```bash
-curl https://emailengine.example.com/metrics \
-  -H "Authorization: Bearer YOUR_METRICS_TOKEN"
-```
-
-### Logging
-
-**Docker logs:**
-```bash
-docker logs -f emailengine
-```
-
-**SystemD logs:**
-```bash
-journalctl -u emailengine -f
-```
-
-**Log aggregation:**
-- ELK Stack (Elasticsearch, Logstash, Kibana)
-- Grafana Loki
-- Datadog
-- CloudWatch
-
-[Monitoring setup →](../advanced/monitoring.md)
+1. [Back up Redis](/docs/configuration/redis#backups). To return to an older version after a problem, restore this backup, because a newer version may have changed the stored data
+2. Read the [release notes](https://github.com/postalsys/emailengine/releases) of the versions in between
+3. Update as described for your installation: [installer](/docs/installation/linux#upgrade), [binary](/docs/installation/linux#upgrade-the-binary), [source](/docs/installation/source#upgrade), [Docker](/docs/installation/docker#upgrade), [Kubernetes](/docs/deployment/kubernetes#update-emailengine), or [Render](/docs/deployment/render#update-emailengine)
 
 ## See Also
 
 - [Security](/docs/deployment/security) - What to lock down before going live
+- [Nginx Reverse Proxy](/docs/deployment/nginx-proxy) - HTTPS, event streams, and forwarded headers
 - [TLS Certificates](/docs/deployment/tls-certificates) - Certificates for the listeners EmailEngine runs itself
-- [Compliance and data handling](/docs/deployment/compliance) - What EmailEngine stores and what it sends out
-- [FIPS mode](/docs/deployment/fips-mode) - Running on a host whose OpenSSL only allows FIPS-approved algorithms
-- [Monitoring](/docs/advanced/monitoring) - Health checks and metrics for a deployed instance
-- [Installation](/docs/installation) - Getting the software onto the host in the first place
+- [Compliance and Data Handling](/docs/deployment/compliance) - What EmailEngine stores and what it sends out
+- [Monitoring](/docs/advanced/monitoring) - Metrics, alerts, and health checks for a running instance

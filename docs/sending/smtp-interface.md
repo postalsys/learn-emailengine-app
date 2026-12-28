@@ -1,7 +1,7 @@
 ---
 title: SMTP Server
 sidebar_position: 8
-description: Using EmailEngine's SMTP interface for sending emails with standard SMTP clients
+description: Send email through EmailEngine's built-in SMTP submission server - enabling it, authentication, client examples, TLS, and the X-EE-* control headers
 ---
 
 import Tabs from '@theme/Tabs';
@@ -9,17 +9,21 @@ import TabItem from '@theme/TabItem';
 
 # SMTP Server
 
-EmailEngine includes an SMTP submission server. A client connects to it with the standard SMTP protocol, authenticates as one of the registered accounts, and hands over a message; EmailEngine queues that message and delivers it through the account's own SMTP server (or an [SMTP gateway](./transactional-service.md)), exactly as if it had arrived through the [submit API](./basic-sending.md). The server announces itself as `EmailEngine MSA`.
+EmailEngine includes an SMTP submission server. A client connects to it with the standard SMTP protocol, authenticates as one of the registered accounts, and hands over a message; EmailEngine queues that message and delivers it as if it had arrived through the [submit API](/docs/sending/basic-sending).
 
-This is the way in for tools that speak SMTP and nothing else: desktop mail clients, legacy applications, and libraries that take an SMTP host and port.
+It is meant for software that speaks SMTP and nothing else, such as desktop mail clients and older applications. New integrations are better served by the submit API, which also offers mail merge, templates, and replies.
+
+:::note[This server is for sending only]
+It does not receive mail from the internet, and it is not an [SMTP gateway](/docs/sending/smtp-gateways), which is a relay that EmailEngine sends *through*.
+:::
 
 ## How It Works
 
 1. EmailEngine listens on the configured port (default 2525, on `127.0.0.1` unless changed)
 2. The client authenticates with an account ID and either the global SMTP password or an access token
 3. The client submits the message
-4. EmailEngine strips its own `X-EE-*` control headers, derives the SMTP envelope, and adds the message to the outbox queue
-5. The submit worker delivers it through the account's SMTP server, with the same retries and webhooks as an API submission
+4. EmailEngine removes its own [`X-EE-*` control headers](#emailengine-options-as-headers) and adds the message to the [outbox queue](/docs/sending/outbox-queue)
+5. A submit worker delivers it to the `RCPT TO` addresses, through the account's SMTP server, its provider API or a gateway, with the same retries and webhooks as an API submission
 
 The SMTP reply to a successful `DATA` command names the queue entry, for example `250 Message queued for delivery as 1869c5692565f756b33 (2026-08-26T09:12:23.000Z)`. The queue ID is the one `GET /v1/outbox/{queueId}` takes.
 
@@ -29,7 +33,7 @@ The SMTP reply to a successful `DATA` command names the queue entry, for example
 
 Open **Configuration > SMTP server** in the admin interface (`/admin/config/smtp`), switch on **Run the SMTP server**, and save. The page also holds the **Listener** card (**Port**, **Listen address**, **Enable PROXY protocol**), the **Authentication** card (**Require authentication**, **Global password**) and the **Security (TLS)** card (**Accept TLS connections**). Saving restarts the SMTP worker when the enabled flag, port, listen address, or TLS setting changed, so the new values apply without restarting EmailEngine.
 
-![SMTP Server configuration page](/img/screenshots/smtp-interface-config.png)
+![The SMTP server page, listening on port 2525, with the Listener and Authentication cards](/img/screenshots/smtp-interface-config.png)
 _Enable the SMTP server and set the listen address, port and authentication options_
 
 ### Via Settings API
@@ -38,7 +42,7 @@ The same keys are settable through the [Settings API](/docs/api/post-v-1-setting
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "smtpServerEnabled": true,
@@ -301,11 +305,11 @@ mail.deliver!
 
 ### Enabling TLS
 
-Set `smtpServerTLSEnabled` on the admin page or through the Settings API:
+Check **Accept TLS connections** on the admin page, or set `smtpServerTLSEnabled` through the Settings API:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "smtpServerTLSEnabled": true
@@ -316,7 +320,7 @@ TLS is implicit: the client opens a TLS connection from the first byte, the way 
 
 ### Certificate
 
-With TLS enabled, the certificate the listener presents is decided on the **TLS Certificates** page (`/admin/config/tls`): a certificate uploaded there, one ordered from Let's Encrypt, or a self-signed one so the listener always starts. Certificates are held per hostname and selected by SNI, so if your clients connect to a name other than the `serviceUrl` hostname - `smtp.example.com`, typically - add it under **Additional hostnames** and it gets a certificate of its own. [TLS Certificates](/docs/deployment/tls-certificates) covers the whole flow.
+With TLS enabled, the certificate the listener presents is decided under **Configuration > TLS certificates** (`/admin/config/tls`): a certificate uploaded there, one ordered from Let's Encrypt, or a self-signed one so the listener always starts. Certificates are held per hostname and selected by SNI, so if your clients connect to a name other than the `serviceUrl` hostname - `smtp.example.com`, typically - add it in the **Hostnames** card there and it gets a certificate of its own. [TLS Certificates](/docs/deployment/tls-certificates) covers the whole flow.
 
 To supply your own certificate instead, set the PEM content (not a file path) in the environment before starting EmailEngine:
 
@@ -331,7 +335,7 @@ The other `EENGINE_SMTP_TLS_` variables (`CA`, `PASSPHRASE`, `DHPARAM`, `CIPHERS
 
 ## Features and Limitations
 
-### What Works
+### Supported
 
 - Standard SMTP submission, with `PLAIN` and `LOGIN` authentication
 - Implicit TLS when the server is configured for it
@@ -339,9 +343,19 @@ The other `EENGINE_SMTP_TLS_` variables (`CA`, `PASSPHRASE`, `DHPARAM`, `CIPHERS
 - Attachments, custom headers, HTML and plain text
 - The same outbox queue, retries, and webhooks as an API submission
 
-Messages larger than 25 MB are refused with `552 Message exceeds fixed maximum message size`. `EENGINE_MAX_SMTP_MESSAGE_SIZE` changes the limit. A message the MIME parser cannot read is refused with a `552 Failed to parse message` reply as well, so a conforming client does not keep retrying it.
+### Refused Messages and Connections
 
-At most 100 clients are connected at a time, because each connection buffers its message in memory up to the size limit. A further connection is answered with `421 Too many connected clients, try again in a moment`, which SMTP clients retry. `EENGINE_SMTP_MAX_CLIENTS` (or `maxClients` in the `[smtp]` section of the configuration file) changes the limit.
+A client gives up on a message after a `5xx` reply and tries again later after a `4xx` reply:
+
+| Reply | Reason |
+|-------|--------|
+| `421 Too many connected clients, try again in a moment` | 100 clients are connected already. Each connection holds its message in memory. `EENGINE_SMTP_MAX_CLIENTS` changes the limit |
+| `451 Sender account ID not provided, can not send mail` | Authentication is off, and the message has no `X-EE-Account` header |
+| `451` with the message of the limit | The access token has reached its [send limit](/docs/api-reference/access-tokens#send-limit) |
+| `454 Too many failed authentication attempts, try again later` | Too many [refused logins](#username-and-password) |
+| `552 Message exceeds fixed maximum message size` | The message is larger than 25 MB. `EENGINE_MAX_SMTP_MESSAGE_SIZE` changes the limit |
+| `552 Failed to parse message` | The MIME structure of the message cannot be read |
+| `553 Invalid email address "..."` | An address of the sender or of a recipient, in the envelope or in the message headers, cannot be used. Since v2.99.0 |
 
 ### EmailEngine Options as Headers
 
@@ -352,7 +366,7 @@ Some submit-API options have header equivalents, because SMTP has no other way t
 | `X-EE-Account` | The account path parameter | The account ID. Read only when authentication is disabled; with authentication on, the account is the one that logged in |
 | `X-EE-Idempotency-Key` | The `Idempotency-Key` request header | Any string of up to 1024 characters. A repeated key returns the earlier queue entry instead of queueing a second copy |
 | `X-EE-Send-At` | `sendAt` | An ISO 8601 timestamp or a millisecond epoch. For a time in the future, the `Date` header is rewritten to match |
-| `X-EE-Delivery-Attempts` | `deliveryAttempts` | A number |
+| `X-EE-Delivery-Attempts` | `deliveryAttempts` | A number from 1 to 100. A value outside the range is moved to its nearest end |
 | `X-EE-Gateway` | `gateway` | A gateway ID |
 | `X-EE-Tracking-Enabled` | `trackOpens` and `trackClicks` together | `true`, `yes`, `y`, `on`, `enabled`, or a non-zero number to enable; anything else disables |
 
@@ -366,44 +380,22 @@ Everything the API expresses as a structured payload rather than a header:
 - Templates referenced by ID
 - Reply and forward mode, which needs a reference to a stored message
 
-For those, use the [REST API](./basic-sending.md).
+For those, use the [submit API](/docs/sending/basic-sending).
 
 ## Monitoring and Webhooks
 
-Messages sent via the SMTP interface are treated the same as messages sent via the REST API:
-
-- Queued in the outbox queue, with `source` set to `smtp` in the outbox entry
-- Automatic retry logic
-- Webhook notifications (`messageSent`, `messageDeliveryError`, `messageFailed`)
-- Visible in the queue browser under **System > Queues > Outgoing messages**
+A message sent over SMTP is queued, retried and reported like one sent over the API, by the `messageSent`, `messageDeliveryError` and `messageFailed` [webhooks](/docs/sending/basic-sending#delivery-status). In the outbox its `source` is `smtp`.
 
 Query the queue of one account (since v2.86.0; `GET /v1/outbox` lists the whole instance):
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example-account/outbox" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-## When to Use the SMTP Server vs REST API
-
-### Use the SMTP Server When:
-
-- Integrating with legacy systems
-- Using desktop email clients
-- Tools only support SMTP
-- Minimal code changes desired
-- Standard SMTP features sufficient
-
-### Use REST API When:
-
-- Building new applications
-- Need advanced features (mail merge, templates, replies and forwards)
-- Need programmatic control
-- Want detailed delivery tracking
 
 ## See Also
 
-- [Basic sending](/docs/sending/basic-sending) - The REST equivalent, with every option this page cannot express
+- [Basic Email Sending](/docs/sending/basic-sending) - The submit API, with the options this server cannot offer
 - [SMTP gateways](/docs/sending/smtp-gateways) - Relaying a submission through a named SMTP relay, selected with the `X-EE-Gateway` header
 - [Outbox queue](/docs/sending/outbox-queue) - Where an accepted message goes next
 - [Access tokens](/docs/api-reference/access-tokens) - Minting the token used as the SMTP password

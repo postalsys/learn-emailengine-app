@@ -10,13 +10,7 @@ The `exportCompleted` webhook event is triggered when EmailEngine finishes a bul
 
 ## When This Event is Triggered
 
-The `exportCompleted` event fires when:
-
-- Every queued message has been written or skipped
-- The export file has been closed
-- The export has been marked `completed`
-
-The event confirms that the file is available through the [Download Export API](/docs/api/get-v-1-account-account-export-exportid-download). An export that was cut short by the message or size limit still completes and sends this event; the [export status](/docs/receiving/exporting#progress-fields) then reports `truncated: true`.
+The `exportCompleted` event fires once every queued message has been written or skipped and the export file has been closed. The file is then available through the [Download Export API](/docs/api/get-v-1-account-account-export-exportid-download). An export that was cut short by the message or size limit still completes and sends this event; the [export status](/docs/receiving/exporting#progress-fields) then reports `truncated: true`.
 
 ## Payload Schema
 
@@ -56,42 +50,18 @@ The export file is deleted when it expires, and cannot be recovered afterwards. 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-01-15T14:30:00.000Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "exportCompleted",
   "data": {
-    "exportId": "exp_abc123def456abc123def456",
+    "exportId": "exp_5f2c9a7be1d04386a2c7f0b9",
     "folders": ["INBOX", "\\Sent"],
-    "startDate": "2024-01-01T00:00:00.000Z",
-    "endDate": "2025-01-01T00:00:00.000Z",
+    "startDate": "2026-11-15T00:00:00.000Z",
+    "endDate": "2026-12-15T00:00:00.000Z",
     "messagesExported": 1495,
     "messagesSkipped": 5,
     "bytesWritten": 104857600,
     "duration": 125000,
-    "expiresAt": "2025-01-16T14:30:00.000Z"
-  }
-}
-```
-
-### Default folder set
-
-An export created without `folders` reports an empty array:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "archive-user",
-  "date": "2025-01-15T18:45:00.000Z",
-  "event": "exportCompleted",
-  "data": {
-    "exportId": "exp_xyz789ghi012xyz789ghi012",
-    "folders": [],
-    "startDate": "2015-01-01T00:00:00.000Z",
-    "endDate": "2025-01-01T00:00:00.000Z",
-    "messagesExported": 45230,
-    "messagesSkipped": 127,
-    "bytesWritten": 2147483648,
-    "duration": 3600000,
-    "expiresAt": "2025-01-16T18:45:00.000Z"
+    "expiresAt": "2026-12-16T10:24:18.401Z"
   }
 }
 ```
@@ -117,82 +87,32 @@ Time in milliseconds from the worker picking the job up to completion. Queue tim
 
 ## Handling the Event
 
-### Basic Handler
+Download the file to your own storage, then delete the export so that it does not take up disk space until it expires:
 
 ```javascript
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+
 async function handleExportCompleted(event) {
   const { account, data } = event;
 
-  console.log(`Export completed for account ${account}`);
-  console.log(`  Export ID: ${data.exportId}`);
-  console.log(`  Messages: ${data.messagesExported} exported, ${data.messagesSkipped} skipped`);
-  console.log(`  Written: ${(data.bytesWritten / 1024 / 1024).toFixed(2)} MB before compression`);
-  console.log(`  Expires: ${data.expiresAt}`);
+  const exportUrl =
+    `https://emailengine.example.com/v1/account/${encodeURIComponent(account)}/export/${data.exportId}`;
+  const headers = { Authorization: `Bearer ${process.env.EE_TOKEN}` };
 
-  // Update your database
-  await db.exports.update({
-    exportId: data.exportId,
-    status: 'completed',
-    messagesExported: data.messagesExported,
-    completedAt: event.date,
-    expiresAt: data.expiresAt
-  });
+  const response = await fetch(`${exportUrl}/download`, { headers });
+  if (!response.ok) {
+    throw new Error(`Export download failed with HTTP ${response.status}`);
+  }
+  await pipeline(response.body, createWriteStream(`${data.exportId}.ndjson.gz`));
 
-  // Notify the user
-  await notifyUser(account, {
-    type: 'export_ready',
-    exportId: data.exportId,
-    messageCount: data.messagesExported
-  });
+  await fetch(exportUrl, { method: 'DELETE', headers });
 }
 ```
 
-### Automatic Download
-
-```javascript
-async function handleExportCompleted(event) {
-  const { account, data } = event;
-
-  // Download the export file
-  const response = await fetch(
-    `${EMAILENGINE_URL}/v1/account/${account}/export/${data.exportId}/download`,
-    {
-      headers: { 'Authorization': `Bearer ${API_TOKEN}` }
-    }
-  );
-
-  // Save to storage
-  const exportPath = `/exports/${account}/${data.exportId}.ndjson.gz`;
-  await saveToStorage(exportPath, response.body);
-
-  // Clean up the export from EmailEngine
-  await fetch(
-    `${EMAILENGINE_URL}/v1/account/${account}/export/${data.exportId}`,
-    {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${API_TOKEN}` }
-    }
-  );
-
-  console.log(`Export ${data.exportId} downloaded and cleaned up`);
-}
-```
+Downloading a large export takes longer than a webhook receiver has to answer, so acknowledge the event first and run the download as a background job. See [Delivery and Retries](/docs/webhooks/overview#delivery-and-retries).
 
 When `EENGINE_SECRET` is set, the export file is stored encrypted on disk and decrypted by EmailEngine as it is downloaded, so the response is a plain gzip-compressed NDJSON file either way. See [Encryption](/docs/receiving/exporting#encryption).
-
-## Relationship to Other Events
-
-The `exportCompleted` event is part of the export lifecycle:
-
-1. **Create Export API call** - Export job is created and queued
-2. **Export processing** - Worker indexes folders and exports messages
-3. **exportCompleted** - Export finished successfully (this event)
-4. **exportFailed** - Export encountered a fatal error (alternative outcome)
-
-After receiving `exportCompleted`:
-
-- The export file is available for download until `expiresAt`
-- Download it, then delete the export to free disk space
 
 ## Related Events
 

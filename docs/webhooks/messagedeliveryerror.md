@@ -6,7 +6,7 @@ description: "Webhook event triggered when EmailEngine fails to deliver an email
 
 # messageDeliveryError
 
-The `messageDeliveryError` webhook event is triggered when a delivery attempt for a queued email fails. It is sent for every failed attempt, including the last one. Whether the attempt is retried depends on the error; when EmailEngine gives up, a [`messageFailed`](/docs/webhooks/messagefailed) event follows.
+The `messageDeliveryError` webhook event is triggered when a delivery attempt for a queued email fails. It is sent for each attempt the server or the provider API refused, including the last one. Whether the attempt is retried depends on the error; when EmailEngine gives up, a [`messageFailed`](/docs/webhooks/messagefailed) event follows.
 
 ## When This Event is Triggered
 
@@ -17,13 +17,18 @@ The `messageDeliveryError` event fires when an attempt to hand a queued message 
 - The whole delivery takes longer than `EENGINE_SMTP_SEND_DEADLINE` (8 minutes by default), see [Retry Behavior](#retry-behavior)
 - TLS negotiation or certificate validation fails
 - DNS resolution fails for the SMTP hostname
-- Authentication with the SMTP server fails, or an OAuth2 access token cannot be obtained
+- Authentication with the SMTP server fails
 
-SMTP submissions include messages routed through an [SMTP gateway](/docs/sending/transactional-service). A Gmail API or MS Graph account that submits through a gateway takes the SMTP path too.
+SMTP submissions include messages routed through an [SMTP gateway](/docs/sending/smtp-gateways). A Gmail API or MS Graph account that submits through a gateway takes the SMTP path too.
 
 Since v2.79.8 the event is also sent when the Gmail API or the Microsoft Graph API refuses a submission. Such a payload has no `smtpResponse`, `smtpResponseCode`, `smtpCommand` or `networkRouting`, because no SMTP server was involved, and `error` and `errorCode` carry what the provider API reported. Earlier releases reported only the final outcome of an API submission, as [`messageFailed`](/docs/webhooks/messagefailed).
 
-A submission that names a gateway which no longer exists does not produce this event: the lookup fails before any connection is made, and the job ends with `messageFailed` at once.
+An SMTP attempt that fails before EmailEngine connects to the server does not produce this event:
+
+| Cause | What follows |
+|-------|--------------|
+| The submission names a gateway which no longer exists | The job ends with [`messageFailed`](/docs/webhooks/messagefailed) at once |
+| The account's OAuth2 access token cannot be renewed, or the [authentication server](/docs/accounts/authentication-server) does not return credentials | The attempt is retried like any other, and `messageFailed` is the only event once the attempts are used up. A refused token renewal is reported as [`authenticationError`](/docs/webhooks/authenticationerror) on the account |
 
 ## Payload Schema
 
@@ -93,7 +98,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T08:15:32.456Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "messageDeliveryError",
   "data": {
     "queueId": "183e4b18f0ffe977476",
@@ -110,7 +115,7 @@ Sent as `null` unless a [local address](/docs/configuration/local-addresses) or 
       "id": "183e4b18f0ffe977476",
       "attemptsMade": 0,
       "attempts": 10,
-      "nextAttempt": "2025-10-17T08:15:37.456Z"
+      "nextAttempt": "2026-12-15T10:24:23.412Z"
     }
   }
 }
@@ -124,7 +129,7 @@ A `535` reply is permanent, so the message is not retried and `nextAttempt` is `
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T09:30:15.123Z",
+  "date": "2026-12-15T09:30:15.123Z",
   "event": "messageDeliveryError",
   "data": {
     "queueId": "184a5c29e1aaf988567",
@@ -149,35 +154,6 @@ A `535` reply is permanent, so the message is not retried and `nextAttempt` is `
 }
 ```
 
-### TLS Certificate Error
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "user123",
-  "date": "2025-10-17T10:45:00.000Z",
-  "event": "messageDeliveryError",
-  "data": {
-    "queueId": "184b6d30f2bbg099678",
-    "envelope": {
-      "from": "sender@company.com",
-      "to": ["customer@external.com"]
-    },
-    "messageId": "<msg-456@company.com>",
-    "error": "certificate has expired",
-    "errorCode": "ESOCKET",
-    "smtpCommand": "CONN",
-    "networkRouting": null,
-    "job": {
-      "id": "184b6d30f2bbg099678",
-      "attemptsMade": 1,
-      "attempts": 10,
-      "nextAttempt": "2025-10-17T10:45:10.000Z"
-    }
-  }
-}
-```
-
 ### Temporary Recipient Rejection
 
 A `450` reply is transient, so the message is retried:
@@ -186,26 +162,26 @@ A `450` reply is transient, so the message is retried:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T12:00:00.000Z",
+  "date": "2026-12-15T12:00:00.000Z",
   "event": "messageDeliveryError",
   "data": {
-    "queueId": "184d8f52h4ddi221890",
+    "queueId": "184d8f52b4ddf221890",
     "envelope": {
       "from": "sender@example.com",
-      "to": ["greylisted@strict-server.com"]
+      "to": ["john.smith@example.net"]
     },
     "messageId": "<rejected-msg@example.com>",
-    "error": "Can't send mail - all recipients were rejected: 450 4.7.1 <greylisted@strict-server.com>: Recipient address rejected: Greylisted, see http://postgrey.schweikert.ch/help/strict-server.com.html",
+    "error": "Can't send mail - all recipients were rejected: 450 4.2.0 Greylisted, try again later",
     "errorCode": "EENVELOPE",
-    "smtpResponse": "450 4.7.1 <greylisted@strict-server.com>: Recipient address rejected: Greylisted, see http://postgrey.schweikert.ch/help/strict-server.com.html",
+    "smtpResponse": "450 4.2.0 Greylisted, try again later",
     "smtpResponseCode": 450,
     "smtpCommand": "RCPT TO",
     "networkRouting": null,
     "job": {
-      "id": "184d8f52h4ddi221890",
+      "id": "184d8f52b4ddf221890",
       "attemptsMade": 2,
       "attempts": 10,
-      "nextAttempt": "2025-10-17T12:00:20.000Z"
+      "nextAttempt": "2026-12-15T12:00:20.000Z"
     }
   }
 }
@@ -219,10 +195,10 @@ When EmailEngine uses a local address and a proxy for the SMTP connection:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T13:15:45.678Z",
+  "date": "2026-12-15T13:15:45.678Z",
   "event": "messageDeliveryError",
   "data": {
-    "queueId": "184e9g63i5eej332901",
+    "queueId": "184e9a63c5eef332901",
     "envelope": {
       "from": "marketing@company.com",
       "to": ["customer@email.com"]
@@ -232,12 +208,12 @@ When EmailEngine uses a local address and a proxy for the SMTP connection:
     "errorCode": "ESOCKET",
     "smtpCommand": "CONN",
     "networkRouting": {
-      "localAddress": "192.168.1.100",
+      "localAddress": "192.0.2.15",
       "proxy": "socks5://proxy.company.com:1080",
       "name": "mail.company.com"
     },
     "job": {
-      "id": "184e9g63i5eej332901",
+      "id": "184e9a63c5eef332901",
       "attemptsMade": 9,
       "attempts": 10,
       "nextAttempt": false
@@ -253,14 +229,14 @@ For an SMTP submission, `errorCode` is the code set by the SMTP client library. 
 | Error Code | Description |
 |------------|-------------|
 | `ETIMEDOUT` | Connection or command timed out |
-| `ECONNECTION` | Failed to establish a TCP connection to the SMTP server |
+| `ECONNECTION` | The server closed the connection, or it was lost, before the message was accepted |
 | `ESOCKET` | Socket-level error, including refused connections and TLS certificate failures |
 | `EDNS` | DNS resolution failed for the SMTP hostname |
 | `ETLS` | TLS negotiation failed |
 | `EPROTOCOL` | Unexpected response from the SMTP server |
-| `EAUTH` | SMTP authentication failed |
+| `EAUTH` | The server rejected the password or the OAuth2 access token |
 | `ENOAUTH` | The server requires authentication and no credentials were configured |
-| `EOAUTH2` | An OAuth2 access token could not be obtained or was rejected |
+| `EOAUTH2` | The SMTP client had no usable OAuth2 access token. A token the server rejected is `EAUTH` |
 | `EENVELOPE` | The server rejected the sender or the recipients |
 | `EMESSAGE` | The server rejected the message content |
 | `ESTREAM` | The message stream failed during transmission |
@@ -316,13 +292,6 @@ An `ETIMEDOUT` from the send deadline also holds back the account's next message
 Retries follow an exponential backoff: 5 seconds after the first failure, doubling each time, with a random reduction of up to 20 percent. When the attempts are used up, `messageFailed` is sent. The full schedule, the `deliveryAttempts` setting and what the queue keeps afterwards are described on the [Outbox queue](/docs/sending/outbox-queue#delivery-attempts) page.
 
 ## Relationship to Other Events
-
-The `messageDeliveryError` event is part of the email delivery lifecycle:
-
-1. **Submit API call** - Email is queued for sending
-2. **messageDeliveryError** - A delivery attempt failed (this event, may occur multiple times)
-3. **messageSent** - Email accepted by the SMTP server (success path)
-4. **messageFailed** - EmailEngine has given up (failure path)
 
 ```text
 Submit API

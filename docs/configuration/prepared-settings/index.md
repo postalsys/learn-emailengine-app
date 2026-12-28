@@ -1,62 +1,33 @@
 ---
 title: Prepared Settings
 sidebar_position: 5
-description: Pre-configure runtime settings, access tokens, and license keys via environment variables
+description: Provision runtime settings, an access token, a license key and the admin password at startup, without manual setup
 ---
 
 # Prepared Settings
 
-Prepared configuration allows you to pre-configure EmailEngine settings, access tokens, and license keys before the application starts. This is essential for automated deployments, CI/CD pipelines, and containerized environments where manual configuration is impractical.
+An EmailEngine instance can be started fully configured: runtime settings, an access token, a license key and the admin password can all be given at startup, so a container or an automated deployment needs no manual setup step.
 
 ## Overview
 
-EmailEngine supports four types of prepared configuration:
+| Variable | Provisions | Written at startup |
+|----------|------------|--------------------|
+| `EENGINE_SETTINGS` | [Runtime settings](#settings), as a JSON object | Every time. A value changed through the API or the admin interface reverts at the next restart |
+| `EENGINE_PREPARED_TOKEN` | An [exported access token](/docs/configuration/prepared-settings/tokens) | Only if the token is not stored yet |
+| `EENGINE_PREPARED_LICENSE` | A [license key](/docs/configuration/prepared-settings/license) | Every time |
+| `EENGINE_PREPARED_PASSWORD` | The admin password, as the hash [`emailengine password --hash`](/docs/configuration/reset-password) prints | Only when it differs from the stored hash, so a restart does not end the admin sessions (since v2.79.8; earlier releases rewrote it every time) |
 
-1. **Prepared Settings** (`EENGINE_SETTINGS`) - Runtime configuration such as webhooks and the service URL, described on this page
-2. **Prepared Access Tokens** (`EENGINE_PREPARED_TOKEN`) - An [exported API token](/docs/configuration/prepared-settings/tokens)
-3. **Prepared License Keys** (`EENGINE_PREPARED_LICENSE`) - [License activation](/docs/configuration/prepared-settings/license)
-4. **Prepared Admin Password** (`EENGINE_PREPARED_PASSWORD`) - A password hash produced by [`emailengine password --hash`](/docs/configuration/reset-password)
+Each can also be read from a file, by adding `_FILE` to the name (see [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files)), or be given on the command line or in the configuration file under the keys `settings`, `preparedToken`, `preparedLicense` and `preparedPassword`.
 
-Each of these is read from the environment variable, from the matching `_FILE` variable (`EENGINE_SETTINGS_FILE` and so on, see [Loading values from files](/docs/configuration/environment-variables#loading-values-from-files)), or from the command line and configuration file under the keys `settings`, `preparedToken`, `preparedLicense` and `preparedPassword`.
+A value that does not validate stops EmailEngine at startup, so a mistake fails the deployment instead of starting a half-configured instance.
 
-Prepared configuration is processed on every startup, after the Redis connection is up and before the workers start. Settings and the license are written each time, so a value changed through the API or the admin interface reverts to the prepared value at the next restart. The password hash is written only when it differs from the stored one, so an unchanged `EENGINE_PREPARED_PASSWORD` does not end the admin sessions at a restart (since v2.79.8; earlier releases rewrote it every time). A prepared token is imported only if its hash is not already stored; an existing token is left untouched.
+## Settings {#settings}
 
-## Use Cases
+`EENGINE_SETTINGS` takes the same keys and values as `POST /v1/settings`. The [Settings Reference](/docs/configuration/settings#runtime-settings-reference) lists them all.
 
-**Automated Deployments:**
-- Docker/Kubernetes deployments
-- Infrastructure as Code (Terraform, Ansible)
-- CI/CD pipelines
-
-**Testing:**
-- End-to-end automated testing
-- Integration test environments
-- Staging environment setup
-
-**Multi-Environment Setup:**
-- Development, staging, production configs
-- Multi-tenant deployments
-- Rapid environment provisioning
-
-## Prepared Settings
-
-Pre-configure runtime settings that would normally be set via the Settings API or web interface.
-
-### What Can Be Pre-Configured
-
-Any setting available via the `/v1/settings` API endpoint:
-
-- Webhook URLs and event filters
-- SMTP server configuration (built-in SMTP server)
-- Service URL and base URLs
-- Tracking settings (clicks, opens)
-- Logging configuration
-- Proxy settings
-- IMAP proxy configuration
-- UI branding and locale settings
-- The sync defaults and intervals for [calendars, contacts and tasks](/docs/calendars-contacts)
-
-The full list, with types and defaults, is in the [Settings Reference](/docs/configuration/settings#runtime-settings-reference). For the few settings an environment variable overrides, such as `queueKeepFailed` and `EENGINE_QUEUE_KEEP_FAILED`, a variable that is set still wins over the value `EENGINE_SETTINGS` stores.
+:::note[OAuth2 applications are not settings]
+Gmail, Outlook and Mail.ru credentials are configured as [OAuth2 applications](/docs/accounts/oauth2-setup), through the admin interface or `POST /v1/oauth2`. Legacy settings keys such as `gmailClientId` are dropped, with an error in the log that names them (since v2.79.1).
+:::
 
 ### Configuration Methods
 
@@ -69,7 +40,7 @@ import TabItem from '@theme/TabItem';
 Set the `EENGINE_SETTINGS` environment variable with a JSON string:
 
 ```bash
-export EENGINE_SETTINGS='{"webhooks": "https://webhook.site/abc123","webhookEvents":["messageNew"]}'
+export EENGINE_SETTINGS='{"webhooks":"https://your-app.com/webhook","webhookEvents":["messageNew"],"webhooksEnabled":true}'
 emailengine
 ```
 
@@ -79,21 +50,23 @@ emailengine
 Use the `--settings` flag:
 
 ```bash
-emailengine --settings='{"webhooks": "https://your-app.com/webhook","webhookEvents":["messageNew"]}'
+emailengine --settings='{"webhooks":"https://your-app.com/webhook","webhookEvents":["messageNew"],"webhooksEnabled":true}'
 ```
 
 </TabItem>
 <TabItem value="docker" label="Docker">
 
-**Single-line environment variable:**
-```dockerfile
-ENV EENGINE_SETTINGS='{"webhooks":"https://your-app.com/webhook","webhookEvents":["messageNew","messageSent"]}'
+```bash
+docker run -d \
+  -p 127.0.0.1:3000:3000 \
+  -e EENGINE_REDIS="redis://redis-host:6379/8" \
+  -e EENGINE_SETTINGS='{"webhooks":"https://your-app.com/webhook","webhookEvents":["messageNew"],"webhooksEnabled":true}' \
+  postalsys/emailengine:v2
 ```
 
 </TabItem>
 <TabItem value="docker-compose" label="Docker Compose">
 
-**Multi-line YAML format (recommended):**
 ```yaml
 services:
   emailengine:
@@ -108,23 +81,9 @@ services:
             "messageSent",
             "messageDeliveryError"
           ],
-          "notifyText": true,
+          "webhooksEnabled": true,
           "serviceUrl": "https://emailengine.example.com"
         }
-```
-
-**Using external file:**
-```yaml
-services:
-  emailengine:
-    image: postalsys/emailengine:v2
-    env_file:
-      - ./config/emailengine.env
-```
-
-```bash
-# config/emailengine.env
-EENGINE_SETTINGS={"webhooks":"https://your-app.com/webhook","webhookEvents":["messageNew"]}
 ```
 
 </TabItem>
@@ -132,31 +91,18 @@ EENGINE_SETTINGS={"webhooks":"https://your-app.com/webhook","webhookEvents":["me
 
 ### Examples
 
-**Basic webhook configuration:**
+**Webhooks:**
 ```bash
 EENGINE_SETTINGS='{
+  "serviceUrl": "https://emailengine.example.com",
   "webhooks": "https://your-app.com/webhook",
-  "webhookEvents": ["messageNew", "messageSent"]
+  "webhookEvents": ["messageNew", "messageSent", "messageDeliveryError"],
+  "webhooksEnabled": true,
+  "notifyTextSize": 65536
 }'
 ```
 
-`webhookEvents` is an allowlist with no default: without it, no webhooks are delivered. `["*"]` subscribes to every event.
-
-**Complete configuration:**
-```bash
-EENGINE_SETTINGS='{
-  "webhooks": "https://your-app.com/webhook",
-  "webhookEvents": [
-    "messageNew",
-    "messageDeleted",
-    "messageSent",
-    "messageDeliveryError"
-  ],
-  "notifyText": true,
-  "notifyTextSize": 1000,
-  "serviceUrl": "https://emailengine.example.com"
-}'
-```
+All three webhook keys are needed. Nothing is delivered while `webhooksEnabled` is not set, and `webhookEvents` is an allowlist with no default; `["*"]` subscribes to every event.
 
 **SMTP server and tracking:**
 ```bash
@@ -170,10 +116,6 @@ EENGINE_SETTINGS='{
 }'
 ```
 
-:::note[OAuth2 Configuration]
-OAuth2 provider credentials (Gmail, Outlook) are configured as [OAuth2 applications](/docs/accounts/oauth2-setup), through the admin interface or `POST /v1/oauth2`, not through settings. The legacy settings keys such as `gmailClientId` are no longer read: an `EENGINE_SETTINGS` value that still carries them starts normally, but the keys are dropped and an error is logged naming them (since v2.79.1).
-:::
-
 ### Validation
 
 The JSON is parsed and validated against the settings schema (the same one `POST /v1/settings` uses) before EmailEngine connects to anything. Two outcomes are possible:
@@ -185,32 +127,16 @@ Values are coerced the way the API coerces them, so `"notifyText": "true"` is ac
 
 ### Updating Prepared Settings
 
-Prepared settings are applied on every startup, overwriting existing values. To update:
+Change `EENGINE_SETTINGS` and restart EmailEngine. A change made through the API or the admin interface applies at once, but lasts only until the next restart for a key that `EENGINE_SETTINGS` contains. The settings pages mark those fields as managed by `EENGINE_SETTINGS` (since v2.79.8).
 
-1. Update the `EENGINE_SETTINGS` environment variable and restart EmailEngine
-2. Or use the Settings API for runtime changes (will be overwritten on next restart if also defined in `EENGINE_SETTINGS`)
+Only the keys present in the variable are written. Removing a key does not clear its stored value; clear it through the API or the admin interface.
 
-Only the keys present in `EENGINE_SETTINGS` are written. Removing a key from the variable does not clear the stored value; clear it through the API or the admin interface.
-
-Since v2.79.8 EmailEngine records the key list at startup (as the internal `preparedSettingsKeys` setting), and every settings page under **Configuration** marks the fields those keys control as managed by `EENGINE_SETTINGS`, so an operator sees why a saved change does not survive a restart. The list is cleared when the variable is removed.
-
-**Update settings via API:**
-```bash
-curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooks": "https://new-webhook-url.com/webhook",
-    "webhookEvents": ["messageNew", "messageSent"]
-  }'
-```
-
-The response is `{"updated": ["webhooks", "webhookEvents"]}`. To clear the webhook URL, send an empty string (`{"webhooks": ""}`); `webhooks` does not accept `null`.
+For a setting that has an [overriding environment variable](/docs/configuration/settings#settings-an-environment-variable-overrides), such as `queueKeepFailed` and `EENGINE_QUEUE_KEEP_FAILED`, the variable wins over the value `EENGINE_SETTINGS` stores.
 
 ## See Also
 
 - [Prepared Access Tokens](/docs/configuration/prepared-settings/tokens) - Pre-configure API access tokens
 - [Prepared License](/docs/configuration/prepared-settings/license) - Pre-configure license keys
 - [Reset Password](/docs/configuration/reset-password) - Generating the hash for `EENGINE_PREPARED_PASSWORD`
-- [Environment Variables](/docs/configuration/environment-variables) - Complete environment variable reference
-- [Settings API](/docs/api/post-v-1-settings) - Every settings key, its type and default
+- [Environment Variables](/docs/configuration/environment-variables) - The startup configuration, which prepared settings do not cover
+- [Settings Reference](/docs/configuration/settings) - Every settings key, its type and default

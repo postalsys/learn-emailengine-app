@@ -47,26 +47,10 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:32:45.892Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "accountDeleted",
   "data": {
     "account": "user123"
-  }
-}
-```
-
-## Example Payload (Without Service URL)
-
-When no service URL is configured:
-
-```json
-{
-  "serviceUrl": null,
-  "account": "gmail-user456",
-  "date": "2025-10-17T16:45:00.000Z",
-  "event": "accountDeleted",
-  "data": {
-    "account": "gmail-user456"
   }
 }
 ```
@@ -102,33 +86,11 @@ async function handleAccountDeleted(event, headers) {
 }
 ```
 
-## Event Sequence
-
-When an account is deleted, you receive only:
-
-1. **`accountDeleted`** - Account is removed (this event)
+## After the Event
 
 No other events follow, because the account no longer exists. Events for the same account that were still queued when it was deleted are dropped rather than delivered.
 
-### Complete Account Lifecycle
-
-A typical complete account lifecycle includes:
-
-1. **`accountAdded`** - Account is registered
-2. **`authenticationSuccess`** - Account successfully authenticates
-3. **`accountInitialized`** - Initial mailbox sync is complete
-4. *(Account is active, various message and mailbox events may occur)*
-5. **`accountDeleted`** - Account is removed (final event)
-
-## Important Considerations
-
-### Data Already Deleted
-
-When you receive the `accountDeleted` webhook, the account data has already been removed from EmailEngine. [Get Account](/docs/api/get-v-1-account-account) returns a 404 for it. If you need account metadata for cleanup purposes, store it in your own database when the account is created.
-
-### Timing
-
-The webhook is queued as part of the deletion, so it arrives as soon as delivery succeeds. There is no delay between the deletion and the notification other than queue and network time.
+The account data is already gone when the event arrives: [Get Account](/docs/api/get-v-1-account-account) returns a 404 for it. If you need account metadata for cleanup, store it in your own database when the account is created.
 
 ## Related Events
 

@@ -19,27 +19,29 @@ Every request is read from or written to the provider live. A request changing s
 
 ## Endpoints
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/v1/account/{account}/calendars` | List calendars |
-| `POST` | `/v1/account/{account}/calendars` | Create a calendar |
-| `GET` | `/v1/account/{account}/calendar/{calendar}` | Get a calendar |
-| `PUT` | `/v1/account/{account}/calendar/{calendar}` | Update a calendar |
-| `DELETE` | `/v1/account/{account}/calendar/{calendar}` | Delete a calendar and every event in it |
-| `GET` | `/v1/account/{account}/events` | List events of every calendar in a time window |
-| `GET` | `/v1/account/{account}/calendar/{calendar}/events` | List events of one calendar in a time window |
-| `POST` | `/v1/account/{account}/calendar/{calendar}/event` | Create an event |
-| `POST` | `/v1/account/{account}/calendar/{calendar}/event/import` | Import an event from iCalendar |
-| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Get an event |
-| `PUT` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Update an event |
-| `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}` | Delete or cancel an event |
-| `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/rsvp` | Answer an event invitation |
-| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/ics` | Download an event as iCalendar |
-| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | List event attachments |
-| `POST` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachments` | Add an event attachment |
-| `GET` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Download an event attachment |
-| `DELETE` | `/v1/account/{account}/calendar/{calendar}/event/{event}/attachment/{attachment}` | Delete an event attachment |
-| `POST` | `/v1/account/{account}/freebusy` | Check free/busy |
+Every path starts with `/v1/account/{account}`. The links open the reference of each endpoint, with its full schema.
+
+| Request | Description |
+|---------|-------------|
+| [`GET /calendars`](/docs/api/get-v-1-account-account-calendars) | List calendars |
+| [`POST /calendars`](/docs/api/post-v-1-account-account-calendars) | Create a calendar |
+| [`GET /calendar/{calendar}`](/docs/api/get-v-1-account-account-calendar-calendar) | Get a calendar |
+| [`PUT /calendar/{calendar}`](/docs/api/put-v-1-account-account-calendar-calendar) | Update a calendar |
+| [`DELETE /calendar/{calendar}`](/docs/api/delete-v-1-account-account-calendar-calendar) | Delete a calendar and every event in it |
+| [`GET /events`](/docs/api/get-v-1-account-account-events) | List events of every calendar in a time window |
+| [`GET /calendar/{calendar}/events`](/docs/api/get-v-1-account-account-calendar-calendar-events) | List events of one calendar in a time window |
+| [`POST /calendar/{calendar}/event`](/docs/api/post-v-1-account-account-calendar-calendar-event) | Create an event |
+| [`POST /calendar/{calendar}/event/import`](/docs/api/post-v-1-account-account-calendar-calendar-event-import) | Import an event from iCalendar |
+| [`GET /calendar/{calendar}/event/{event}`](/docs/api/get-v-1-account-account-calendar-calendar-event-event) | Get an event |
+| [`PUT /calendar/{calendar}/event/{event}`](/docs/api/put-v-1-account-account-calendar-calendar-event-event) | Update an event |
+| [`DELETE /calendar/{calendar}/event/{event}`](/docs/api/delete-v-1-account-account-calendar-calendar-event-event) | Delete or cancel an event |
+| [`POST /calendar/{calendar}/event/{event}/rsvp`](/docs/api/post-v-1-account-account-calendar-calendar-event-event-rsvp) | Answer an event invitation |
+| [`GET /calendar/{calendar}/event/{event}/ics`](/docs/api/get-v-1-account-account-calendar-calendar-event-event-ics) | Download an event as iCalendar |
+| [`GET /calendar/{calendar}/event/{event}/attachments`](/docs/api/get-v-1-account-account-calendar-calendar-event-event-attachments) | List event attachments |
+| [`POST /calendar/{calendar}/event/{event}/attachments`](/docs/api/post-v-1-account-account-calendar-calendar-event-event-attachments) | Add an event attachment |
+| [`GET /calendar/{calendar}/event/{event}/attachment/{attachment}`](/docs/api/get-v-1-account-account-calendar-calendar-event-event-attachment-attachment) | Download an event attachment |
+| [`DELETE /calendar/{calendar}/event/{event}/attachment/{attachment}`](/docs/api/delete-v-1-account-account-calendar-calendar-event-event-attachment-attachment) | Delete an event attachment |
+| [`POST /freebusy`](/docs/api/post-v-1-account-account-freebusy) | Check free/busy |
 
 `primary` names the account's default calendar wherever a `{calendar}` is expected. IDs come from the provider; URL-encode them in a path.
 
@@ -140,7 +142,19 @@ A time is an object with either `dateTime` or `date`, and an optional `timeZone`
 
 Responses give the instant in UTC in `dateTime`, with the event's own zone in `timeZone`.
 
-When an event is created without an end, a timed event lasts an hour and an all-day event a day. Start and end have to be both dates or both date-times (`400 InvalidEventTimes` otherwise), and an end before the start is refused with the same code.
+When an event is created without an end, a timed event lasts an hour and an all-day event a day. These times are refused with a 400:
+
+- `InvalidEventTimes`: one of start and end is a date and the other a date-time, or the end is before the start.
+- `InvalidDateTime`: a date or date-time that cannot be read.
+- `InvalidTimeZone`: an unknown time zone name.
+
+### Provider differences in stored fields
+
+| Field | Microsoft 365 | Google |
+|-------|---------------|--------|
+| `reminders` | One per event: the first entry is stored, the others are dropped | An event that follows the calendar's default reminders reads as `[]` |
+| `visibility` | Personal and confidential events read as `private` | Confidential events read as `private` |
+| Attendee `role` | `chair` is stored as `required` | `chair` is stored as `required`, and the organizer reads as `chair` |
 
 ### Metadata
 
@@ -277,15 +291,17 @@ To change a series' pattern, update the series itself (or any occurrence with `s
 ## Deleting an event
 
 ```bash
-curl -X DELETE "https://emailengine.example.com/v1/account/example/calendar/primary/event/AAMkAGI2TG93AAA%3D?scope=following&comment=Moved%20to%20next%20week" \
+curl -X DELETE "https://emailengine.example.com/v1/account/example/calendar/primary/event/AAMkAGI2TG93AAA%3D?scope=series&comment=Moved%20to%20next%20week" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
-{ "deleted": true, "id": "AAMkAGI2TG93AAA=" }
+{ "deleted": true, "id": "AAMkAGI2Series=" }
 ```
 
-`scope` works as for updates: one occurrence, this and following (the series is ended before it), or the whole series. When the account organizes a meeting the attendees get a cancellation, as `notify` says. `comment` (up to 2000 characters) is a note included in the cancellation; only Microsoft 365 carries it, Google and CalDAV accounts send the cancellation without it.
+`scope` works as for updates: one occurrence, this and following, or the whole series. `id` in the response is the event that was deleted, which for `scope=series` is the series.
+
+When the account organizes a meeting the attendees get a cancellation, as `notify` says. With `scope=following` they get an update of the series instead, which now ends before the chosen occurrence. `comment` (up to 2000 characters) is a note included in the cancellation. Only Microsoft 365 carries it, and not with `scope=following`; Google and CalDAV accounts send the cancellation without it.
 
 ## Answering an invitation
 
@@ -339,13 +355,14 @@ curl -X POST "https://emailengine.example.com/v1/account/example/freebusy" \
     },
     {
       "address": "bob@example.com",
-      "error": "MailboxNotFound"
+      "error": "notFound",
+      "busy": []
     }
   ]
 }
 ```
 
-On Microsoft 365 and Google the addresses can be other people of the account's organization, as far as the organization shares their availability; an address whose times are not available gets an `error` in its entry. CalDAV accounts report the busy times of the account's own addresses only, computed from its calendars (events marked free, cancelled events and all-day events are left out), and every other address gets an error.
+On Microsoft 365 and Google the addresses can be other people of the account's organization, as far as the organization shares their availability; an address whose times are not available gets an `error` in its entry, with the reason or message the provider gave. CalDAV accounts report the busy times of the account's own addresses only, computed from its calendars (events marked free, cancelled events and all-day events are left out), and every other address gets an error.
 
 ## iCalendar import and export
 

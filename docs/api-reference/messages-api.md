@@ -19,7 +19,7 @@ This page is the reference for the message resource: the fields a message carrie
 | [Retrieve message text](/docs/api/get-v-1-account-account-text-text) | `GET /v1/account/{account}/text/{text}` | `read` / `message` |
 | [Download attachment](/docs/api/get-v-1-account-account-attachment-attachment) | `GET /v1/account/{account}/attachment/{attachment}` | `read` / `message` |
 | [Download raw message](/docs/api/get-v-1-account-account-message-message-source) | `GET /v1/account/{account}/message/{message}/source` | `read` / `message` |
-| List meeting invitations in a message | `GET /v1/account/{account}/message/{message}/invitations` | `read` / `message` |
+| [List meeting invitations in a message](/docs/api/get-v-1-account-account-message-message-invitations) | `GET /v1/account/{account}/message/{message}/invitations` | `read` / `message` |
 | [Upload message](/docs/api/post-v-1-account-account-message) | `POST /v1/account/{account}/message` | `write` / `message` |
 | [Update message](/docs/api/put-v-1-account-account-message-message) | `PUT /v1/account/{account}/message/{message}` | `write` / `message` |
 | [Move a message](/docs/api/put-v-1-account-account-message-message-move) | `PUT /v1/account/{account}/message/{message}/move` | `write` / `message` |
@@ -42,11 +42,8 @@ A listing entry and the message details share one shape; the details add the hea
   "threadId": "thread_abc123",
   "path": "INBOX",
   "date": "2025-01-15T10:30:00.000Z",
-  "flags": ["\\Seen"],
-  "unseen": false,
-  "flagged": false,
-  "answered": false,
-  "draft": false,
+  "flags": ["\\Seen", "\\Answered"],
+  "answered": true,
   "size": 15234,
   "subject": "Meeting Tomorrow",
   "from": {
@@ -73,6 +70,7 @@ A listing entry and the message details share one shape; the details add the hea
       "id": "AAAAAQAACnAy",
       "contentType": "application/pdf",
       "encodedSize": 52341,
+      "size": 38249,
       "embedded": false,
       "inline": false,
       "filename": "document.pdf"
@@ -87,15 +85,15 @@ A listing entry and the message details share one shape; the details add the hea
 |-------|------|-------------|
 | `id` | string | EmailEngine message ID. On IMAP accounts it encodes the folder and UID, so it changes when the message moves |
 | `uid` | number | IMAP UID. IMAP accounts only |
-| `path` | string | Mailbox path. In a listing, present when listing `\All` or another virtual folder; in message details, not returned for Gmail API accounts |
+| `path` | string | Mailbox path. Returned in message details, except for Gmail API accounts. In a listing, only on MS Graph accounts when listing `\All` |
 | `emailId` | string | RFC 8474 Email ID, when the server supports one (Gmail, MS Graph, IMAP servers with `OBJECTID`) |
 | `threadId` | string | RFC 8474 Thread ID, when the server supports one |
 | `date` | string | ISO date string |
 | `flags` | array | IMAP flags |
-| `unseen` | boolean | True if unread |
-| `flagged` | boolean | True if flagged |
-| `answered` | boolean | True if replied to (the `\Answered` flag). IMAP accounts only |
-| `draft` | boolean | True if draft |
+| `unseen` | boolean | `true` if unread. This and the next three are left out when they do not apply, never `false` |
+| `flagged` | boolean | `true` if flagged |
+| `answered` | boolean | `true` if replied to (the `\Answered` flag). IMAP accounts only |
+| `draft` | boolean | `true` if a draft |
 | `size` | number | Message size in bytes. Not returned for MS Graph accounts |
 | `subject` | string | Subject line |
 | `from` | object | Sender address |
@@ -106,7 +104,7 @@ A listing entry and the message details share one shape; the details add the hea
 | `replyTo` | array | Reply-To addresses |
 | `messageId` | string | RFC 5322 Message-ID |
 | `inReplyTo` | string | Message-ID being replied to |
-| `text` | object | Text content metadata; `text.plain` and `text.html` are included when the `textType` parameter asks for them |
+| `text` | object | Text content metadata; `text.plain`, `text.html` or `text.markdown` are included when the `textType` parameter asks for them |
 | `headers` | object | Every header of the message, keyed in lower case, each value an array because a header can repeat. Message details only |
 | `labels` | array | Gmail labels, on Gmail accounts; Outlook categories, on MS Graph accounts. Absent when there are none |
 | `preview` | string | A short plaintext preview, on Gmail API and MS Graph accounts |
@@ -170,7 +168,15 @@ The [`messageNew`](/docs/webhooks/messagenew) webhook carries `otp` only when th
 }
 ```
 
-`encodedSize` reports the size of each MIME part separately, before decoding. `plain` and `html` are present only when `textType` asked for them, `hasMore` says whether `maxBytes` truncated the result, and `webSafe` is set when `webSafeHtml` was requested and `html` has been processed for display. `text.id` is what `GET /v1/account/{account}/text/{text}` takes to fetch the body on its own.
+| Field | Description |
+|-------|-------------|
+| `id` | What `GET /v1/account/{account}/text/{text}` takes to fetch the body on its own |
+| `encodedSize` | The size of each MIME part, before decoding |
+| `plain`, `html` | The text parts of the message. Present when `textType` asked for them |
+| `markdown` | The body as Markdown, in place of `plain` and `html`. Present with `textType=markdown`. Since v2.97.0 |
+| `hasMore` | Whether `maxBytes` truncated the result |
+| `webSafe` | Set when `webSafeHtml` was requested and `html` has been processed for display |
+| `removed` | What `newContentOnly` took out of the rendered body: `quotes` and `signature`, each `true` or `false`. Since v2.97.0 |
 
 **Attachment Object:**
 ```json
@@ -179,6 +185,7 @@ The [`messageNew`](/docs/webhooks/messagenew) webhook carries `otp` only when th
   "contentType": "application/pdf",
   "filename": "document.pdf",
   "encodedSize": 52341,
+  "size": 38249,
   "embedded": false,
   "inline": false,
   "encodedInMessage": false,
@@ -187,7 +194,7 @@ The [`messageNew`](/docs/webhooks/messagenew) webhook carries `otp` only when th
 }
 ```
 
-`encodedSize` is the size as stored in the message, base64 encoded, so the decoded file is roughly three quarters of it. `embedded` marks a part of a `multipart/related` body, `inline` a part meant to be shown in place rather than listed, `encodedInMessage` a part that belongs to an attached `message/rfc822` rather than to the message itself, and `contentId` is what a `cid:` URL in the HTML refers to. `method` is present on iCalendar attachments and carries the calendar method (`REQUEST`, `REPLY`, `CANCEL`); [meeting invitations](#meeting-invitations) reads what such a part says. The attachment endpoint returns the decoded file with its own content type, not a JSON wrapper; see [Attachments](/docs/receiving/attachments).
+`encodedSize` is the size the mail server reports, on IMAP accounts the base64 encoded part, so the decoded file is roughly three quarters of it. `size` (since v2.90.0) is the size of the file itself, as an estimate. `embedded` marks a part of a `multipart/related` body, `inline` a part meant to be shown in place rather than listed, `encodedInMessage` a part that belongs to an attached `message/rfc822` rather than to the message itself, and `contentId` is what a `cid:` URL in the HTML refers to. `method` is present on iCalendar attachments and carries the calendar method (`REQUEST`, `REPLY`, `CANCEL`); [meeting invitations](#meeting-invitations) reads what such a part says. The attachment endpoint returns the decoded file with its own content type, not a JSON wrapper; see [Attachments](/docs/receiving/attachments).
 
 ## Request and Response Conventions
 
@@ -227,7 +234,17 @@ The MCP tools `list_messages`, `search_messages` and `get_thread` always ask for
 
 ### Message details and text
 
-`GET /v1/account/{account}/message/{message}` returns no body unless `textType` is `plain`, `html` or `*`. `maxBytes` caps each body and sets `text.hasMore`; `webSafeHtml=true` returns the HTML processed for display, which also turns on `preProcessHtml` and `embedAttachedImages` unless `embedAttachedImages=false` is sent explicitly; `markAsSeen=true` adds the `\Seen` flag while fetching. `GET /v1/account/{account}/text/{text}` takes `textType`, `maxBytes` and `webSafeHtml` with the `text.id` from the message. See [Web-Safe HTML](/docs/receiving/web-safe-html).
+`GET /v1/account/{account}/message/{message}` returns no body unless one of these query parameters asks for it. `GET /v1/account/{account}/text/{text}`, with the `text.id` of a message, returns only the body and takes the same parameters except the last three; its `textType` defaults to `*`.
+
+| Parameter | Effect |
+|-----------|--------|
+| `textType` | Which body to return: `plain`, `html`, `*` for both, or since v2.97.0 `markdown` for one Markdown rendering made from the web-safe HTML |
+| `maxBytes` | Caps each text part, and sets `hasMore` when it cut something |
+| `webSafeHtml` | `true` returns the HTML [processed for display](/docs/receiving/web-safe-html). On message details it also turns on `preProcessHtml` and `embedAttachedImages`, unless `embedAttachedImages=false` is sent |
+| `newContentOnly` | `true` removes quoted history, signatures and disclaimers from the rendered body, so it needs `webSafeHtml=true` or `textType=markdown` and answers `400` without them. The raw text parts are never changed. Since v2.97.0 |
+| `embedAttachedImages` | `true` replaces `cid:` image references with the images themselves, as data URIs |
+| `preProcessHtml` | `true` sanitizes the HTML and converts plain text to HTML when there is no HTML part |
+| `markAsSeen` | `true` adds the `\Seen` flag while fetching |
 
 ### Meeting invitations
 

@@ -68,7 +68,7 @@ Registering creates the topic and subscription and grants Gmail publish access. 
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Gmail Pub/Sub",
@@ -113,7 +113,7 @@ In the admin interface, select **Cloud Pub/Sub** in the **Connection** card, the
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "gmailService",
@@ -149,7 +149,7 @@ Through the API, set `pubSubApp` with [`PUT /v1/oauth2/{app}`](/docs/api/put-v-1
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/oauth2/AAABkQwXd2kAAAAC" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "googleProjectId": "emailengine-gmail-425411",
@@ -189,7 +189,7 @@ Then check:
   `lastError` is the last setup error (creating the topic or subscription, setting the IAM policy) or a failed token renewal of the service account; its `response` field carries the message, for example `Enable the Cloud Pub/Sub API`. `pubSubError` is the latest error of the pull loop, with `message` and `description`.
 - `gmailWatch.state` of an account in [`GET /v1/account/{account}`](/docs/api/get-v-1-account-account), which is `active` once its watch is registered (see [Watch state](#watch-state)).
 
-[`GET /v1/oauth2/{app}`](/docs/api/get-v-1-oauth-2) of the Pub/Sub application also returns `pubSubTopic`, `pubSubSubscription`, and `pubSubIamPolicy: true` once Gmail's push service has been granted publish access.
+[`GET /v1/oauth2/{app}`](/docs/api/get-v-1-oauth-2-app) of the Pub/Sub application also returns `pubSubTopic`, `pubSubSubscription` and `pubSubIamPolicy`, each present once EmailEngine has created or found the topic and the subscription, and Gmail's push service may publish to the topic.
 
 ## Configuration Reference
 
@@ -205,21 +205,18 @@ Set it under **Integrations** > **OAuth2 Apps**, **Gmail subscriptions** tab, **
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"gmailSubscriptionTtl": 0}'
 ```
 
 A change does not update existing subscriptions at once. The TTL is applied when EmailEngine next writes the subscription: when a Pub/Sub application is created, when one is saved (the existing subscription is patched, unless EmailEngine adopted it rather than creating it; an adopted subscription is never modified), and when an expired subscription is recreated. To apply it now, edit and save each Pub/Sub application. The **Gmail subscriptions** tab shows each subscription's expiration, and **TTL update failed** when patching it did not succeed. The expiration is not part of `GET /v1/pubsub/status`; read it in the Google Cloud console or with `gcloud pubsub subscriptions describe`.
 
-### Generated Pub/Sub Resources
+### Topic and Subscription Names
 
-| Resource | Name | Description |
-|---|---|---|
-| Topic | `projects/{projectId}/topics/ee-pub-{appId}` | Receives the notifications Gmail publishes |
-| Subscription | `projects/{projectId}/subscriptions/ee-sub-{appId}` | Pulled by EmailEngine |
+`googleTopicName` and `googleSubscriptionName` (**Topic name** and **Subscription name**) replace the generated names `ee-pub-{appId}` and `ee-sub-{appId}`. The app form asks for them only when the application is created.
 
-`googleTopicName` and `googleSubscriptionName` (**Topic name** and **Subscription name**) replace the generated names. Deleting the Pub/Sub application deletes the topic and subscription EmailEngine created; adopted ones are left in place. Deleting an account does not touch them.
+Deleting the Pub/Sub application deletes the topic and subscription EmailEngine created; adopted ones are left in place. Deleting an account does not touch them.
 
 ### Required Google Cloud Permissions {#required-google-cloud-permissions}
 
@@ -269,7 +266,7 @@ A [reconnect](/docs/api/put-v-1-account-account-reconnect) re-initializes the ac
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/gmail-user/reconnect" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"reconnect": true}'
 ```

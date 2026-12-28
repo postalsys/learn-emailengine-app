@@ -13,7 +13,7 @@ What has to be in place:
 
 1. **A Google Cloud project** with the Gmail API enabled and the Google Auth Platform configured, with the scopes of the chosen mail level on its Data Access page.
 2. **An OAuth client of the Web application type** whose authorized redirect URIs include EmailEngine's redirect URL, for example `https://emailengine.example.com/oauth`.
-3. **An audience that lets your users in.** Every Gmail scope that reads mail is restricted, so an External app in production has to pass Google's verification with a security assessment; send-only access needs only brand verification. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
+3. **An audience that lets your users in.** Every Gmail scope that reads mail is restricted, so an External app in production has to pass Google's verification with a security assessment. Send-only access needs the verification, but no assessment. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
 4. **Optionally, a Cloud Pub/Sub application** in the same project, for real-time change notifications. Without one, EmailEngine checks each account for changes about every 10 minutes, so webhooks still fire, up to that much later. See [step 3](#step-3-optional-real-time-change-notifications).
 
 ## What EmailEngine Requests
@@ -70,7 +70,7 @@ A stored application whose scope lists match no level shows **Custom** in the Ma
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Gmail API",
@@ -116,7 +116,7 @@ The account flows are the same as for IMAP and SMTP applications; only the appli
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/authentication/form" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user-gmail-account",
@@ -126,13 +126,13 @@ curl -X POST "https://emailengine.example.com/v1/authentication/form" \
   }'
 ```
 
-`type` preselects the application, so the user goes straight to Google; without it the user picks from every listed account type, and with several Google applications listed the hosted form tells them apart only by their **Title in the form**. Send the user to the returned `url`. See [Hosted authentication](/docs/accounts/hosted-authentication).
+`type` preselects the application, so the user goes straight to Google. It is ignored for an application that is not enabled. Without it the user picks from every listed account type, where several Google applications are told apart only by their **Title in the form**. Send the user to the returned `url`. See [Hosted authentication](/docs/accounts/hosted-authentication).
 
 ### Option B: Your Own Authorization Flow
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "gmail-user",
@@ -166,7 +166,7 @@ Register tokens from your own OAuth2 flow with the same Google client, as shown 
 
 ```bash
 curl "https://emailengine.example.com/v1/account/gmail-user" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened):
@@ -198,7 +198,7 @@ EmailEngine renews the access token from the stored refresh token when it is abo
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/account/gmail-user?revoke=required" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ## Troubleshooting
@@ -207,7 +207,7 @@ Problems with the application are shown on its page as a **Failing** badge with 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| "Please enable the Gmail API in your Google Developer Console to use this feature" on the app page (`GMAIL_API_NOT_ENABLED`) | The Gmail API is not enabled in the OAuth client's project | Select the link in the message, or [enable the API](./google-cloud-setup#enable-the-apis); then reconnect the accounts |
+| "Please enable the Gmail API in your Google Developer Console to use this feature" on the app page (`GMAIL_API_NOT_ENABLED`) | The Gmail API is not enabled in the OAuth client's project | [Enable the API](./google-cloud-setup#enable-the-apis), then reconnect the accounts. The same message under the bell icon of the admin interface links to the page where Google enables it |
 | "The current OAuth2 permission scopes are not sufficient" on the app page (`INSUFFICIENT_AUTH_SCOPES`), and some API calls fail | The account was granted a narrower mail level than the operation needs, for example moving a message with **Read only** | Use an operation the level allows, or change the level and have the user sign in again. See the [scopes reference](./gmail-api-scopes) |
 | Saving the application fails with `PubSubProjectMismatch` | The linked Pub/Sub application is in another Google Cloud project | Link a Pub/Sub application of the OAuth client's own project |
 | Saving the application fails with `PubSubProjectMissing` | A Pub/Sub application is linked and `googleProjectId` is not set | Set **Google Cloud project ID** to the `project_id` of the client JSON file |
@@ -225,4 +225,3 @@ For any other failure, read the account's state with [`GET /v1/account/{account}
 - [Gmail Pub/Sub Integration](./gmail-pubsub) - real-time change notifications
 - [Gmail over IMAP and SMTP](./gmail-imap) - the other Gmail connection
 - [Google Service Accounts](./google-service-accounts) - the Gmail API connection without per-user consent, for Workspace mailboxes
-- [Managing Accounts](/docs/accounts/managing-accounts) - deleting accounts and revoking their grants

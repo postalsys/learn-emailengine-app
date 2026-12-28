@@ -177,7 +177,7 @@ For a large mailbox where you do need every folder, the [`imapIndexer`](/docs/ac
 
 ### Stale Primary Connections
 
-New messages in the watched folder are only ever learned from the primary connection, which the periodic resync skips. A server can keep that session alive while its view of the folder stops moving, and nothing in the default configuration notices. Since v2.82.0, `EENGINE_IMAP_STALE_CHECK_INTERVAL` (a duration such as `1h`, off when unset) makes the resync pass check the folder's `UIDNEXT` over the command connection once the primary's own has not moved for that long, and reconnect the primary when the server is ahead on two checks in a row. Set it on an instance where accounts stop reporting new mail until they are reconnected by hand.
+New messages in the watched folder are only ever learned from the primary connection, which the periodic resync skips. A server can keep that session alive while its view of the folder stops moving. The [stale main mailbox check](/docs/configuration/environment-variables#stale-main-mailbox-check) catches that and reconnects the account. It runs by default only for a few providers known to need it, such as Feishu, Lark Mail, 126.com and 163.com; set `EENGINE_IMAP_STALE_CHECK_INTERVAL` to a duration such as `1h` when accounts on another server stop reporting new mail until they are reconnected by hand.
 
 ### Gmail API and Microsoft Graph Accounts
 
@@ -199,7 +199,8 @@ For every new message, the account's thread fetches what the `messageNew` webhoo
 | `notifyHeaders` | `[]` | Headers to include. `*` fetches and stores every header |
 | `notifyAttachments` | `false` | One download per attachment, stored base64-encoded in the queued event |
 | `notifyAttachmentSize` | no limit | Attachments above this size are skipped. Without it, a single large attachment ends up in Redis |
-| `notifyWebSafeHtml` | `false` | HTML sanitising on the account thread, plus a download of the inline images it embeds |
+| `notifyWebSafeHtml` | `false` | HTML sanitizing on the account thread, plus a download of the inline images it embeds |
+| `notifyMarkdown` | `false` | A second rendering of the body on the account thread, stored in the queued event beside the text, up to `notifyTextSize` |
 | `notifyCalendarEvents` | `false` | A download and parse of each calendar attachment |
 | `resolveGmailCategories` | `false` | Up to 7 extra `SEARCH` commands per Gmail inbox message |
 
@@ -220,7 +221,7 @@ Two features run inside the message path and can hold up every account on a thre
 
 ## Queues
 
-Since v2.85.0, an event is queued only when a delivery could send it: nothing is queued while `webhooksEnabled` is off, and the default webhook skips events that `webhookEvents` or `inboxNewOnly` rule out ([custom routes](/docs/webhooks/webhook-routing) decide for themselves). Before that, every event was queued and dropped by the webhook worker. The worker checks the same settings again at delivery, since they can change while a job waits. Queued jobs live in Redis until they are processed and, depending on the [retention settings](#queue-retention), for some time after.
+Webhook deliveries, outgoing messages and exports wait in queues that live in Redis. A job stays there until it is processed and, depending on the [retention settings](#queue-retention), for some time after. [Queue Management](/docs/advanced/queue-management) covers the queues themselves.
 
 ### Webhook Delivery {#webhook-configuration}
 
@@ -252,9 +253,11 @@ EENGINE_WORKERS_WEBHOOKS=8
 EENGINE_NOTIFY_QC=4
 ```
 
-Events can reach your endpoint out of order with any configuration: a failed delivery is retried with exponential backoff (10 attempts by default; the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings change it since v2.86.0) while later events go ahead, and raising either value adds concurrent deliveries on top. Make sure the handler copes with a `messageUpdated` arriving before the `messageNew` for the same message. [Queue management](/docs/advanced/queue-management) covers the retry schedule.
+Events can reach your endpoint out of order with any configuration: a failed delivery is [retried later](/docs/webhooks/overview#delivery-and-retries) while later events go ahead, and raising either value adds concurrent deliveries on top. Make sure the handler copes with a `messageUpdated` arriving before the `messageNew` for the same message.
 
-#### Webhook Handler Best Practices
+One receiver that is slow to answer does not hold up the others for long. A target that keeps a delivery waiting for at least half the timeout is [paused for a while](/docs/webhooks/overview#pauses-for-a-slow-or-busy-receiver) (since v2.84.2), and its deliveries wait in the delayed set.
+
+#### Keep the Webhook Handler Small {#webhook-handler-best-practices}
 
 Keep the handler tiny: write the payload to a queue of your own (Kafka, SQS, Postgres, a job table) in a few milliseconds and return `2xx`, leaving the heavy lifting to downstream workers. That keeps EmailEngine's Redis usage predictable, because a slow endpoint shows up as a growing `notify` queue in Redis memory.
 
@@ -336,15 +339,15 @@ Finished jobs can stay in Redis after they are processed, and on a large instanc
 
 | Setting | Default | What is kept |
 |---------|---------|--------------|
-| `queueKeep` | `0` (initial value from `EENGINE_QUEUE_REMOVE_AFTER`) | Completed jobs per queue, for up to 24 hours |
-| `queueKeepFailed` / `EENGINE_QUEUE_KEEP_FAILED` | `500` | Failed jobs per queue, at least. A higher `queueKeep` raises it |
-| `queueKeepFailedAge` / `EENGINE_QUEUE_KEEP_FAILED_AGE` | `604800` seconds (7 days) | How long failed jobs are kept |
-| `queueKeepFailedContent` / `EENGINE_QUEUE_KEEP_FAILED_CONTENT` | `100` | How many of the most recent failed outgoing messages keep their raw content, so they can be retried. `0` keeps none |
-| `queueKeepFailedContentSize` / `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` | 100 MB | Total size of that retained content |
+| `queueKeep` | `0` | Completed jobs per queue, for up to 24 hours |
+| `queueKeepFailed` | `500` | Failed jobs per queue, at least. A higher `queueKeep` raises it |
+| `queueKeepFailedAge` | 7 days | How long failed jobs are kept |
+| `queueKeepFailedContent` | `100` | How many failed outgoing messages keep their raw content, so they can be retried |
+| `queueKeepFailedContentSize` | 100 MB | Total size of that content |
 
-The four failed-job limits are runtime settings, under **Configuration** > **General** > **Queue management** or through the settings API. The matching environment variable wins over the setting when it is set, and the settings page then marks the field and does not save a value for it. The export queue keeps no finished jobs at all; an export's outcome is on its account page.
+They are runtime settings, on the **Queue management** card of **Configuration** > **General**. [Retention](/docs/advanced/queue-management#enable-job-retention) describes each, with the environment variables that override them.
 
-Failed jobs are the ones to budget for. While a webhook endpoint is down, every event fails after its retries, and 500 failed `messageNew` jobs each carrying 2 MB of text hold about 1 GB of Redis memory. Size the failed job limit against [`notifyTextSize`](#reducing-per-message-work) and the Redis memory you have. See [Queue management](/docs/advanced/queue-management).
+Failed jobs are the ones to budget for. While a webhook endpoint is down, every event fails after its retries, and 500 failed `messageNew` jobs each carrying 2 MB of text hold about 1 GB of Redis memory. Size the failed job limit against [`notifyTextSize`](#reducing-per-message-work) and the Redis memory you have.
 
 ## API Workers
 
@@ -418,7 +421,7 @@ These installs run on whichever Node.js version is installed, and do not set `--
 ```bash
 docker run -d \
   --name emailengine \
-  -p 3000:3000 \
+  -p 127.0.0.1:3000:3000 \
   -e EENGINE_REDIS="redis://redis-host:6379/8" \
   -e NODE_OPTIONS="--max-semi-space-size=16 --max-old-space-size=6144" \
   postalsys/emailengine:v2
@@ -447,8 +450,7 @@ Redis is EmailEngine's only data store, and its latency is added to nearly every
 1. **Keep Redis close.** Same host or same LAN. Cross-region Redis puts tens of milliseconds on every mailbox operation and is not a workable setup
 2. **Budget 1-2 MiB per account** and provision twice that, so snapshots and growth have room. Queued and retained jobs come on top; see [Queue retention](#queue-retention)
 3. **Never use an `allkeys-*` eviction policy.** EmailEngine needs everything it stores. `noeviction` is the setting to use; `GET /v1/stats` reports a warning when it is not
-4. **Leave `tcp-keepalive` at its default.** Setting it to `0` leads to half-open connections after network hiccups
-5. **Watch `redis_evicted_keys_total` and `redis_memory_used_bytes`** in the [metrics](/docs/advanced/monitoring#redis-metrics); evictions mean data loss
+4. **Watch `redis_evicted_keys_total` and `redis_memory_used_bytes`** in the [metrics](/docs/advanced/monitoring#redis-metrics); evictions mean data loss
 
 ## Logging
 
@@ -465,12 +467,12 @@ Per-account logs are a separate cost. With the `logs` setting's `all` option on,
 A configuration for a medium deployment of around 500 accounts:
 
 ```bash
-# Listener
-EENGINE_HOST=0.0.0.0
+# Listener, behind a reverse proxy on the same host
+EENGINE_HOST=127.0.0.1
 EENGINE_PORT=3000
 
 # Redis
-EENGINE_REDIS=redis://redis.internal:6379
+EENGINE_REDIS=redis://redis.internal:6379/8
 
 # Account workers: 8 threads, about 60 accounts each, paced startup
 EENGINE_WORKERS=8
@@ -495,7 +497,7 @@ The per-message settings are runtime settings rather than environment variables.
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
-  -H "Authorization: Bearer TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"notifyText": true, "notifyTextSize": 65536}'
 ```
@@ -539,12 +541,12 @@ Beyond what one instance can carry, split the accounts across fully independent 
 
 ```bash
 # Instance A
-EENGINE_REDIS=redis://redis-a:6379
+EENGINE_REDIS=redis://redis-a:6379/8
 EENGINE_PORT=3000
 EENGINE_SETTINGS='{"serviceUrl":"https://ee-a.example.com"}'
 
 # Instance B
-EENGINE_REDIS=redis://redis-b:6379
+EENGINE_REDIS=redis://redis-b:6379/8
 EENGINE_PORT=3001
 EENGINE_SETTINGS='{"serviceUrl":"https://ee-b.example.com"}'
 ```
@@ -560,19 +562,17 @@ https://ee-b.example.com/oauth
 
 Your application must keep the account-to-shard mapping, route every request accordingly, and handle an instance outage itself. This is considerably more to operate than one larger instance; scale vertically first.
 
-## Monitoring and Metrics
+## Measuring a Change {#monitoring-and-metrics}
 
-The figures to watch while tuning, all available from the [Prometheus endpoint](/docs/advanced/monitoring#prometheus-metrics):
+The figures to compare before and after a change come from the [Prometheus endpoint](/docs/advanced/monitoring#prometheus-metrics):
 
-- **Accounts by state** - `imap_connections{status}`, to see how long warm-up takes and whether accounts drop. Accounts not yet assigned to a thread are counted as `disconnected`
-- **Queue depth** - `queue_size{queue, state}`. Filter on `state="waiting"` for jobs not started yet, or sum over `state`. `queue="notify"` sizes the webhook workers, `queue="submit"` the submit workers
-- **Webhook request time** - `webhook_req`, a histogram in milliseconds
-- **Thread health** - `thread_event_loop_delay_max_seconds{type, thread}` (since v2.85.0) for a thread whose event loop is falling behind, `unresponsive_workers`, and `thread_starts` rising without a restart of the instance, which means threads are being replaced
-- **Redis memory, latency and evictions** - `redis_memory_used_bytes`, `redis_latency`, `redis_evicted_keys_total`
+- **`imap_connections{status}`** - accounts by state: how long warm-up takes, and whether accounts drop. Accounts not yet assigned to a thread count as `disconnected`
+- **`queue_size{queue, state="waiting"}`** - jobs not started yet. `notify` sizes the webhook workers, `submit` the submit workers
+- **`webhook_req`** - the time your webhook endpoint takes, as a histogram in milliseconds
+- **`thread_event_loop_delay_max_seconds{type, thread}`** - a thread whose event loop is falling behind. `thread_starts` rising without a restart of the instance means threads are being replaced
+- **`redis_memory_used_bytes`, `redis_latency` and `redis_evicted_keys_total`** - the state of Redis
 
-The default Node.js metrics (`nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds` and the rest) describe the main thread only. The **Workers** page (`/admin/internals`) shows the heap in use and the longest event loop delay per thread.
-
-`GET /health` answers without authentication once every account worker is up and Redis answers a write and read; it does not look at account states. `GET /v1/stats` returns the account state counts and queue depths as JSON. Both are described on [Monitoring](/docs/advanced/monitoring#health-check-endpoints).
+The `nodejs_*` metrics describe the main thread only. For the heap of each thread, use `thread_heap_used_bytes` or the **Workers** page.
 
 ## Performance Troubleshooting
 
@@ -617,19 +617,21 @@ The default Node.js metrics (`nodejs_heap_size_used_bytes`, `nodejs_eventloop_la
 1. An account thread is terminated for missing heartbeats (`Worker critically unresponsive, restarting` in the log), and all its accounts reconnect. The log line names the thread's account count and its last event loop reading
 2. A thread runs out of heap (`Worker thread error` with `ERR_WORKER_OUT_OF_MEMORY`)
 3. Individual accounts failing to connect or authenticate
+4. A mail server, or a proxy in front of it, that closes idle connections early
 
 **Solutions:**
-- Shorten or remove slow [webhook route](#webhook-routes-and-ai-processing) functions
+- Replace the scripts of [webhook routes](#webhook-routes-and-ai-processing) with the event filter
 - Raise `EENGINE_WORKERS` so fewer accounts reconnect with each restart
 - Check the per-thread heap on the **Workers** page and see [Node.js heap](#nodejs-heap)
 - For individual accounts, look at the account's [per-account log](/docs/advanced/logging#per-account-logs)
+- Idle connections that a server drops need no action in most cases: after two such drops, EmailEngine restarts IDLE on that account often enough to keep the connection open (per account since v2.96.1). The `imap_learned_idle_accounts` metric counts the accounts it applies to. To set the interval yourself, use the account's `imap.maxIdleTime`, in milliseconds
 
 ### Slow Webhook Processing
 
 **Possible causes:**
 1. The webhook endpoint is slow
 2. Not enough webhook workers for the event rate
-3. Per-message work or route functions delaying events before they are queued
+3. Per-message work or route scripts delaying events before they are queued
 4. Network problems between EmailEngine and the endpoint
 
 **Solutions:**
@@ -659,5 +661,3 @@ The default Node.js metrics (`nodejs_heap_size_used_bytes`, `nodejs_eventloop_la
 - [Queue management](/docs/advanced/queue-management) - Retries, retention and concurrency for the queues
 - [Settings reference](/docs/configuration/settings) - The runtime settings named on this page
 - [IMAP indexers](/docs/accounts/imap-indexers) - The cheapest lever on a large account count
-- [Logging](/docs/advanced/logging) - Log levels and per-account logs
-- [Environment variables](/docs/configuration/environment-variables#worker-threads) - Where the worker counts are set

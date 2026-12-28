@@ -23,7 +23,7 @@ An automation platform or a chat service connects to EmailEngine in two directio
 Neither direction needs code. A route is configured with an event filter, which is plain data that EmailEngine evaluates itself: event types, accounts, folders and conditions on the payload select the events, and the whole payload, a list of fields or a JSON template is delivered.
 
 :::info[Filter and map scripts are deprecated]
-Routes created before v2.92.0 may still run JavaScript filter and map functions. These are deprecated, and they stop running after July 1, 2027 (2027-07-01). Conditions replace the filter function, and selected fields or a JSON template replace the map function. [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert a route.
+Routes created before v2.92.0 may still run JavaScript filter and map functions, which stop running after July 1, 2027 (2027-07-01). [Moving from scripts to the event filter](/docs/webhooks/webhook-routing#moving-from-scripts-to-the-event-filter) shows how to convert such a route.
 :::
 
 ## Choosing What a Route Sends
@@ -123,6 +123,8 @@ Posts every bounce to a Discord channel.
 
 ![The What to send card with a Discord embed template](/img/screenshots/webhooks/webhook-route-discord.png)
 
+In the admin form, the event is **Bounce received** under **Sending**; **Message bounced** there is `messageFailed`.
+
 Discord refuses a message whose embed fields exceed its length limits, and a recipient address or a bounce reason can be of any length, so each value is truncated. `allowed_mentions` with an empty `parse` list keeps an `@everyone` in the text from notifying the channel. The [messageBounce](/docs/webhooks/messagebounce) page lists the other fields a bounce carries, such as `data.response.status` and `data.messageId`.
 
 ### Microsoft Teams
@@ -168,13 +170,13 @@ Starts a Zap for each new Inbox message that mentions an invoice or a receipt an
 - `eventId` becomes the `X-EE-Wh-Event-Id` header and is removed from the body. Every retry of an event carries the same ID, so a workflow can deduplicate on it.
 - A later Zap step downloads the PDF from EmailEngine with the attachment `id` from `data.attachments`, see [Calling the API from a Workflow](#calling-the-api-from-a-workflow).
 
-Zapier learns the fields of the trigger from a delivery it has received, so let one matching message arrive before mapping the fields in later steps.
+Zapier learns the fields of the trigger from a delivery it has received. [Send it a sample](#testing-a-route) from the route form, or let one matching message arrive, before mapping the fields in later steps.
 
 ### Make: Log New Mail to a Spreadsheet
 
 1. In Make, start a scenario with the **Webhooks** > **Custom webhook** module, add a webhook and copy its address
 2. Create a route with `"events": ["messageNew"]`, the folders and conditions you need, and either the whole payload or the fields the scenario uses
-3. Let one matching message arrive, so Make determines the data structure from it, then map `data.subject`, `data.from.address` and the other fields into the spreadsheet module
+3. [Send a sample event](#testing-a-route) or let one matching message arrive, so Make determines the data structure from it, then map `data.subject`, `data.from.address` and the other fields into the spreadsheet module
 
 ### n8n: Branch on the Event
 
@@ -189,7 +191,7 @@ One route with several event types and a branch in the workflow keeps the setup 
 A platform's webhook URL is a secret: anyone who knows it can post to the workflow. Two checks let the workflow tell EmailEngine's deliveries from anything else:
 
 - **A custom header.** Add a header such as `X-Workflow-Secret: <long random value>` under **Custom request headers** in the route form (`customHeaders` in the API), and let the first step of the workflow stop when the header is missing or different. Every delivery of the route carries its own headers, and only those.
-- **The signature.** Every delivery carries `X-EE-Wh-Signature`, an HMAC of the body with the `serviceSecret` setting. Verifying it needs a step that can compute an HMAC, such as a code step; see [Verify webhook authenticity](/docs/webhooks/overview#verify-webhook-authenticity).
+- **The signature.** Every delivery carries `X-EE-Wh-Signature`, an HMAC of the body with the `serviceSecret` setting. Verifying it needs a step that can compute an HMAC, such as a code step; see [Create a Webhook Handler](/docs/webhooks/overview#create-a-webhook-handler).
 
 ## Calling the API from a Workflow
 
@@ -225,7 +227,7 @@ Body:    {"reference": {"message": "{data.id from the trigger}", "action": "repl
 </TabItem>
 </Tabs>
 
-With `reference`, EmailEngine fills in the recipient, the subject and the threading headers from the original message. The response carries a `queueId`, and the outcome arrives later as a `messageSent`, `messageDeliveryError` or `messageFailed` event. See [Sending Replies and Forwards](/docs/sending/replies-forwards#replying-to-emails) for the other `reference` options.
+With `reference`, EmailEngine fills in the recipient, the subject and the threading headers from the original message. The message is queued, and the outcome arrives later as a `messageSent`, `messageDeliveryError` or `messageFailed` event. See [Sending Replies and Forwards](/docs/sending/replies-forwards#replying-to-emails) for the other `reference` options.
 
 Other calls a workflow commonly makes:
 
@@ -252,12 +254,14 @@ Conditions are combined with AND, and the values of one condition are alternativ
 
 ## Testing a Route
 
-- **Before saving**, expand **Test the filter with a sample event** at the bottom of the route form. Pick an example event, edit its payload to match the case you want to try, and click **Run test**. EmailEngine runs the filter on the server without sending anything, and shows the body the receiver would get, or why the event is skipped:
+1. At the bottom of the route form, expand **Test the filter with a sample event**. Pick an example event, edit its payload to match the case you want to try, and click **Run test**. EmailEngine shows the body the receiver would get, or why the event is skipped:
 
-  ![The filter test: the Slack route's body rendered for an example messageNew event](/img/screenshots/webhooks/webhook-route-filter-test.png)
+   ![The filter test: the Slack route's body rendered for an example messageNew event](/img/screenshots/webhooks/webhook-route-filter-test.png)
 
-- **Reachability**: [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api/post-v-1-webhookroutes-webhookroute-webhookroute-test) posts a signed `test` event, with the route's custom headers, to the route's target and reports whether the receiver answered with a 2xx status. The test event is not passed through the route's template, so a chat service may refuse it; it shows that the URL and the headers work.
-- **After an event**: the route page shows how many events the route has sent and links to its failed and waiting deliveries in the webhook queue.
+2. Click **Send this body to the target URL** (since v2.97.0) to post that body to the platform. This shows whether Slack or Discord accepts the format, and gives Zapier, Make and n8n a request to learn the fields from. The result says whether the platform answered with a `2xx` status.
+3. After real events, the route page shows how many times the route was triggered and links to its failed and waiting deliveries.
+
+Over the API, [`POST /v1/webhookRoutes/webhookRoute/{webhookRoute}/test`](/docs/api-reference/webhooks-api#test-webhook-route) with `{ "event": "messageNew" }` sends a sample event through the route's fields or template. Without `event` it posts a plain `test` event that is not shaped by the route, which a chat service may refuse. [`check`](/docs/api-reference/webhooks-api#check-a-route-filter) tells what the filter selects without sending anything.
 
 [Troubleshooting](/docs/webhooks/webhook-routing#troubleshooting) on the routes page covers a route that does not fire or delivers an unexpected body.
 

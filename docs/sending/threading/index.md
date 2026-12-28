@@ -6,7 +6,13 @@ description: How email threading works, which headers drive it, which backends g
 
 # Email Threading
 
-Email threading groups related messages into a conversation. Mail clients decide what belongs together from the `Message-ID`, `In-Reply-To`, and `References` headers, and some mail servers additionally assign a thread identifier that EmailEngine exposes as `threadId`. This page explains the headers and identifiers involved; the three pages under it each own one part of the subject.
+Email threading groups related messages into a conversation. Mail clients decide what belongs together from the `Message-ID`, `In-Reply-To`, and `References` headers, and some mail servers additionally assign a thread identifier that EmailEngine exposes as `threadId`. This page explains the headers and the identifiers. The pages under it cover the rest:
+
+| Page | Read it to find out |
+|------|---------------------|
+| [Provider support](/docs/sending/threading/provider-support) | Whether an account's messages have a `threadId`, and whether one request can search the whole account |
+| [Searching thread messages](/docs/sending/threading/searching-threads) | How to get every message of a conversation |
+| [Sending threaded messages](/docs/sending/threading/sending-threaded) | How to keep a sequence of messages that you send in one conversation |
 
 ## Quick Start
 
@@ -14,7 +20,7 @@ Use the `reference` field of the submit API and EmailEngine sets `In-Reply-To` a
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "reference": {
@@ -87,7 +93,7 @@ References: <original@example.com> <reply1@example.com> <reply2@example.com>
 - Each ID in angle brackets
 - Oldest first, newest last
 
-When you use `reference`, EmailEngine builds this header from the referenced message's `References` (or its `In-Reply-To` when it has none) followed by its `Message-ID`, adding missing angle brackets and removing duplicates. Since v2.82.0 a chain longer than 21 entries is cut to the thread root plus the 20 most recent IDs; before that there was no upper bound. The derived chain replaces a `references` header given in the same call. Without `reference`, a `references` header you set yourself is sent as written.
+When you use `reference`, EmailEngine builds this header from the referenced message's `References` (or its `In-Reply-To` when it has none) followed by its `Message-ID`, adding missing angle brackets and removing duplicates. Since v2.82.0 a chain longer than 21 entries is cut to the thread root plus the 20 most recent IDs; before that there was no upper bound. Leave the header out of `headers` in such a call. Without `reference`, a `references` header you set yourself is sent as written.
 
 ## Threading Challenges
 
@@ -156,14 +162,14 @@ To get the messages of one thread, ask the [conversation endpoint](/docs/api/get
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/thread/1759349012996310407" \
-  -H "Authorization: Bearer <token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 On older versions, search with `threadId` in the `search` object instead. The `path` query parameter is required:
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/search?path=INBOX" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "search": {
@@ -192,34 +198,6 @@ See [Searching threads](/docs/sending/threading/searching-threads) for the endpo
   }
 }
 ```
-
-## Threading Documentation
-
-### [Provider-Specific Threading](/docs/sending/threading/provider-support)
-
-How each backend behaves:
-
-- Gmail over IMAP and the Gmail API: thread IDs and the `\All` folder
-- Microsoft 365 over the Graph API: conversation IDs and the `\All` folder
-- Microsoft 365 over IMAP: no thread IDs
-- Yahoo, AOL, and other OBJECTID servers: thread IDs, but no `\All` folder
-- Other IMAP servers: no thread IDs
-
-### [Searching Thread Messages](/docs/sending/threading/searching-threads)
-
-Retrieving every message in a conversation:
-
-- One search against `\All` where the backend has it
-- One search per folder where it does not
-- Building a thread from headers when the server assigns no `threadId`
-
-### [Sending Threaded Messages](/docs/sending/threading/sending-threaded)
-
-Keeping a sequence you send in one conversation:
-
-- Setting `messageId` and extending `References` with each message
-- When to use `reference` instead
-- Detecting a `Message-ID` the sending server rewrote
 
 ## See Also
 

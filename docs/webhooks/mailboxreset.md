@@ -65,13 +65,13 @@ Both mean the same thing for your application: the message IDs you previously st
 
 ## Example Payload
 
-### IMAP Account - Inbox Reset
+### Changed UIDVALIDITY
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:22:33.456Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "INBOX",
   "specialUse": "\\Inbox",
   "event": "mailboxReset",
@@ -79,28 +79,8 @@ Both mean the same thing for your application: the message IDs you previously st
     "path": "INBOX",
     "name": "INBOX",
     "specialUse": "\\Inbox",
-    "uidValidity": "1697556153",
-    "prevUidValidity": "1695234567",
-    "reason": "uidValidityChange"
-  }
-}
-```
-
-### Custom Folder Reset
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "support-inbox",
-  "date": "2025-10-17T15:45:12.789Z",
-  "path": "Support/Tickets",
-  "event": "mailboxReset",
-  "data": {
-    "path": "Support/Tickets",
-    "name": "Tickets",
-    "specialUse": false,
-    "uidValidity": "1697560312",
-    "prevUidValidity": "1690234567",
+    "uidValidity": "1797330256",
+    "prevUidValidity": "1734258256",
     "reason": "uidValidityChange"
   }
 }
@@ -114,14 +94,14 @@ When the stored index was missing, there is no previous UIDVALIDITY to report an
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "recovered-account",
-  "date": "2025-10-17T16:30:00.000Z",
+  "date": "2026-12-15T12:30:00.000Z",
   "path": "Archive/2024",
   "event": "mailboxReset",
   "data": {
     "path": "Archive/2024",
     "name": "2024",
     "specialUse": false,
-    "uidValidity": "1697564200",
+    "uidValidity": "1797334200",
     "reason": "syncStateLost"
   }
 }
@@ -154,15 +134,6 @@ async function handleMailboxReset(event) {
 
 ## Important Considerations
 
-### What UIDVALIDITY Means
-
-UIDVALIDITY is an IMAP concept that guarantees message UID uniqueness within a mailbox. When UIDVALIDITY changes:
-
-- All previously assigned UIDs become invalid
-- You cannot rely on old UID-to-message mappings
-- A full folder resync is required to rebuild the message list
-- Any cached message data keyed by UID should be discarded
-
 ### What EmailEngine Does on a Reset
 
 When EmailEngine detects a UIDVALIDITY change, or finds its index for the folder missing, it:
@@ -178,17 +149,9 @@ Messages that arrive after the reset are reported with `messageNew` as usual. No
 
 EmailEngine's message IDs (the `id` field on messages and in message events) are derived from the folder and the UID, so a reset invalidates them along with the UIDs. Match on the `Message-ID` header if you need to relate messages across a reset.
 
-### Rare But Important
+### How Often to Expect It
 
-UIDVALIDITY changes are relatively rare in normal operation. Common causes include:
-
-- Mail server migration
-- Database repairs or corruption recovery
-- Server software updates that reset counters
-- Mailbox import and export operations
-- Administrative maintenance
-
-Frequent resets on one account point at a server that reassigns UIDVALIDITY on every folder open, which is a server problem rather than something the handler can work around.
+A reset is rare in normal operation. A server assigns a new UIDVALIDITY when a mailbox is migrated, repaired, restored or imported, and sometimes after a software update. Frequent resets on one account point at a server that reassigns UIDVALIDITY on every folder open, which is a server problem rather than something the handler can work around.
 
 ## Related Events
 

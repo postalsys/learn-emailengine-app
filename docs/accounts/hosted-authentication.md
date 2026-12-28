@@ -1,95 +1,25 @@
 ---
 title: Hosted Authentication
 sidebar_position: 9
-description: Use EmailEngine's hosted authentication forms to let users connect their email accounts via OAuth2
+description: Let users connect their own mailbox on a page that EmailEngine hosts, by signing in with Google, Microsoft or Mail.ru or by entering an IMAP password
 ---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
 # Hosted Authentication
 
-EmailEngine's hosted authentication feature is a web interface for connecting email accounts, either through an OAuth2 sign-in (Gmail, Outlook, Mail.ru) or with an IMAP and SMTP password. Instead of handling OAuth2 flows or server settings in your application, you redirect users to EmailEngine's authentication form, where they complete the setup.
+EmailEngine hosts a setup form where users connect their own mailbox, by signing in with Google, Microsoft or Mail.ru, or by entering an email password for IMAP and SMTP. Your application asks EmailEngine for a link to the form and sends the user there. EmailEngine runs the OAuth2 flow or finds the mail server settings, stores the credentials, registers the account, and sends the user back to your application.
 
-## Overview
+Use it when a person is present to connect the mailbox and you do not want to build that flow yourself. For unattended registration use [`POST /v1/account`](/docs/accounts/managing-accounts#adding-accounts), and to keep the credentials in your own application use an [authentication server](/docs/accounts/authentication-server).
 
-### What is Hosted Authentication?
+The OAuth2 sign-in buttons come from the [OAuth2 applications](/docs/accounts/oauth2-setup) registered in EmailEngine. Without any, the form asks for an IMAP password.
 
-Hosted authentication is EmailEngine's built-in web interface for account setup. It provides:
-
-**Pre-built OAuth2 flows:**
-- Sign in with Google button
-- Sign in with Microsoft button
-- Automatic OAuth2 token management
-- User-friendly consent screens
-
-**Automatic account registration:**
-- Creates account in EmailEngine
-- Stores OAuth2 tokens securely
-- Connects to IMAP/SMTP or API
-- Returns user to your application
-
-**No OAuth2 code required:**
-- EmailEngine handles the OAuth2 exchange
-- Your app only generates a form URL
-- User completes authentication
-- EmailEngine redirects back with results
-
-### When to Use Hosted Authentication
-
-**Good use cases:**
-
-- **Quick integration** - Get OAuth2 working in minutes
-- **Standard flows** - Gmail and Outlook OAuth2
-- **User-facing setup** - Let users connect their own accounts
-- **No OAuth2 expertise** - Don't want to build OAuth2 flows
-
-**Not suitable for:**
-
-- **Backend automation** - Use direct API registration with tokens
-- **Custom OAuth2 flows** - Use authentication server instead
-- **Headless systems** - No user interaction available
-
-:::tip[Alternative Approaches]
-- For custom OAuth2 management: [Authentication Server](/docs/accounts/authentication-server)
-- For direct API registration: [Managing Accounts](/docs/accounts/managing-accounts)
-- For OAuth2 setup details: [OAuth2 Setup Guide](/docs/accounts/oauth2-setup)
-:::
-
-## How It Works
-
-### Authentication Flow
-
-```mermaid
-flowchart TD
-    A[Your app generates authentication URL] --> B[User redirects to EmailEngine form]
-    B --> C[User clicks 'Sign in with Google/Microsoft']
-    C --> D[Provider OAuth2 consent screen]
-    D --> E[User grants permissions]
-    E --> F[EmailEngine receives tokens]
-    F --> G[EmailEngine creates account]
-    G --> H[User redirects back to your app]
-```
-
-### Step-by-Step Process
-
-1. **Your application** calls EmailEngine API to generate form URL
-2. **EmailEngine** returns unique authentication URL
-3. **Your application** redirects user to this URL
-4. **User** sees EmailEngine's authentication form
-5. **User** clicks provider button (Google/Microsoft)
-6. **Provider** shows consent screen
-7. **User** grants permissions
-8. **EmailEngine** receives OAuth2 tokens
-9. **EmailEngine** creates and connects account
-10. **EmailEngine** redirects user back to your application
-
-## Generating Authentication Forms
-
-### Basic Form Generation
-
-Generate a form URL for a user:
+## Generating a Link
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -99,102 +29,33 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
   }'
 ```
 
-**Response:**
-
 ```json
 {
-  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlcjEyMyIsImVtYWlsIjoiam9obkBnbWFpbC5jb20iLCJuYW1lIjoiSm9obiBEb2UiLCJyZWRpcmVjdFVybCI6Imh0dHBzOi8vbXlhcHAuY29tL3NldHRpbmdzIn0"
+  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlcjEyMyIsImVtYWls&sig=AdqUeyHYQV0BEIwTvcA7tmuBvqD9tv1L"
 }
 ```
 
-Direct the user to this URL to begin authentication. The URL is single-use and expires one day after it was generated (set by the `EENGINE_FORM_TTL` environment variable, default `1d`); a visit after the setup has completed, or after expiry, gets an "Invalid or expired account setup URL" error page. Generate a new URL for every attempt.
+Redirect the user to `url`. A link sets up one account: it can be opened again until a setup completes, and stops working after that, or one day after it was generated ([`EENGINE_FORM_TTL`](/docs/configuration/environment-variables)). The page then says "This setup link isn't valid or has expired. Ask for a new link to continue."
+
+EmailEngine builds the link from the **Service URL** set under **Configuration** > **General** (the `serviceUrl` setting). While that is not set, the request fails with HTTP 409 and the code `MissingServiceURLSetup`.
 
 ### Request Parameters
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `account` | No | Account ID. If not provided or `null`, a unique ID is generated automatically. If an existing account ID is provided, that account is re-authorized and its settings updated, see [Re-authorizing an existing account](#re-authorizing-an-existing-account) |
-| `email` | No | Pre-fill email address on form |
-| `expectedEmail` | No | Restrict the form to a single address - setup is rejected if the user authenticates as someone else |
-| `name` | No | Pre-fill display name on form |
-| `type` | No | Pre-select the account type: `"imap"` or an OAuth2 application ID (skips the selection screen). A link minted with `"imap"` also skips the offer to sign in with Google or Microsoft, see [What Users See](#what-users-see) |
-| `skipServerSettings` | No | Defaults to `true` since v2.81.0: the mail server settings step is skipped when the IMAP and SMTP settings can be both discovered and verified from the address and password the user enters. Send `false` to always show the step. IMAP path only, see [Skipping the Server Settings Step](#skipping-the-server-settings-step) |
-| `delegated` | No | Register the account as a shared mailbox. Microsoft 365 OAuth2 only |
-| `notifyFrom` | No | Only emit webhooks for messages received after this date. Defaults to the moment the account is created. IMAP only |
-| `subconnections` | No | Folders to watch on their own connection, for immediate notifications |
-| `path` | No | Restrict which folders the account syncs at all |
-| `redirectUrl` | Yes | Where to send user after completion |
+| `redirectUrl` | Yes | Absolute URL where the user is sent after the setup |
+| `account` | No | Account ID. Left out or `null`, a unique ID is generated. An existing ID [re-authorizes that account](#re-authorizing-an-existing-account) |
+| `name` | No | Display name of the account, pre-filled on the form |
+| `email` | No | Email address, pre-filled on the form and on the provider's sign-in page. The user can choose another one |
+| `expectedEmail` | No | The only address the setup accepts. See [Requiring a Specific Address](#requiring-a-specific-address) |
+| `type` | No | `imap`, or the ID of an OAuth2 application, to [skip the choice of provider](#skipping-the-provider-choice) |
+| `skipServerSettings` | No | `true` by default: the mail server settings are not shown when EmailEngine can find and verify them itself. See [Skipping the Server Settings Step](#skipping-the-server-settings-step) |
+| `delegated` | No | Registers a [Microsoft 365 shared mailbox](#shared-mailboxes) |
+| `path` | No | Folders to sync, as in [path filtering](/docs/accounts/managing-accounts#configure-path-filtering) |
+| `subconnections` | No | Folders to watch in real time, as in [sub-connections](/docs/accounts/managing-accounts#enable-sub-connections). Applied when the user connects with a password; set it with [`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account) for an account that signed in with OAuth2 |
+| `notifyFrom` | No | Send webhooks only for messages received after this date. Defaults to the time the account is created. IMAP only |
 
-`notifyFrom`, `subconnections`, and `path` are applied to the account the form creates, which saves an update call after the redirect.
-
-### Skipping Account Type Selection
-
-Use the `type` parameter to bypass the account type selection screen and send users directly to the authentication flow:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "email": "john@gmail.com",
-    "type": "AAABhaBPHsc",
-    "redirectUrl": "https://myapp.com/settings"
-  }'
-```
-
-**Values for `type`:**
-
-| Value | Effect |
-|-------|--------|
-| `"imap"` | Direct to manual IMAP/SMTP configuration form |
-| OAuth2 App ID | Direct to that provider's OAuth2 authorization page |
-
-The OAuth2 App ID (Provider ID) is visible in EmailEngine's **Integrations** > **OAuth2 Apps** settings page. This is EmailEngine's internal ID for the OAuth2 application, not the provider's client ID.
-
-:::tip[Better User Experience]
-Using the `type` parameter provides a smoother experience - users go directly to Google or Microsoft authorization without seeing an intermediate selection screen.
-:::
-
-### Skipping the Server Settings Step
-
-On the IMAP path the form asks for the email address and password. Up to v2.80.1 it then always showed a second page with the discovered IMAP and SMTP settings for the user to review. Since v2.81.0 a link minted through this endpoint skips that page whenever EmailEngine can both discover the settings and verify them with the password the user entered: the user sees a page that checks the connection and is redirected to `redirectUrl` once the account is created. `skipServerSettings` defaults to `true`, so a link that should always show the settings page has to say so:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_EMAILENGINE_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "email": "john@example.com",
-    "type": "imap",
-    "skipServerSettings": false,
-    "redirectUrl": "https://myapp.com/settings"
-  }'
-```
-
-Links minted before v2.81.0, and the setup the admin interface starts from **Add account**, keep showing the settings page.
-
-**When the step is still shown:**
-
-- Autodiscovery did not return both an IMAP and an SMTP server for the address
-- Autodiscovery returned settings that are incomplete for account creation
-- The connection check failed, for example because the password was wrong or the provider requires an app password
-
-In each of those cases the user is handed the ordinary server settings form, prefilled with whatever was discovered, so the setup continues rather than failing. The skip removes a step that would have been a formality; it never ends the setup on its own, and it never creates an account from settings that were not verified.
-
-:::note[IMAP path only]
-`skipServerSettings` has no effect on OAuth2 accounts, which never show a server settings page. Combine `type: "imap"` with the default to send the user straight into the IMAP flow.
-:::
-
-:::warning[Users lose the chance to correct the settings]
-The review page is also where a user can change a discovered value before the account is created - for a self-hosted server reachable under a different name, for instance. Send `skipServerSettings: false` when the addresses come from servers whose autodiscovery answers are not the settings you want used.
-:::
-
-### Implementation Example
-
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
+### Code Examples
 
 <Tabs groupId="programming-language">
 <TabItem value="nodejs" label="Node.js">
@@ -213,7 +74,7 @@ async function generateAuthUrl(userId, userEmail, userName) {
     },
     {
       headers: {
-        'Authorization': 'Bearer YOUR_EMAILENGINE_TOKEN',
+        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
         'Content-Type': 'application/json'
       }
     }
@@ -250,7 +111,7 @@ def generate_auth_url(user_id, user_email, user_name):
             'redirectUrl': 'https://myapp.com/settings'
         },
         headers={
-            'Authorization': 'Bearer YOUR_EMAILENGINE_TOKEN',
+            'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
             'Content-Type': 'application/json'
         }
     )
@@ -288,7 +149,7 @@ function generateAuthUrl($userId, $userEmail, $userName) {
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
     curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Authorization: Bearer YOUR_EMAILENGINE_TOKEN',
+        'Authorization: Bearer YOUR_ACCESS_TOKEN',
         'Content-Type: application/json'
     ]);
 
@@ -308,217 +169,194 @@ exit;
 </TabItem>
 </Tabs>
 
-## Handling Redirects
+## What Users See {#what-users-see}
 
-### Success Redirect
+### Choosing the Provider
 
-After successful authentication, EmailEngine redirects to your `redirectUrl` with query parameters:
+The first page, "Choose how to connect your email account", has a **Connect with a password (IMAP)** button and a sign-in button for each OAuth2 application that has **List in the hosted authentication form** checked. It is skipped when the link carries `type`, or when no application is listed:
 
-```
-https://myapp.com/settings?account=user123&state=new
-```
+![The first page of the hosted form, with a password button and the sign-in buttons of two OAuth2 apps](/img/screenshots/hosted-form-provider-choice.png)
 
-**Query Parameters:**
+### Signing In with OAuth2
 
-| Parameter | Description |
-|-----------|-------------|
-| `account` | The account ID you provided |
-| `state` | Result of the operation: `new` (account was created) or `existing` (existing account was updated) |
+A sign-in button takes the user to Google, Microsoft or Mail.ru to sign in and grant access, and then back to EmailEngine, which registers the account. The pages below belong to the password path only.
 
-:::note[Error Handling]
-If authentication fails (OAuth2 error, user cancellation, a rejected [`expectedEmail`](#requiring-a-specific-address), etc.), EmailEngine displays an error page rather than redirecting to your `redirectUrl`. Your application only receives a redirect on successful authentication.
+### Entering a Password
 
-Where the user can fix the problem themselves, that page offers a way back into the flow, so most failures are resolved without returning to your application at all.
-:::
+Users enter their name, email address and password. EmailEngine then [looks up the server settings](/docs/accounts/imap-smtp#server-settings-auto-detection) of the address.
 
-:::info[Account Initialization]
-The redirect happens immediately after authentication completes, but the account may still be initializing (syncing mailboxes, etc.). EmailEngine sends an `accountInitialized` webhook once the account is fully processed and ready to accept API calls. If you need to make API calls immediately after redirect, either wait for this webhook or poll the account status endpoint until the state is `connected`.
-:::
+![The hosted form asking for a name, an email address and a password](/img/screenshots/hosted-form-password.png)
+
+When the address belongs to a Google or Microsoft mailbox and one of the listed applications can sign it in, the next page offers that sign-in instead (since v2.91.0). The user can still go on with IMAP: **Connect with an app password (IMAP)** for Google, or **Connect with a password (IMAP)** for Microsoft, which is meant for a mailbox that is not hosted by Microsoft after all. A link generated with `type: "imap"` does not show this page.
+
+### Checking the Server Settings
+
+By default, a page that says "Checking your email connection" logs in to the discovered servers and registers the account when both logins work. When the settings could not be found, or the check fails, the user sees "Check your mail server settings", a form with the IMAP and SMTP username, password, server address and port, filled in with what was found. **Test connection** tries the settings, and **Save and continue** tests them and registers the account. The menu beside it has **Skip connection test**, which registers the account without testing.
+
+![The server settings page of the hosted form, with separate fields for incoming mail (IMAP) and outgoing mail (SMTP)](/img/screenshots/hosted-form-server-settings.png)
+*The server settings page, here for a domain whose servers could not be found*
+
+Many providers refuse the regular password over IMAP. For the providers EmailEngine knows, the password fields then say so and link to the provider's own instructions. A field is labeled **App password**, or carries the provider's own name for it, such as "Secure mail key" for AT&T. The form opens with a warning when no password would work, for example for Proton Mail. Since v2.99.0 this covers many more providers than Gmail, iCloud, Yahoo, AOL, Microsoft and T-Online, and `GET /v1/autoconfig` [returns the same information](/docs/accounts/imap-smtp#app-password-requirements) for a form of your own.
+
+### Calendar and Contacts App Password
+
+Since v2.93.0, when calendar, contacts or tasks sync is on by default for new accounts and the CalDAV or CardDAV server refuses the email password, users are asked for an app password for calendars and contacts. **Skip calendars and contacts** registers the account without them. See [App passwords and the hosted form](/docs/calendars-contacts/caldav-carddav#app-passwords-and-the-hosted-form).
+
+## After the Setup
 
 ### Handling the Redirect
 
-<Tabs groupId="programming-language">
-<TabItem value="nodejs" label="Node.js">
+When the account is registered, the browser goes to your `redirectUrl` with two query parameters added:
+
+```text
+https://myapp.com/settings?account=user123&state=new
+```
+
+| Parameter | Description |
+|-----------|-------------|
+| `account` | The account ID |
+| `state` | `new` when the account was created, `existing` when an existing account was updated |
+
+These values arrive through the browser, so anybody can open that URL by hand. Take the user from your own session, and confirm the account with the API before you rely on it:
 
 ```javascript
 app.get('/settings', async (req, res) => {
-  const { account, state } = req.query;
+  let message = null;
 
-  if (state === 'new') {
-    // New account was created
-    await db.users.update(
-      { id: account },
-      { emailConnected: true }
+  // the account ID in the link was the ID of the signed-in user
+  if (req.query.account === String(req.user.id)) {
+    const response = await fetch(
+      `https://emailengine.example.com/v1/account/${encodeURIComponent(req.user.id)}`,
+      { headers: { Authorization: 'Bearer YOUR_ACCESS_TOKEN' } }
     );
 
-    res.render('settings', {
-      message: 'Email account connected successfully!'
-    });
-  } else if (state === 'existing') {
-    // Existing account was updated
-    res.render('settings', {
-      message: 'Email account credentials updated successfully!'
-    });
+    if (response.ok) {
+      const account = await response.json();
+      message = `Connected ${account.email}`;
+    }
   }
+
+  res.render('settings', { message });
 });
 ```
 
-</TabItem>
-<TabItem value="python" label="Python">
+The redirect does not wait for the first sync. Wait for the [`accountInitialized`](/docs/webhooks/accountinitialized) webhook, or for the account state `connected`, before you read the mailbox.
 
-```python
-@app.route('/settings')
-def settings():
-    account = request.args.get('account')
-    state = request.args.get('state')
+### When a Setup Fails
 
-    if state == 'new':
-        # New account was created
-        db.users.update(
-            {'id': account},
-            {'email_connected': True}
-        )
-        flash('Email account connected successfully!', 'success')
-    elif state == 'existing':
-        # Existing account was updated
-        flash('Email account credentials updated successfully!', 'success')
+The user returns to your application only after a successful setup. A failure shows a page of EmailEngine instead:
 
-    return render_template('settings.html')
-```
+| What happened | What the user can do |
+|---------------|----------------------|
+| The sign-in was cancelled or refused at the provider | Open the setup link again |
+| A permission was left unchecked on Google's consent screen | **Try Again** on the page restarts the sign-in |
+| The user signed in as somebody other than [`expectedEmail`](#requiring-a-specific-address), or with a personal Google account where the application accepts only Workspace accounts | **Try Again** opens the provider's account picker |
+| The link has expired, or was used for a completed setup | Needs a new link from your application |
+| The link was used for more than 50 server lookups and connection tests | Needs a new link from your application |
 
-</TabItem>
-<TabItem value="php" label="PHP">
+Keep a "Connect email" button in your application that generates a new link on every click, so the user always has a way to start again.
 
-```php
-<?php
-// settings.php
+### Re-authorizing an Existing Account {#re-authorizing-an-existing-account}
 
-$account = $_GET['account'] ?? null;
-$state = $_GET['state'] ?? null;
+A link with the ID of an existing account replaces the stored tokens or password of that account and keeps its other settings. The redirect carries `state=existing`. Use it when a grant was revoked, when the account reports `authenticationError`, or when the scopes of the OAuth2 application changed.
 
-if ($state === 'new') {
-    // New account was created
-    $stmt = $pdo->prepare('UPDATE users SET email_connected = 1 WHERE id = ?');
-    $stmt->execute([$account]);
+If the account was in an error state, or EmailEngine had [switched it off](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) after repeated authentication failures, it is reconnected as well.
 
-    $message = 'Email account connected successfully!';
-    $messageType = 'success';
-} elseif ($state === 'existing') {
-    // Existing account was updated
-    $message = 'Email account credentials updated successfully!';
-    $messageType = 'success';
-}
-```
+In the admin interface, the **Re-authenticate** button on the page of an OAuth2 account does the same.
 
-</TabItem>
-</Tabs>
+## Controlling the Setup
 
-### Retry Flow
+### Pre-filling Information
 
-If authentication fails, users see an error page on EmailEngine. Where the user can fix the problem (a permission left unchecked on Google's consent screen, or signing in as the wrong account), that page carries a **Try Again** button that restarts the provider flow with a fresh single-use setup. For other failures, provide a "Connect Email" button on your settings page that generates a new authentication form URL, since the original URL cannot be reused.
-
-### Re-authorizing an existing account
-
-Generating a form with the `account` ID of an existing account re-authorizes it: the new tokens or IMAP credentials replace the stored ones, everything else on the account is kept, and the redirect carries `state=existing`. Use this when a user's grant was revoked, when the account reports `authenticationError`, or when the OAuth2 application's scopes changed.
-
-If the account was not operational at the time (an error state, or switched off by the safety net after repeated authentication failures), completing the form also requests a full reconnect, so syncing resumes without a separate reconnect call. Since v2.79.4 this includes an account that EmailEngine switched off itself: the one that reports `unset` with a non-null `authFailureDisabledAt`. See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
-
-The admin interface offers the same flow as the **Re-authenticate** button on an OAuth2 account's page. The button did nothing in v2.79.9, blocked by the Content Security Policy that release introduced; v2.80.0 fixed it.
-
-## Pre-filling Information
-
-### Email Address
-
-Pre-fill the email address to streamline the process:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "email": "john@gmail.com",
-    "redirectUrl": "https://myapp.com/settings"
-  }'
-```
-
-The authentication form will show this email address, and for Gmail/Outlook, it will be used as the `login_hint` parameter in the OAuth2 flow.
-
-`email` is only a suggestion. The user can type a different address on the IMAP form, or pick a different account on the provider's consent screen, and the setup still completes. Use `expectedEmail` when the address has to be the one you specified.
+`email` and `name` fill in the form, and `email` is also passed to the provider's sign-in page. Both are suggestions. The user can type another address, or sign in with another account, and the setup still completes.
 
 ### Requiring a Specific Address
 
-`expectedEmail` turns the address into a condition. If the user completes the form as someone else, the setup is rejected before any credentials are stored, so an existing account keeps working with the credentials it already had:
+`expectedEmail` makes the address a condition. If the user completes the form as somebody else, the setup is rejected before any credentials are stored, and an existing account keeps working with the credentials it had:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
-    "email": "john@gmail.com",
     "expectedEmail": "john@gmail.com",
     "redirectUrl": "https://myapp.com/settings"
   }'
 ```
 
-This matters most for reconnection. Without it, whoever opens the link decides which mailbox the account ends up pointing at - handy when a user is genuinely moving to a new mailbox, unwanted when the account belongs to someone in particular.
+This matters most when an account is re-authorized. Without it, whoever opens the link decides which mailbox the account points at.
 
-What the address is checked against depends on how the user authenticates:
+| Setup | Compared with `expectedEmail` |
+|-------|-------------------------------|
+| Google, Microsoft, Mail.ru | The address the provider reports for the account that signed in |
+| IMAP and SMTP | The address on the form, which is filled in and cannot be edited |
 
-| Setup type | Compared against |
-|------------|------------------|
-| Gmail, Outlook, Mail.ru | The address the provider reports for the account that signed in |
-| IMAP/SMTP | The address entered on the form |
+For OAuth2 the provider confirms who owns the mailbox. For IMAP the check only means that the account is registered under the expected address: the server and the login are entered separately, and nothing proves that they belong to that address.
 
-For OAuth2 the provider vouches for the identity, so the check establishes who owns the mailbox. For IMAP it does not: the credentials are entered separately from the address, so a match confirms the account is registered under the expected address rather than proving the mailbox belongs to it.
+The comparison ignores letter case and surrounding spaces, and is otherwise exact. Google treats several spellings as one mailbox (dots, `+tags`, `googlemail.com`), and EmailEngine does not. Pass the address the way the provider reports it. The rejection page shows both addresses, so a mismatch in spelling is easy to see.
 
-A rejected setup does not return the user to your application. EmailEngine shows them a page naming both the expected address and the one they used, with a button to start the setup again - for OAuth2 that reopens the provider's account picker, so they can switch accounts without going back to you first.
+For a [shared mailbox](#shared-mailboxes), `expectedEmail` has to name the person who signs in, not the shared mailbox.
 
-The comparison is exact, apart from letter case and surrounding spaces. Providers that treat several spellings as one mailbox are not accounted for: Google ignores dots, accepts `googlemail.com` for `gmail.com` and strips `+tags`, so `john.doe@gmail.com` is rejected against an account that Google reports as `johndoe@gmail.com`. Pass the address exactly as the provider reports it - the rejection page names both addresses, which is what makes a near-miss like this visible.
-
-The value is stored on the account, so it also applies to later links that omit it, and to the **Re-authenticate** button in the EmailEngine dashboard. To move an account to a different address, issue a new form link carrying the new `expectedEmail` - a link that states an address replaces the stored one. To drop the restriction entirely, clear the field with the [update account API](/docs/api/put-v-1-account-account):
+The address is stored on the account when a setup completes. From then on it also applies to links that do not carry it, and to the **Re-authenticate** button. A link with another `expectedEmail` replaces it, and `null` removes it:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"expectedEmail": null}'
 ```
 
-:::note
-The address is recorded when a setup completes, not when the link is generated. A link that was issued with `expectedEmail` but never used leaves nothing behind, so a later link for the same account ID is unrestricted. Put `expectedEmail` on the link that creates the account if you want the restriction to hold from the start.
-:::
+### Skipping the Provider Choice
 
-Shared and delegated Microsoft 365 mailboxes are a special case: the user signs in with their own account to reach a mailbox belonging to someone else, so `expectedEmail` has to name the person signing in, not the shared mailbox address.
+Set `type` when your application already knows how the user connects:
 
-### Display Name
-
-Pre-fill the account name:
+| Value | Effect |
+|-------|--------|
+| `"imap"` | Opens the page that asks for the name, email address and password. The user is not offered a provider sign-in later either |
+| An OAuth2 application ID | Goes straight to the sign-in page of that provider |
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
     "email": "john@gmail.com",
-    "name": "John Doe",
+    "type": "AAABhaBPHscAAAAH",
     "redirectUrl": "https://myapp.com/settings"
   }'
 ```
 
-This name will be displayed in EmailEngine's account list.
+The ID is shown under **Integrations** > **OAuth2 Apps**. It is not the client ID from the provider. The application must have **List in the hosted authentication form** checked. For an application that is not listed, or does not exist, `type` is ignored.
 
-## Advanced Features
+### Skipping the Server Settings Step
 
-### Delegated Access (Shared Mailboxes)
+With `skipServerSettings: true`, the default since v2.81.0, a user who connects with a password does not see the mail server settings, provided that EmailEngine finds both the IMAP and the SMTP server and can log in to both. If either fails, the settings form is shown, so the step is never skipped with settings that were not verified.
 
-For Microsoft 365 shared mailboxes, include the `delegated` flag:
+Send `false` to show the form always, for example when your users are on self-hosted servers that are reached under a different name than the one autodiscovery finds:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "user123",
+    "type": "imap",
+    "skipServerSettings": false,
+    "redirectUrl": "https://myapp.com/settings"
+  }'
+```
+
+The setup that **Add account** starts in the admin interface always shows the form.
+
+### Shared Mailboxes
+
+For a Microsoft 365 shared mailbox, put its address in `email` and add `delegated`. The user signs in with their own account and needs access to the shared mailbox:
+
+```bash
+curl -X POST https://emailengine.example.com/v1/authentication/form \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "shared-support",
@@ -528,84 +366,36 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
   }'
 ```
 
-User will authenticate with their personal account but access the shared mailbox.
+See [Shared Mailboxes (Microsoft 365)](/docs/accounts/microsoft-365/shared-mailboxes).
 
-[Learn more about shared mailboxes >](/docs/accounts/microsoft-365/shared-mailboxes)
-
-## User Experience
-
-### What Users See
-
-**1. Account Type Selection**
-
-Unless the link carries `type`, users first choose their provider on the "Choose your email account provider" page. It shows a **Standard IMAP** button, then a sign-in button for each OAuth2 application that has **List in the hosted authentication form** checked (see [OAuth2 Setup](/docs/accounts/oauth2-setup#configuration-in-emailengine)):
-
-![Account type selection form](/img/screenshots/03-account-type-selection.png)
-
-**2. OAuth2 Consent Screen (if an OAuth2 application was chosen)**
-
-Users are redirected to Google, Microsoft or Mail.ru to sign in and grant permissions, then back to EmailEngine, which creates the account. The pages below are part of the IMAP path only.
-
-**3. Email Address and Password (IMAP)**
-
-Users enter their name, email address and password:
-
-![IMAP/SMTP configuration form](/img/screenshots/04-account-add-form.png)
-
-EmailEngine then looks up the server settings for the address (see [Automatic Server Detection](/docs/accounts/imap-smtp)).
-
-**4. Provider Sign-in Offer (IMAP, since v2.91.0)**
-
-When the address belongs to a Google or Microsoft mailbox and a listed OAuth2 application can sign it in, users see a "Sign in with your Google account" or "Sign in with your Microsoft account" page with that application's button, which starts the OAuth2 flow with the address pre-filled. The password typed on the previous page is not carried over. A secondary button continues over IMAP instead: **Use IMAP with an app password** for Google, **Use IMAP with a password** for Microsoft, the latter only meant for mailboxes hosted by another provider. A link minted with `type: "imap"` never shows this page. When no listed application fits, the IMAP flow continues and EmailEngine logs an info line, since only the operator can fix it.
-
-**5. Server Settings (IMAP)**
-
-With the default `skipServerSettings: true`, a page checks the connection with the discovered settings and creates the account when it holds. Otherwise, or when the check fails, users see the IMAP and SMTP server settings form, prefilled with whatever was discovered. See [Skipping the Server Settings Step](#skipping-the-server-settings-step).
-
-**6. Calendar and Contacts App Password (IMAP, since v2.93.0)**
-
-When calendar, contacts or tasks sync is on by default for new accounts and the CalDAV or CardDAV server refuses the mail password, users are asked for an app password for calendars and contacts. They can enter one or choose **Skip calendars and contacts**, which creates the account without calendar, contacts and tasks sync. See [App passwords and the hosted form](/docs/calendars-contacts/caldav-carddav#app-passwords-and-the-hosted-form).
-
-**7. Redirect Back**
-
-After successful authentication, users are redirected to your application's `redirectUrl`.
+## Appearance
 
 ### Language and Theme
 
-The hosted pages accept two query arguments that let you match the form to the user's language and to your own application's color scheme. Append them to the URL returned by `POST /v1/authentication/form` - the URL already carries a query string, so use `&`:
+Append `locale` and `theme` to the link to match the form to your application. The link already has a query string, so use `&`:
 
+```text
+https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50Ijoi...&sig=AdqUeyHY...&locale=fr&theme=dark
 ```
-https://emailengine.example.com/accounts/new?data=eyJ...&locale=fr&theme=dark
-```
 
-**Language (`locale`):**
+| Argument | Values | Without it |
+|----------|--------|------------|
+| `locale` | A code from the list of [supported languages](/docs/configuration/translations#supported-languages) | The language of the browser, then the default language of the instance |
+| `theme` | `light` or `dark`. Since v2.73.0 | The theme chosen in the admin interface in the same browser, if any, then the system preference |
 
-Displays the form in a specific language instead of relying on browser negotiation. Supported values: `en`, `de`, `fr`, `nl`, `et`, `pl`, `ja`, since v2.81.0 also `es`, `it`, `sv` and `tr`, and since v2.95.0 also `fi`, `lv` and `lt`. The choice is stored in a cookie, so it persists through the multi-step setup flow. Without the argument, EmailEngine negotiates the language from the browser's `Accept-Language` header, falling back to the server-wide default locale.
+Both are remembered through the rest of the setup.
 
-[Learn more about translations and language selection >](/docs/configuration/translations)
+### Branding
 
-**Theme (`theme`):**
+Set these under **Configuration** > **Branding**, or with [`POST /v1/settings`](/docs/api/post-v-1-settings). They apply to every public page, the unsubscribe and error pages included:
 
-Forces the light or dark color scheme so the page matches the application the user is coming from. Supported values: `light` and `dark`. The choice is remembered for the rest of the browser session, so it survives the setup steps that follow. Without the argument, the pages follow the theme the visitor chose in the EmailEngine admin interface in that browser, if any, and otherwise the system preference (`prefers-color-scheme`).
+| Setting | Field | Purpose |
+|---------|-------|---------|
+| `pageBrandName` | **Brand name** | The name in the browser tab title |
+| `templateHeader` | **Page header HTML** | HTML at the top of the page, such as a logo and a short instruction |
+| `templateHtmlHead` | **Custom \<head\> HTML** | CSS, fonts or scripts for the `<head>` element |
 
-:::note[Version Availability]
-The `theme` argument requires EmailEngine v2.73.0 or later. The `locale` argument works on all recent versions.
-:::
-
-### Customization Options
-
-**Page Branding:**
-
-| Setting | Purpose | Example |
-|---------|---------|---------|
-| `templateHeader` | HTML block appended to top of page | App logo, instructions, welcome message |
-| `templateHtmlHead` | Custom `<head>` content | CSS style overrides, custom fonts |
-
-These can be configured via:
-- **Configuration** > **Branding** page in the EmailEngine dashboard
-- Settings API (`POST /v1/settings`)
-
-**Example - Add custom header with logo:**
+A header with a logo:
 
 ```html
 <div style="text-align: center; padding: 20px;">
@@ -614,7 +404,7 @@ These can be configured via:
 </div>
 ```
 
-**Example - Add custom CSS:**
+CSS overrides:
 
 ```html
 <style>
@@ -628,16 +418,11 @@ These can be configured via:
 </style>
 ```
 
-:::tip[Framework-Free Styling]
-Since EmailEngine v2.73.0 the hosted pages are framework-free: plain HTML styled by a single standalone stylesheet with stable, human-readable class names (`ee-card`, `ee-btn`, `ee-input`, and so on) and CSS custom properties for the design tokens (colors, radii, shadows). Redefine the tokens in `templateHtmlHead` for quick restyling - your CSS loads after EmailEngine's, so it always wins - or target the `ee-*` classes directly for deeper changes. The stylesheet source (`static/css/public.css` in the EmailEngine repository) documents every token and class. Versions up to v2.72.x used Bootstrap 4 classes (`btn-primary`, `card`) instead.
+The pages are plain HTML with class names that start with `ee-` and CSS custom properties for the colors, radii and shadows. Custom CSS is loaded after EmailEngine's own, so it wins. The [stylesheet](https://github.com/postalsys/emailengine/blob/master/static/css/public.css) documents every property and class. Up to v2.72.x the pages used Bootstrap 4 classes instead.
 
-Since v2.79.9 the hosted pages carry a Content-Security-Policy that allows inline `<style>` and `<script>` blocks and external assets served over `https://`; a stylesheet, font or script referenced over plain `http://` is blocked by the browser.
-:::
+Since v2.79.9 a Content Security Policy blocks stylesheets, fonts and scripts that are loaded over plain `http://`. Inline `<style>` and `<script>` blocks and `https://` addresses work.
 
-**OAuth2 provider settings (configured on the Branding page of the Google Auth Platform in the Google Cloud console, or under Branding & properties of the app registration in Microsoft Entra ID):**
-- App name displayed in consent screen
-- App logo
-- Privacy policy and terms of service links
+The name and logo on the provider's own consent screen come from the application registered there: the **Branding** page of the Google Auth Platform, or **Branding & properties** in the Microsoft Entra app registration.
 
 ## See Also
 

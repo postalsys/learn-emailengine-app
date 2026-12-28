@@ -8,9 +8,12 @@ sidebar_position: 7
 
 EmailEngine describes its entire HTTP API with an OpenAPI document. The same document powers the [full API reference](/docs/api/emailengine-api) on this site, so anything you can read there is also available as machine-readable JSON that API clients, code generators, and testing tools can consume directly.
 
-EmailEngine builds the document itself, from the request and response validation schemas of its registered routes, so it describes exactly the routes the running instance serves. Since v2.77.0 this is done in-house rather than by the hapi-swagger plugin, and the bundled Swagger UI page was retired at the same time in favor of the admin API reference described below.
+EmailEngine builds the document from the request and response validation schemas of its registered routes, so it describes exactly the routes the running instance serves.
 
-Two things are left out on purpose. Neither describes the pre-2.79.0 token paths (`POST /v1/token`, `DELETE /v1/token/{token}`, `GET /v1/tokens/account/{account}`), which still answer for existing integrations but are omitted so that new ones use `/v1/tokens`. And the [MCP endpoint](/docs/mcp) at `/mcp` is not a REST operation, so it does not appear in the document; its tools wrap the operations that do.
+Two things are left out on purpose:
+
+- The token paths of releases before 2.79.0 (`POST /v1/token`, `DELETE /v1/token/{token}`, `GET /v1/tokens/account/{account}`). They still answer for existing integrations; new ones use `/v1/tokens`.
+- The [MCP endpoint](/docs/mcp) at `/mcp`, which is not a REST operation. Its tools wrap operations that are in the document.
 
 ## Where to get the document
 
@@ -34,7 +37,7 @@ This copy carries a generic placeholder as its server URL, which most tools will
 `/swagger.json` is intentionally unauthenticated, so the API reference page and external tooling can read it without a session. It describes the shape of the API only and exposes no account data or settings. If the endpoint should not be publicly reachable, block it at your reverse proxy.
 :::
 
-EmailEngine also renders the same document as a browsable reference in its own admin interface, under **Integrations** > **API Reference** in the side menu (`/admin/reference`). The old `/admin/swagger` address redirects there.
+EmailEngine also renders the same document as a browsable reference in its own admin interface, under **Integrations** > **API Reference** in the side menu (`/admin/reference`). It replaced the Swagger UI page at `/admin/swagger` in v2.77.0, and that address redirects there.
 
 ## What the document contains
 
@@ -113,7 +116,7 @@ Code generators want the full specification, but AI assistants usually work bett
 - [AI Agent Reference](/docs/reference/llm-context) - endpoint list, webhook events, and common integration patterns in prose
 - [capabilities.json](https://learn.emailengine.app/capabilities.json) - the same surface as structured JSON
 
-See [AI and ChatGPT Integration](/docs/receiving/ai-processing) for how these fit into an AI-assisted workflow.
+[Resources for Coding Agents](/docs/reference/agent-skill) lists these and the others, such as the EmailEngine Agent Skill and `llms.txt`.
 
 ## See Also
 

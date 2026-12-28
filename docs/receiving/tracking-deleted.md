@@ -14,28 +14,20 @@ keywords:
 
 Detecting that a message is gone is harder than detecting that one arrived. A new message announces itself; a deleted one leaves a gap that has to be noticed by comparing what the server has now with what EmailEngine saw before. This page explains how EmailEngine does that on each backend, what the `messageDeleted` webhook carries, and how to tell a deletion from a move.
 
-## Why Deletion Tracking is Challenging
+What a deletion looks like depends on the account:
 
-**IMAP Connection Limitations**
-- An IMAP connection can watch one selected folder at a time with IDLE or NOOP
-- Providers cap the number of simultaneous connections per account, so one connection per folder is not an option
-- Changes in every folder without its own connection can only be found by asking
-
-**Reconnection Issues**
-- Network interruptions cause disconnects
-- Forced logouts lose the notification state
-- Nothing is announced for events while disconnected
-
-**Sequence Number Complexity**
-- EXPUNGE responses use sequence numbers, not UIDs
-- Sequence numbers shift as messages are removed
-- An accurate sequence-to-UID mapping has to be maintained to know which message went
+| Account | `messageDeleted` means | A move shows up as |
+| --- | --- | --- |
+| IMAP | The message is gone from that folder, deleted or moved | `messageDeleted` and `messageNew` |
+| Gmail over IMAP | The message is gone from All Mail, Spam or Trash | `messageUpdated` between labels, `messageDeleted` and `messageNew` to and from Spam or Trash |
+| Gmail API | The message is gone from the account | `messageUpdated` |
+| Microsoft Graph | The message is gone from the mailbox | `messageNew` in the destination |
 
 ## How EmailEngine Tracks Deletions
 
 ### IMAP Accounts
 
-EmailEngine keeps an index of every folder it syncs: the UID, flags and a few headers of each message, plus the folder's UIDVALIDITY, UIDNEXT, message count and, where the server supports CONDSTORE, HIGHESTMODSEQ. Deletions are found in two ways.
+An IMAP connection can watch one folder at a time, providers limit the number of connections per account, and a server does not report what happened while the client was disconnected. EmailEngine therefore keeps an index of every folder it syncs: the UID, flags and a few headers of each message, plus the folder's UIDVALIDITY, UIDNEXT, message count and, where the server supports CONDSTORE, HIGHESTMODSEQ. Deletions are found in two ways.
 
 **In the watched folders, as they happen.** The folder EmailEngine keeps selected (INBOX, or All Mail on Gmail, or the first entry of the account's `path` list when that list limits the synced folders), and any folder listed in the account's `subconnections` (each watched over a connection of its own), reports removals immediately as untagged `EXPUNGE` responses, or `VANISHED` responses when the server supports QRESYNC. EmailEngine resolves the sequence number or UID against its index, removes the entry, and emits `messageDeleted`.
 
@@ -64,7 +56,7 @@ Each UID missing from the server produces a `messageDeleted` event. On a server 
 **UIDVALIDITY change.** If a folder's UIDVALIDITY differs from the stored one, the server has invalidated every UID EmailEngine knows. The index is rebuilt silently and a single [`mailboxReset`](/docs/webhooks/mailboxreset) event (`reason: "uidValidityChange"`) is emitted instead of a `messageDeleted` per message. The same happens with `reason: "syncStateLost"` when EmailEngine finds its stored index for a folder gone, for example after Redis evicted it.
 
 :::warning[Fast indexer]
-Deletion tracking needs the full indexer, which is the default. An account set to the fast indexer keeps no per-message index, ignores EXPUNGE responses, and never emits `messageDeleted`. Each IMAP account stores its indexer when it is added, from its own `imapIndexer` field or else the instance-wide `imapIndexer` setting (**Configuration** > **Email processing** in the admin UI), so changing the setting does not switch accounts that already exist; a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer` switches one. See [IMAP indexers](/docs/accounts/imap-indexers).
+Deletion tracking needs the full indexer, which is the default. An account set to the fast indexer keeps no per-message index, ignores EXPUNGE responses, and never emits `messageDeleted`. Each IMAP account stores its indexer when it is added, from its own `imapIndexer` field or else the instance-wide `imapIndexer` setting (**Configuration** > **Email processing** in the admin interface), so changing the setting does not switch accounts that already exist; a [flush](/docs/api/put-v-1-account-account-flush) that carries `imapIndexer` switches one. See [IMAP indexers](/docs/accounts/imap-indexers).
 :::
 
 ### Gmail API Accounts
@@ -96,17 +88,13 @@ When EmailEngine detects a deleted message, it sends a [`messageDeleted` webhook
 }
 ```
 
-**Important Fields:**
-- `path` - Folder the message was deleted from (at root level, not inside `data`)
-- `data.id` - EmailEngine's message ID of the deleted message
-- `data.uid` - IMAP UID of the deleted message
+`path` is the folder the message was deleted from. What `data` holds depends on the account:
 
-:::note[Provider Differences]
-The payload varies by account type:
-- **IMAP accounts**: `data` contains `id` and `uid`
-- **Gmail API accounts**: `data` contains `id`, `threadId`, `flags`, `labels`, and `category`
-- **Microsoft Graph accounts**: `data` contains only `id`
-:::
+| Account | Fields in `data` |
+| --- | --- |
+| IMAP | `id` and `uid` |
+| Gmail API | `id`, `threadId`, `flags`, `labels` and `category` |
+| Microsoft Graph | `id` |
 
 The message itself can no longer be fetched. Keep whatever you need about a message from its `messageNew` event.
 
@@ -114,473 +102,60 @@ The message itself can no longer be fetched. Keep whatever you need about a mess
 
 A related event, [`messageMissing`](/docs/webhooks/messagemissing), is emitted when EmailEngine was told about a new message but could not fetch it, because it was removed before the fetch. It carries `id`, plus `uid`, `missingRetries` and `missingDelay` for IMAP accounts, and no message content. Treat it as "this message existed briefly"; there will be no `messageNew` for it.
 
-### Handling Deletion Webhooks
-
-```javascript
-const express = require('express');
-const app = express();
-
-app.use(express.json());
-
-app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
-
-  // Acknowledge immediately
-  res.status(200).json({ success: true });
-
-  // Process asynchronously
-  if (event.event === 'messageDeleted') {
-    await handleMessageDeleted(event);
-  }
-});
-
-async function handleMessageDeleted(event) {
-  const { account, path, data } = event;
-
-  console.log(`Message deleted from ${account}:`);
-  console.log(`- Folder: ${path}`);
-  console.log(`- UID: ${data.uid}`);
-  console.log(`- EmailEngine ID: ${data.id}`);
-
-  // Update your database
-  await updateMessageStatus(data.id, 'deleted');
-
-  // Sync deletion to external system
-  await syncDeletion(account, { ...data, path });
-}
-
-async function updateMessageStatus(messageId, status) {
-  // Update in your database
-  await db.messages.update(
-    { emailEngineId: messageId },
-    { $set: { status: status, deletedAt: new Date() } }
-  );
-}
-
-app.listen(3000);
-```
-
-## Tracking Deletions in Your Application
-
-### Store Message State
-
-Maintain a local copy of message state:
-
-```javascript
-// Database schema example
-const messageSchema = {
-  emailEngineId: String,      // EmailEngine message ID
-  accountId: String,           // Email account
-  folderPath: String,          // Folder location
-  uid: Number,                 // IMAP UID
-  emailId: String,             // Unique email ID
-  threadId: String,            // Thread ID
-  messageId: String,           // Message-ID header
-  subject: String,
-  from: Object,
-  date: Date,
-  status: String,              // 'active', 'deleted', 'moved'
-  deletedAt: Date,
-  createdAt: Date,
-  updatedAt: Date
-};
-```
-
-### Sync Deletions
-
-When a deletion webhook arrives:
-
-```javascript
-async function syncDeletion(accountId, deletionData) {
-  const message = await db.messages.findOne({
-    emailEngineId: deletionData.id
-  });
-
-  if (!message) {
-    console.log('Message not found in local database');
-    return;
-  }
-
-  // Mark as deleted
-  await db.messages.update(
-    { _id: message._id },
-    {
-      $set: {
-        status: 'deleted',
-        deletedAt: new Date()
-      }
-    }
-  );
-
-  console.log(`Synced deletion of: ${message.subject}`);
-
-  // Trigger additional actions
-  await onMessageDeleted(message);
-}
-
-async function onMessageDeleted(message) {
-  // Examples of actions:
-
-  // 1. Update search index
-  await searchIndex.delete(message.emailEngineId);
-
-  // 2. Clean up attachments
-  await cleanupAttachments(message.emailEngineId);
-
-  // 3. Update statistics
-  await analytics.recordDeletion({
-    accountId: message.accountId,
-    folderPath: message.folderPath,
-    date: new Date()
-  });
-
-  // 4. Notify users
-  if (message.important) {
-    await notifyUser({
-      type: 'message-deleted',
-      subject: message.subject,
-      from: message.from
-    });
-  }
-}
-```
-
 ## Deleted vs Moved
 
-### Distinguishing Moves from Deletions
+On Gmail API and Microsoft Graph accounts there is nothing to tell apart: a `messageDeleted` always means the message is gone. A move is a `messageUpdated` with the label difference on Gmail, and a `messageNew` with the same `emailId` as before on Microsoft Graph.
 
-A message might appear "deleted" from one folder because it was moved to another. What you see depends on the account type:
-
-**Gmail API accounts:** A move is a label change and arrives as `messageUpdated`, not `messageDeleted`. If you receive `messageDeleted`, the message is gone.
-
-**Microsoft Graph accounts:** A move produces no `messageDeleted` at all, only a `messageNew` in the destination folder carrying the same `emailId` as before. If you receive `messageDeleted`, the message is gone.
-
-**IMAP accounts:** A move is a `messageDeleted` in the source folder followed by a `messageNew` in the destination, and the message gets a new UID and a new EmailEngine `id` there. The two events have to be correlated by something that survives the move:
+On IMAP accounts a move is a `messageDeleted` in the source folder and a `messageNew` in the destination, and the message gets a new UID and a new EmailEngine `id` there. The two events have to be matched by something that survives the move:
 
 - `emailId`, when the server supports the OBJECTID extension (RFC 8474) or is Gmail. It is in the `messageNew` payload and identifies the message across folders
 - Otherwise the `messageId` field, the Message-ID header. Copies of one message share it, so also check that the original is the one that was just reported deleted
 
-**Gmail over IMAP** is the exception among IMAP accounts. EmailEngine syncs `[Gmail]/All Mail`, `[Gmail]/Spam` and `[Gmail]/Trash` rather than every label, so a move between labels is a label change on the All Mail copy and arrives as `messageUpdated`. Only moving a message to Trash or Spam removes it from All Mail, and that produces the `messageDeleted` and `messageNew` pair described above.
+Gmail over IMAP is a special case. EmailEngine syncs `[Gmail]/All Mail`, `[Gmail]/Spam` and `[Gmail]/Trash` rather than every label, so a move between labels is a label change on the All Mail copy and arrives as `messageUpdated`. Only moving a message to Trash or Spam removes it from All Mail and produces the pair of events.
+
+This handler keeps a record per message, marks it as deleted when the deletion arrives, and turns the deletion into a move when the same message shows up in another folder within a minute. `db.messages` stands for a collection in your own database:
 
 ```javascript
-// Track moved messages by matching messageNew events against recent deletions.
-// This requires storing emailId (or messageId) when messages are first received.
-const recentDeletions = new Map();
+const MOVE_WINDOW = 60 * 1000;
 
-async function handleMessageDeleted(event) {
-  const { path, data } = event;
-
-  // Look up the stored copy of the deleted message
-  const storedMessage = await db.messages.findOne({ emailEngineId: data.id });
-  const key = storedMessage && (storedMessage.emailId || storedMessage.messageId);
-
-  if (key) {
-    recentDeletions.set(key, {
-      id: data.id,
-      path: path,
-      timestamp: Date.now()
-    });
-
-    // Clean up old entries after 60 seconds
-    setTimeout(() => {
-      recentDeletions.delete(key);
-    }, 60000);
-  }
-
-  await updateMessageStatus(data.id, 'deleted');
-}
-
-async function handleMessageNew(event) {
-  const { path, data } = event;
-
-  // A moved message carries the same emailId (or Message-ID) as the one just deleted
-  const key = data.emailId || data.messageId;
-  const recentDeletion = key ? recentDeletions.get(key) : null;
-
-  if (recentDeletion) {
-    console.log('Message was moved, not deleted');
-    console.log(`From: ${recentDeletion.path}`);
-    console.log(`To: ${path}`);
-
-    // Update status to moved
-    await updateMessageLocation(recentDeletion.id, path, data.id);
-
-    recentDeletions.delete(key);
-  } else {
-    // Genuinely new message
-    await createMessage(data);
-  }
-}
-
-async function updateMessageLocation(oldId, newPath, newId) {
-  await db.messages.update(
-    { emailEngineId: oldId },
-    {
-      $set: {
-        status: 'active',
-        folderPath: newPath,
-        emailEngineId: newId,
-        updatedAt: new Date()
-      },
-      $unset: {
-        deletedAt: ''
-      }
-    }
+async function handleMessageDeleted({ account, data }) {
+  await db.messages.updateOne(
+    { account, id: data.id },
+    { $set: { deletedAt: new Date() } }
   );
 }
-```
 
-The 60 second window covers a move between watched folders. A move between two folders that are both found on the resync cycle can report the deletion and the arrival up to a cycle apart, so widen the window when moves between non-watched folders matter.
+async function handleMessageNew({ account, path, data }) {
+  // What identifies the message in every folder it is moved to
+  const key = data.emailId || data.messageId;
 
-## Batch Deletion Detection
-
-### Detect Mass Deletions
-
-Alert when many messages are deleted at once:
-
-```javascript
-const deletionCounts = new Map();
-
-async function handleMessageDeleted(event) {
-  const { account, path, data } = event;
-  const key = `${account}:${path}`;
-
-  // Track deletions per folder per minute
-  if (!deletionCounts.has(key)) {
-    deletionCounts.set(key, {
-      count: 0,
-      timestamp: Date.now()
-    });
-  }
-
-  const stats = deletionCounts.get(key);
-  const now = Date.now();
-
-  // Reset if more than 1 minute passed
-  if (now - stats.timestamp > 60000) {
-    stats.count = 0;
-    stats.timestamp = now;
-  }
-
-  stats.count++;
-
-  // Alert if more than 50 deletions in 1 minute
-  if (stats.count > 50) {
-    await alertMassDeletion({
-      account: account,
-      folder: path,
-      count: stats.count,
-      timeWindow: '1 minute'
-    });
-  }
-
-  await syncDeletion(account, { ...data, path });
-}
-
-async function alertMassDeletion(info) {
-  console.warn('MASS DELETION DETECTED:', info);
-
-  // Send alert to admin
-  await sendAdminAlert({
-    type: 'mass-deletion',
-    ...info
+  const moved = key && await db.messages.findOne({
+    account,
+    key,
+    deletedAt: { $gte: new Date(Date.now() - MOVE_WINDOW) }
   });
+
+  if (moved) {
+    await db.messages.updateOne(
+      { _id: moved._id },
+      { $set: { id: data.id, path }, $unset: { deletedAt: '' } }
+    );
+    return;
+  }
+
+  await db.messages.insertOne({ account, id: data.id, key, path, subject: data.subject, date: data.date });
 }
 ```
+
+A cleanup job can then remove the records whose `deletedAt` is older than your retention period.
+
+The window of one minute covers a move between watched folders. A move between two folders that are both found on the resync cycle can report the deletion and the arrival up to a cycle apart, so widen the window when moves between non-watched folders matter.
+
+The arrival can also be reported before the deletion. A handler that has to cover that order as well checks, when a deletion arrives, whether a newer record with the same key exists.
+
+## Bursts of Deletions
 
 A folder that is emptied while EmailEngine is disconnected, or one that is not the watched folder, reports all of its deletions in one burst when the next sync runs, so a burst is not by itself evidence that the deletions happened together.
-
-## Recovery and Audit
-
-### Maintain Deletion Audit Log
-
-Keep a record of all deletions:
-
-```javascript
-const deletionLogSchema = {
-  accountId: String,
-  folderPath: String,
-  messageId: String,
-  emailId: String,
-  subject: String,
-  from: Object,
-  date: Date,
-  deletedAt: Date,
-  deletionSource: String  // 'user', 'auto-archive', 'retention-policy'
-};
-
-async function logDeletion(message, source = 'user') {
-  await db.deletionLog.insert({
-    accountId: message.accountId,
-    folderPath: message.folderPath,
-    messageId: message.emailEngineId,
-    emailId: message.emailId,
-    subject: message.subject,
-    from: message.from,
-    date: message.date,
-    deletedAt: new Date(),
-    deletionSource: source
-  });
-}
-
-// When deletion occurs
-async function onMessageDeleted(message) {
-  await logDeletion(message);
-
-  // Continue with other actions...
-}
-```
-
-### Query Deletion History
-
-```javascript
-async function getDeletionHistory(accountId, options = {}) {
-  const query = { accountId };
-
-  if (options.folder) {
-    query.folderPath = options.folder;
-  }
-
-  if (options.since) {
-    query.deletedAt = { $gte: new Date(options.since) };
-  }
-
-  const deletions = await db.deletionLog.find(query)
-    .sort({ deletedAt: -1 })
-    .limit(options.limit || 100)
-    .toArray();
-
-  return deletions;
-}
-
-// Get recent deletions
-const recent = await getDeletionHistory('example', {
-  since: '2025-10-01',
-  folder: 'INBOX',
-  limit: 50
-});
-
-console.log(`Found ${recent.length} deleted messages`);
-```
-
-## Soft Delete Pattern
-
-### Implement Soft Deletes
-
-Instead of immediately deleting, mark as deleted:
-
-```javascript
-async function handleMessageDeleted(event) {
-  const { path, data } = event;
-
-  // Soft delete: mark as deleted but keep in database
-  await db.messages.update(
-    { emailEngineId: data.id },
-    {
-      $set: {
-        status: 'deleted',
-        deletedAt: new Date(),
-        // Keep original data for potential recovery
-        originalFolderPath: path,
-        originalUid: data.uid
-      }
-    }
-  );
-
-  // Schedule permanent deletion after 30 days
-  await schedulePermanentDeletion(data.id, 30);
-}
-
-async function schedulePermanentDeletion(messageId, daysDelay) {
-  const deleteAt = new Date();
-  deleteAt.setDate(deleteAt.getDate() + daysDelay);
-
-  await db.scheduledDeletions.insert({
-    messageId: messageId,
-    deleteAt: deleteAt
-  });
-}
-
-// Periodic cleanup job
-async function permanentlyDeleteOldMessages() {
-  const now = new Date();
-
-  const toDelete = await db.scheduledDeletions.find({
-    deleteAt: { $lte: now }
-  }).toArray();
-
-  for (const item of toDelete) {
-    // Permanently delete
-    await db.messages.remove({ emailEngineId: item.messageId });
-    await db.scheduledDeletions.remove({ _id: item._id });
-
-    console.log(`Permanently deleted: ${item.messageId}`);
-  }
-}
-
-// Run daily
-setInterval(permanentlyDeleteOldMessages, 24 * 60 * 60 * 1000);
-```
-
-## Performance Considerations
-
-### Batch Webhook Processing
-
-Process deletion webhooks in batches:
-
-```javascript
-const deletionQueue = [];
-let processingTimer = null;
-
-async function handleMessageDeleted(event) {
-  deletionQueue.push(event.data);
-
-  // Process in batches every 5 seconds
-  if (!processingTimer) {
-    processingTimer = setTimeout(async () => {
-      await processBatchDeletions();
-      processingTimer = null;
-    }, 5000);
-  }
-}
-
-async function processBatchDeletions() {
-  if (deletionQueue.length === 0) return;
-
-  const batch = deletionQueue.splice(0, deletionQueue.length);
-
-  console.log(`Processing ${batch.length} deletions`);
-
-  // Batch database update
-  const messageIds = batch.map(d => d.id);
-
-  await db.messages.updateMany(
-    { emailEngineId: { $in: messageIds } },
-    {
-      $set: {
-        status: 'deleted',
-        deletedAt: new Date()
-      }
-    }
-  );
-
-  console.log(`Batch update complete`);
-}
-```
-
-### Index for Efficient Queries
-
-Create appropriate database indexes:
-
-```javascript
-// MongoDB indexes
-await db.messages.createIndex({ emailEngineId: 1 });
-await db.messages.createIndex({ accountId: 1, status: 1 });
-await db.messages.createIndex({ emailId: 1 });
-await db.messages.createIndex({ messageId: 1 });
-await db.messages.createIndex({ status: 1, deletedAt: 1 });
-await db.deletionLog.createIndex({ accountId: 1, deletedAt: -1 });
-```
 
 ## See Also
 

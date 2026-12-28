@@ -6,32 +6,25 @@ description: Pre-configure API access tokens via environment variables for autom
 
 # Prepared Access Tokens
 
-Pre-configure API access tokens for fully automated deployments without manual token generation through the web interface.
+An access token can be issued before the instance that will accept it exists. Issue it with the CLI, export its record, and give the record to the instance as `EENGINE_PREPARED_TOKEN`: from the first start on, the token authenticates API requests, with no manual step in the admin interface.
 
-## Overview
+```bash
+# On any Redis database the CLI can reach, a throwaway one included
+TOKEN=$(emailengine tokens issue -d "Production API" -s "api" --dbs.redis="redis://127.0.0.1:6379/8")
+RECORD=$(emailengine tokens export -t "$TOKEN" --dbs.redis="redis://127.0.0.1:6379/8")
 
-This guide covers the CLI-based token workflow for:
-- Automated deployments (Docker, Kubernetes, cloud platforms)
-- Infrastructure-as-code setups
-- CI/CD pipelines
-- Automated testing environments
+# On the new instance
+EENGINE_PREPARED_TOKEN="$RECORD" emailengine
 
-For the rest of the token surface, the admin interface, the API, scopes, and how requests authenticate, see [Access Tokens](/docs/api-reference/access-tokens). The CLI commands used here are documented option by option in the [CLI reference](/docs/configuration/cli#token-management).
+# In the client
+curl https://emailengine.example.com/v1/accounts -H "Authorization: Bearer $TOKEN"
+```
 
-## Why Prepared Tokens
-
-Manual token generation through the web interface requires:
-1. Starting EmailEngine
-2. Logging into the web interface
-3. Opening **Access Tokens** in the menu
-4. Creating a token
-5. Copying the token
-
-Prepared tokens eliminate these manual steps, enabling fully automated infrastructure deployment.
+What ties the record to an instance is the import, not the issue. The rest of this page covers the steps one at a time. For scopes, restrictions, and tokens created in the admin interface or over the API, see [Access Tokens](/docs/api-reference/access-tokens).
 
 ## Issuing and Exporting a Token
 
-The CLI talks to Redis directly, so the commands work whether or not EmailEngine is running. They need the Redis URL of the instance (`--dbs.redis`, or `EENGINE_REDIS` in the environment) and nothing else: tokens are stored as SHA-256 hashes, so `EENGINE_SECRET` is not involved. The CLI also works on an instance that has no admin password yet, which the admin interface refuses, and it needs no existing token, which `POST /v1/tokens` does (the credential-less `preauth` caller that the `disableTokens` setting lets through cannot mint one).
+The CLI talks to Redis directly, so the commands work whether or not EmailEngine is running. They need the Redis URL of the instance (`--dbs.redis`, or `EENGINE_REDIS` in the environment) and nothing else: tokens are stored as SHA-256 hashes, so `EENGINE_SECRET` is not involved. The CLI also works on an instance that has no admin password yet, where the admin interface refuses to issue tokens, and it needs no existing token, which `POST /v1/tokens` does.
 
 ### 1. Issue a token
 
@@ -44,7 +37,7 @@ emailengine tokens issue \
 
 **Output:** the token itself, 64 hexadecimal characters on stdout with no trailing newline:
 
-```
+```text
 f05d76644ea39c4a2ee33e7bffe55808b716a34b51d67b388c7d60498b0f89bc
 ```
 
@@ -63,7 +56,7 @@ emailengine tokens export \
 ```
 
 **Output:**
-```
+```text
 hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4OWZjNjgzN
 ```
 
@@ -85,7 +78,7 @@ emailengine tokens import \
 ```
 
 **Output:**
-```
+```text
 Token was imported
 ```
 
@@ -106,13 +99,7 @@ A bound token can only call endpoints that name that account, and cannot list ac
 
 ## Prepared Token Configuration
 
-Set the exported record as `EENGINE_PREPARED_TOKEN` (or `--preparedToken` on the command line, `preparedToken` in a TOML configuration file, or `EENGINE_PREPARED_TOKEN_FILE` to read it from a file). At startup EmailEngine decodes the record, checks that it carries a valid token hash, and imports it.
-
-**How it works:**
-1. Export a token using `emailengine tokens export -t TOKEN_VALUE`
-2. Set the exported string as `EENGINE_PREPARED_TOKEN`
-3. When EmailEngine starts, it imports the record if that hash is not stored yet
-4. The original token authenticates API requests immediately
+Set the exported record as `EENGINE_PREPARED_TOKEN` (or `--preparedToken` on the command line, `preparedToken` in a TOML configuration file, or `EENGINE_PREPARED_TOKEN_FILE` to read it from a file). At startup EmailEngine decodes the record, checks that it carries a valid token hash, and imports it unless that hash is already stored.
 
 A malformed value is fatal: the log shows `Invalid API token provided` and the process exits with status 1, so a truncated secret stops the deployment rather than starting without the token.
 
@@ -128,7 +115,7 @@ emailengine
 ```
 
 **Startup log (debug level):**
-```
+```text
 {"level":20,"time":1638811265629,"msg":"Token imported","token":"301e8c51af813d7351563a1e3b565dba3ebc398f289fc683..."}
 ```
 
@@ -144,8 +131,12 @@ emailengine --preparedToken="hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmE
 </TabItem>
 <TabItem value="docker" label="Docker">
 
-```dockerfile
-ENV EENGINE_PREPARED_TOKEN=hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4OWZjNjgzN
+```bash
+docker run -d \
+  -p 127.0.0.1:3000:3000 \
+  -e EENGINE_REDIS="redis://redis-host:6379/8" \
+  -e EENGINE_PREPARED_TOKEN=hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4OWZjNjgzN \
+  postalsys/emailengine:v2
 ```
 
 </TabItem>
@@ -166,44 +157,6 @@ PREPARED_TOKEN=hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4O
 
 </TabItem>
 </Tabs>
-
-## Complete Workflow
-
-**1. Generate and export a token:**
-```bash
-# Issue the token (against a Redis database the CLI can reach)
-TOKEN=$(emailengine tokens issue -d "Production API" -s "*" --dbs.redis="redis://localhost:6379/8")
-
-echo "Generated token: $TOKEN"
-
-# Export the record for prepared configuration
-EXPORTED=$(emailengine tokens export -t "$TOKEN" --dbs.redis="redis://localhost:6379/8")
-
-echo "Exported token: $EXPORTED"
-```
-
-The record can be issued on any Redis database, including a throwaway one: what ties it to an instance is the import, not the issue.
-
-**2. Use it in the deployment:**
-```yaml
-# docker-compose.yml
-services:
-  emailengine:
-    image: postalsys/emailengine:v2
-    environment:
-      - EENGINE_PREPARED_TOKEN=${EXPORTED_TOKEN}
-```
-
-```bash
-# .env
-EXPORTED_TOKEN=hKJpZNlAMzAxZThjNTFhZjgxM2Q3MzUxNTYzYTFlM2I1NjVkYmEzZWJjMzk4ZjI4OWZjNjgzN
-```
-
-**3. Use the original token for API calls:**
-```bash
-curl https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer $TOKEN"
-```
 
 ## Multiple Prepared Tokens
 

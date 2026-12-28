@@ -15,32 +15,11 @@ import TabItem from '@theme/TabItem';
 
 # Working with Attachments
 
-Attachments are listed with the message and fetched on demand. This page covers [downloading them](/docs/api/get-v-1-account-account-attachment-attachment), the inline images an HTML body references, the metadata that comes with each one, and how attachments reach a webhook payload. Attaching files to an outgoing message is covered in [Basic sending](/docs/sending/basic-sending).
+Attachments are listed with the message and fetched on demand: a message response carries the metadata of each one, and the bytes come from the [download endpoint](/docs/api/get-v-1-account-account-attachment-attachment). This page covers the metadata, downloading, the inline images an HTML body references, and how attachments reach a webhook payload. Attaching files to an outgoing message is covered in [Basic sending](/docs/sending/basic-sending).
 
-## Understanding Attachments
+## Attachment Metadata
 
-### Attachment Types
-
-**Regular Attachments**
-- Files explicitly attached to the email
-- Displayed in attachment list
-- `embedded: false`, `inline: false`
-- Examples: PDFs, documents, spreadsheets
-
-**Inline Attachments**
-- Images embedded in HTML content
-- Referenced with `cid:` URLs
-- `embedded: true` or `inline: true`
-- Examples: logos, signatures, embedded images
-
-**Both Types**
-- EmailEngine handles both transparently
-- Each attachment has a unique ID
-- Content-Type indicates file type
-
-### Attachment Metadata
-
-Each attachment includes:
+Message details, folder listings and search results list the attachments of each message in the `attachments` array. A message without attachments has no such array:
 
 ```json
 {
@@ -51,8 +30,7 @@ Each attachment includes:
   "size": 32886,
   "embedded": false,
   "inline": false,
-  "encodedInMessage": false,
-  "contentId": "<unique-image-id@localhost>"
+  "encodedInMessage": false
 }
 ```
 
@@ -63,19 +41,15 @@ Each attachment includes:
 | `filename` | string | Original filename. Absent when the part carries none |
 | `encodedSize` | integer | Size as the mail server reports it. On IMAP accounts this is the encoded MIME part, about 4/3 of the file for base64. The Gmail API and MS Graph report the file size here |
 | `size` | integer | Size of the file in bytes, as an estimate (since v2.90.0). On IMAP accounts it is computed from `encodedSize` assuming base64 in 76-character lines, and is an upper bound for quoted-printable. MS Graph reports the size of the attachment item, which can be a little larger than the file |
-| `embedded` | boolean | Referenced from the HTML body by a `cid:` URL |
-| `inline` | boolean | The part is marked `Content-Disposition: inline` rather than `attachment` |
-| `encodedInMessage` | boolean | The part belongs to an enclosed `message/rfc822` attachment rather than the message itself |
+| `embedded` | boolean | The part belongs to the HTML body, usually as an image. On IMAP and Gmail API accounts it is `true` for a part inside `multipart/related`. MS Graph accounts report it only when the message was fetched with its HTML body (`textType=html` or `*`) and the body refers to the part by `cid:` |
+| `inline` | boolean | The part is marked `Content-Disposition: inline`, or belongs to the HTML body and carries no disposition. Some mail clients mark ordinary files inline as well |
+| `encodedInMessage` | boolean | The part belongs to an enclosed `message/rfc822` attachment rather than the message itself. Not reported for MS Graph accounts |
 | `contentId` | string | The `Content-ID` header, angle brackets included, for example `<unique-image-id@localhost>`. `cid:` references in the HTML use the value without the brackets |
 | `method` | string | Calendar method (`REQUEST`, `REPLY`, `CANCEL` and so on) for iCalendar attachments |
 
-Attachment content is never part of a message response. The list carries metadata only; the bytes come from the download endpoint below, or, for webhooks, from the [attachment options](#attachments-in-webhook-payloads).
+### List the Files of a Message
 
-## Listing Attachments
-
-### Get Message with Attachments
-
-Fetch a message to see its attachments. The `getMessage` helper defined here is reused by the later examples on this page:
+An application that shows attachments to a user leaves out the images that are already part of the body. The helpers defined here are reused by the later examples on this page:
 
 ```javascript
 const fs = require('fs');
@@ -96,64 +70,20 @@ async function getMessage(accountId, messageId) {
   return await response.json();
 }
 
+// An image of the HTML body, rather than a file attached to the message
+function isBodyImage(attachment) {
+  return !!attachment.contentId && (attachment.embedded || attachment.inline);
+}
+
 const message = await getMessage('example', 'AAAAAQAAAeE');
-console.log(`Message: ${message.subject}`);
-console.log(`Attachments: ${(message.attachments || []).length}`);
+const files = (message.attachments || []).filter(attachment => !isBodyImage(attachment));
 
-for (const att of message.attachments || []) {
-  console.log(`- ${att.filename || '(no filename)'} ${att.contentType}, about ${att.size ?? att.encodedSize} bytes`);
+for (const file of files) {
+  console.log(`${file.filename || '(no filename)'} ${file.contentType}, about ${file.size ?? file.encodedSize} bytes`);
 }
-```
-
-Listings from `GET /v1/account/{account}/messages` and search results carry the same `attachments` array, so a folder can be scanned for attachments without fetching each message.
-
-### Filter by Attachment Type
-
-```javascript
-function filterAttachments(attachments, options = {}) {
-  return attachments.filter(att => {
-    // Filter by type
-    if (options.type) {
-      if (!att.contentType.includes(options.type)) {
-        return false;
-      }
-    }
-
-    // Filter out inline images
-    if (options.excludeInline && att.embedded) {
-      return false;
-    }
-
-    // Filter by file size (size is missing only when the server reported no size at all)
-    const fileSize = att.size ?? att.encodedSize;
-    if (options.minSize && fileSize < options.minSize) {
-      return false;
-    }
-
-    if (options.maxSize && fileSize > options.maxSize) {
-      return false;
-    }
-
-    return true;
-  });
-}
-
-// Get only PDF attachments
-const pdfs = filterAttachments(message.attachments, {
-  type: 'pdf',
-  excludeInline: true
-});
-
-// Get large attachments (>1MB)
-const largeFiles = filterAttachments(message.attachments, {
-  minSize: 1024 * 1024,
-  excludeInline: true
-});
 ```
 
 ## Downloading Attachments
-
-### Download Single Attachment
 
 Download an attachment by its ID:
 
@@ -163,7 +93,7 @@ curl "https://emailengine.example.com/v1/account/example/attachment/AAAAAgAAAeEB
   --output invoice.pdf
 ```
 
-The response body is the decoded file. `Content-Type` is the part's MIME type (`application/octet-stream` when the part declares none) and `Content-Disposition` is `attachment` with the original filename, RFC 5987 encoded (`filename*=utf-8''...`) when it is not plain ASCII. How the file reaches EmailEngine depends on the backend:
+The response body is the decoded file. `Content-Type` is the part's MIME type (`application/octet-stream` when the part declares none) and `Content-Disposition` is `attachment` with the original filename; read it from the RFC 5987 encoded `filename*` parameter, which keeps characters outside ASCII. How the file reaches EmailEngine depends on the backend:
 
 | Backend | Download |
 |---------|----------|
@@ -239,421 +169,46 @@ print(f"Downloaded to {result['path']} ({result['size']} bytes)")
 </TabItem>
 </Tabs>
 
-### Download All Attachments
+### Download All Files of a Message
 
-Download all attachments from a message:
+The filename comes from the sender, so replace everything but plain characters before using it in a path:
 
 ```javascript
-async function downloadAllAttachments(accountId, messageId, outputDir) {
-  // Get message to find attachments
+async function downloadAllFiles(accountId, messageId, outputDir) {
   const message = await getMessage(accountId, messageId);
+  const files = (message.attachments || []).filter(attachment => !isBodyImage(attachment));
 
-  if (!message.attachments || message.attachments.length === 0) {
-    return [];
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  for (const [index, file] of files.entries()) {
+    const safeName = (file.filename || 'attachment').replace(/[^a-zA-Z0-9.-]/g, '_');
+    // The index keeps two attachments of the same name apart
+    await downloadAttachment(accountId, file.id, `${outputDir}/${index + 1}-${safeName}`);
   }
 
-  // Create output directory if needed
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
-
-  const downloads = [];
-
-  for (const attachment of message.attachments) {
-    // Skip inline images
-    if (attachment.embedded) {
-      continue;
-    }
-
-    // Generate safe filename
-    const filename = attachment.filename || `attachment-${attachment.id}`;
-    const safeName = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const outputPath = `${outputDir}/${safeName}`;
-
-    try {
-      const result = await downloadAttachment(accountId, attachment.id, outputPath);
-
-      downloads.push({
-        ...result,
-        originalName: attachment.filename,
-        contentType: attachment.contentType
-      });
-
-      console.log(`Downloaded: ${filename}`);
-    } catch (err) {
-      console.error(`Failed to download ${filename}:`, err.message);
-    }
-  }
-
-  return downloads;
+  return files.length;
 }
 
-// Download all attachments from a message
-const downloads = await downloadAllAttachments(
-  'example',
-  'AAAAAQAAAeE',
-  './downloads/message-AAAAAQAAAeE'
-);
-
-console.log(`Downloaded ${downloads.length} attachments`);
+const count = await downloadAllFiles('example', 'AAAAAQAAAeE', './downloads/AAAAAQAAAeE');
+console.log(`Downloaded ${count} attachments`);
 ```
 
-### Download to Memory
+### Large Files
 
-For processing without saving to disk:
-
-```javascript
-async function downloadToMemory(accountId, attachmentId) {
-  const response = await fetch(
-    `${BASE_URL}/v1/account/${accountId}/attachment/${attachmentId}`,
-    { headers: HEADERS }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Download failed: ${response.status}`);
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
-  const contentType = response.headers.get('content-type');
-
-  return {
-    buffer,
-    contentType,
-    size: buffer.length
-  };
-}
-
-// Process attachment in memory
-const data = await downloadToMemory('example', 'AAAAAgAAAeEBAAAAAQAAAeE');
-
-// Parse PDF, analyze image, etc.
-console.log(`Loaded ${data.size} bytes of ${data.contentType}`);
-```
-
-## Working with Inline Images
-
-An HTML body refers to an embedded image as `<img src="cid:unique-image-id@localhost">`, and the matching attachment carries `contentId: "<unique-image-id@localhost>"` and `embedded: true`.
-
-If you are going to display the HTML, let EmailEngine do the substitution: `GET /v1/account/{account}/message/{message}?webSafeHtml=true` returns sanitized HTML with every `cid:` reference replaced by a data URI, and `embedAttachedImages=true` does the substitution without the sanitizing. See [Web-safe HTML](/docs/receiving/web-safe-html). The rest of this section is for the case where you want the images as files.
-
-### Identify Inline Images
-
-```javascript
-function getInlineImages(message) {
-  if (!message.attachments) return [];
-
-  return message.attachments.filter(att => att.embedded);
-}
-
-const inlineImages = getInlineImages(message);
-console.log(`Message has ${inlineImages.length} inline images`);
-```
-
-### Download Inline Images
-
-```javascript
-async function downloadInlineImages(accountId, messageId, outputDir) {
-  const message = await getMessage(accountId, messageId);
-  const inlineImages = getInlineImages(message);
-
-  if (inlineImages.length === 0) {
-    return [];
-  }
-
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
-
-  const downloads = [];
-
-  for (const image of inlineImages) {
-    // Use Content-ID as filename if no filename provided
-    let filename = image.filename;
-
-    if (!filename) {
-      const ext = image.contentType.split('/')[1] || 'bin';
-      filename = `inline-${image.contentId || image.id}.${ext}`;
-    }
-
-    const safeName = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const outputPath = `${outputDir}/${safeName}`;
-
-    try {
-      await downloadAttachment(accountId, image.id, outputPath);
-
-      downloads.push({
-        path: outputPath,
-        contentId: image.contentId,
-        contentType: image.contentType
-      });
-    } catch (err) {
-      console.error(`Failed to download inline image:`, err);
-    }
-  }
-
-  return downloads;
-}
-```
-
-### Replace CID References in HTML
-
-Convert HTML with inline images to use local files. The `contentId` value includes the angle brackets and the `cid:` reference does not, so strip them before matching:
-
-```javascript
-function convertHtmlWithInlineImages(message, imageDir) {
-  // message.text.html is only present when the message was fetched
-  // with ?textType=* or ?textType=html
-  let html = message.text && message.text.html ? message.text.html : '';
-
-  if (!html) return html;
-
-  for (const image of getInlineImages(message)) {
-    if (!image.contentId) continue;
-
-    const cid = image.contentId.replace(/^<|>$/g, '');
-    const escaped = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const cidPattern = new RegExp(`cid:${escaped}`, 'gi');
-
-    const ext = image.contentType.split('/')[1] || 'bin';
-    const filename = `inline-${cid}.${ext}`.replace(/[^a-zA-Z0-9.-]/g, '_');
-
-    html = html.replace(cidPattern, `${imageDir}/${filename}`);
-  }
-
-  return html;
-}
-
-// Usage
-// Fetch the message with ?textType=* so text.html is included in the response
-const message = await fetch(
-  `${BASE_URL}/v1/account/example/message/AAAAAQAAAeE?textType=*`,
-  { headers: HEADERS }
-).then(r => r.json());
-
-await downloadInlineImages('example', message.id, './images');
-const convertedHtml = convertHtmlWithInlineImages(message, './images');
-
-// Save HTML file
-fs.writeFileSync('./message.html', convertedHtml);
-```
-
-## Common Patterns
-
-### Save Attachments by Type
-
-```javascript
-async function saveAttachmentsByType(accountId, messageId, baseDir) {
-  const message = await getMessage(accountId, messageId);
-
-  const typeMap = {
-    'application/pdf': 'pdfs',
-    'image/': 'images',
-    'application/vnd.openxmlformats-officedocument': 'documents',
-    'application/vnd.ms-': 'documents',
-    'text/': 'text',
-    'application/zip': 'archives'
-  };
-
-  for (const attachment of message.attachments || []) {
-    if (attachment.embedded) continue;
-
-    // Determine type directory
-    let typeDir = 'other';
-    for (const [pattern, dir] of Object.entries(typeMap)) {
-      if (attachment.contentType.includes(pattern)) {
-        typeDir = dir;
-        break;
-      }
-    }
-
-    const outputDir = `${baseDir}/${typeDir}`;
-    if (!fs.existsSync(outputDir)) {
-      fs.mkdirSync(outputDir, { recursive: true });
-    }
-
-    const filename = attachment.filename || `attachment-${attachment.id}`;
-    const safeName = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const outputPath = `${outputDir}/${safeName}`;
-
-    await downloadAttachment(accountId, attachment.id, outputPath);
-    console.log(`Saved to ${outputPath}`);
-  }
-}
-
-// Organize attachments by type
-await saveAttachmentsByType('example', 'AAAAAQAAAeE', './organized');
-```
-
-### Process Large Attachments
-
-Handle large attachments with streaming instead of buffering the whole file. `fetch` in Node.js returns a web `ReadableStream`, so convert it with `Readable.fromWeb` before piping it into a file:
+`size` is known before any download starts, so check it first when your own pipeline has a limit. Then stream the response instead of buffering it. `fetch` in Node.js returns a web `ReadableStream`, so convert it with `Readable.fromWeb` before piping it into a file:
 
 ```javascript
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
-async function downloadLargeAttachment(accountId, attachmentId, outputPath) {
-  const response = await fetch(
-    `${BASE_URL}/v1/account/${accountId}/attachment/${attachmentId}`,
-    { headers: HEADERS }
-  );
+const MAX_SIZE = 100 * 1024 * 1024;
 
-  if (!response.ok) {
-    throw new Error(`Download failed: ${response.status}`);
+async function streamAttachment(accountId, attachment, outputPath) {
+  const estimatedSize = attachment.size ?? attachment.encodedSize;
+  if (estimatedSize > MAX_SIZE) {
+    throw new Error(`Attachment is too large: about ${estimatedSize} bytes`);
   }
 
-  await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(outputPath));
-
-  return {
-    path: outputPath,
-    size: fs.statSync(outputPath).size
-  };
-}
-```
-
-### Extract Attachment Metadata
-
-The listing endpoint already includes the `attachments` array for every message, so this needs one request per page rather than one per message:
-
-```javascript
-async function extractAttachmentMetadata(accountId, folderPath) {
-  const metadata = [];
-  let cursor = null;
-
-  do {
-    const url = new URL(`${BASE_URL}/v1/account/${accountId}/messages`);
-    url.searchParams.set('path', folderPath);
-    url.searchParams.set('pageSize', 100);
-    if (cursor) {
-      url.searchParams.set('cursor', cursor);
-    }
-
-    const response = await fetch(url, { headers: HEADERS });
-    if (!response.ok) {
-      throw new Error(`Listing failed: ${response.status}`);
-    }
-
-    const listing = await response.json();
-
-    for (const message of listing.messages) {
-      for (const attachment of message.attachments || []) {
-        if (attachment.embedded) continue;
-
-        metadata.push({
-          messageId: message.id,
-          messageSubject: message.subject,
-          messageDate: message.date,
-          messageFrom: message.from && message.from.address,
-          attachmentId: attachment.id,
-          filename: attachment.filename,
-          contentType: attachment.contentType,
-          size: attachment.size ?? attachment.encodedSize
-        });
-      }
-    }
-
-    // nextPageCursor works on every backend; a page number does not (Gmail API rejects page > 0)
-    cursor = listing.nextPageCursor;
-  } while (cursor);
-
-  return metadata;
-}
-
-// Extract metadata for all attachments in INBOX
-const metadata = await extractAttachmentMetadata('example', 'INBOX');
-
-// Export to CSV
-const csv = [
-  ['Message Subject', 'From', 'Date', 'Filename', 'Type', 'Size'],
-  ...metadata.map(m => [
-    m.messageSubject,
-    m.messageFrom,
-    m.messageDate,
-    m.filename,
-    m.contentType,
-    m.size
-  ])
-].map(row => row.join(',')).join('\n');
-
-fs.writeFileSync('./attachments.csv', csv);
-```
-
-### Virus Scanning
-
-Scan a downloaded file before keeping it. This example uses the `clamscan` package against a local ClamAV installation:
-
-```javascript
-const NodeClam = require('clamscan');
-
-async function downloadWithVirusScan(accountId, attachmentId, outputPath) {
-  // Download to temporary location
-  const tempPath = `${outputPath}.tmp`;
-
-  await downloadAttachment(accountId, attachmentId, tempPath);
-
-  // Scan with ClamAV
-  const clamscan = await new NodeClam().init();
-  const { isInfected, viruses } = await clamscan.scanFile(tempPath);
-
-  if (isInfected) {
-    // Delete infected file
-    fs.unlinkSync(tempPath);
-    throw new Error(`Virus detected: ${viruses.join(', ')}`);
-  }
-
-  // Move to final location
-  fs.renameSync(tempPath, outputPath);
-
-  return { path: outputPath, safe: true };
-}
-
-try {
-  await downloadWithVirusScan('example', 'AAAAAgAAAeEBAAAAAQAAAeE', './file.pdf');
-  console.log('File is safe');
-} catch (err) {
-  console.error('Security issue:', err.message);
-}
-```
-
-## Handling Large Attachments
-
-On IMAP accounts a download stops at 250 MB; Gmail API and MS Graph downloads have no cap of their own, but the whole file passes through the worker's memory. If your own pipeline has a limit, `size` is known before any download starts, so check it first.
-
-### Check Size Before Downloading
-
-```javascript
-async function downloadIfSmallEnough(accountId, attachment, maxSize, outputPath) {
-  // size is the estimated file size; encodedSize is the fallback for an entry without one
-  const fileSize = attachment.size ?? attachment.encodedSize;
-  if (fileSize > maxSize) {
-    console.log(`Skipping ${attachment.filename}: too large (${fileSize} > ${maxSize})`);
-    return null;
-  }
-
-  return await downloadAttachment(accountId, attachment.id, outputPath);
-}
-
-// Download only attachments under 10MB
-const MAX_SIZE = 10 * 1024 * 1024;
-
-const message = await getMessage('example', 'AAAAAQAAAeE');
-
-for (const attachment of message.attachments || []) {
-  await downloadIfSmallEnough(
-    'example',
-    attachment,
-    MAX_SIZE,
-    `./downloads/${attachment.filename || attachment.id}`
-  );
-}
-```
-
-### Download with Progress
-
-Track download progress for large files. The response is streamed, so it carries no `Content-Length`; use the estimated file size from `size` as the total:
-
-```javascript
-async function downloadWithProgress(accountId, attachment, outputPath, onProgress) {
   const response = await fetch(
     `${BASE_URL}/v1/account/${accountId}/attachment/${attachment.id}`,
     { headers: HEADERS }
@@ -663,34 +218,58 @@ async function downloadWithProgress(accountId, attachment, outputPath, onProgres
     throw new Error(`Download failed: ${response.status}`);
   }
 
-  const estimatedTotal = attachment.size ?? attachment.encodedSize;
-  let downloadedSize = 0;
+  await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(outputPath));
 
-  const fileStream = fs.createWriteStream(outputPath);
+  return fs.statSync(outputPath).size;
+}
+```
 
-  for await (const chunk of Readable.fromWeb(response.body)) {
-    downloadedSize += chunk.length;
-    if (onProgress) {
-      onProgress(downloadedSize, estimatedTotal);
-    }
-    if (!fileStream.write(chunk)) {
-      await new Promise(resolve => fileStream.once('drain', resolve));
-    }
+An IMAP download is streamed as it is read, so its response has no `Content-Length`; use `size` as the total when you show progress.
+
+## Working with Inline Images
+
+An HTML body refers to an embedded image as `<img src="cid:unique-image-id@localhost">`, and the matching attachment carries `contentId: "<unique-image-id@localhost>"` and `embedded: true`.
+
+If you are going to display the HTML, let EmailEngine do the substitution: `GET /v1/account/{account}/message/{message}?webSafeHtml=true` returns sanitized HTML with every `cid:` reference replaced by a data URI, and `embedAttachedImages=true` does the substitution without the sanitizing. See [Web-safe HTML](/docs/receiving/web-safe-html).
+
+### Save the Images as Files
+
+To keep the images as separate files, download each one and point the HTML at it. The `contentId` value includes the angle brackets and the `cid:` reference does not, so strip them before matching:
+
+```javascript
+async function saveHtmlWithImages(accountId, messageId, outputDir) {
+  // textType=html adds text.html to the response
+  const response = await fetch(
+    `${BASE_URL}/v1/account/${accountId}/message/${messageId}?textType=html`,
+    { headers: HEADERS }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Fetching the message failed: ${response.status}`);
   }
 
-  await new Promise((resolve, reject) => fileStream.end(err => (err ? reject(err) : resolve())));
+  const message = await response.json();
+  let html = message.text?.html || '';
 
-  return { path: outputPath, size: downloadedSize };
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  for (const [index, image] of (message.attachments || []).filter(isBodyImage).entries()) {
+    const extension = image.contentType.split('/')[1].replace(/[^a-z0-9]/gi, '');
+    const filename = `image-${index + 1}.${extension}`;
+
+    await downloadAttachment(accountId, image.id, `${outputDir}/${filename}`);
+
+    const contentId = image.contentId.replace(/^<|>$/g, '');
+    html = html.replaceAll(`cid:${contentId}`, filename);
+  }
+
+  fs.writeFileSync(`${outputDir}/message.html`, html);
 }
 
-// Usage
-const message = await getMessage('example', 'AAAAAQAAAeE');
-const largest = message.attachments.reduce((a, b) => ((b.size ?? b.encodedSize) > (a.size ?? a.encodedSize) ? b : a));
-
-await downloadWithProgress('example', largest, './large-file.zip', (downloaded, total) => {
-  console.log(`Downloaded ${downloaded} of about ${total} bytes`);
-});
+await saveHtmlWithImages('example', 'AAAAAQAAAeE', './message');
 ```
+
+The HTML saved this way is the original markup from the sender. Sanitize it, or start from `webSafeHtml=true&embedAttachedImages=false`, before showing it in a page.
 
 ## Attachments in Webhook Payloads
 
@@ -704,44 +283,6 @@ The `messageNew` webhook carries the same `attachments` array as the API, metada
 Inline images follow the same rule as other attachments: an attachment the HTML references by `cid:` carries `content` only when `notifyAttachments` includes it. To render the body without a second request, turn on [`notifyWebSafeHtml`](/docs/receiving/web-safe-html): `text.html` then carries the sanitized HTML with every inline image whose `encodedSize` is up to 2 MB embedded as a data URI.
 
 Anything not included stays reachable by `id` through the download endpoint. The [messageNew reference](/docs/webhooks/messagenew#attachment-options) documents the payload and the related text options.
-
-## Utility Functions
-
-### Format Bytes
-
-```javascript
-function formatBytes(bytes, decimals = 2) {
-  if (bytes === 0) return '0 Bytes';
-
-  const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(decimals)) + ' ' + sizes[i];
-}
-
-console.log(formatBytes(1234567)); // "1.18 MB"
-```
-
-### Get File Extension
-
-```javascript
-function getFileExtension(contentType) {
-  const mimeMap = {
-    'application/pdf': 'pdf',
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'application/zip': 'zip',
-    'text/plain': 'txt',
-    'text/html': 'html',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
-  };
-
-  return mimeMap[contentType] || 'bin';
-}
-```
 
 ## See Also
 

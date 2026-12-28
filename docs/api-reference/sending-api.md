@@ -9,29 +9,22 @@ import TabItem from '@theme/TabItem';
 
 # Sending API
 
-The Sending API provides endpoints for sending emails through EmailEngine with support for immediate and scheduled delivery, automatic retries, and queue management.
+`POST /v1/account/{account}/submit` sends an email from an account. EmailEngine accepts the message into the outbox queue and delivers it asynchronously, so a `200` response means queued, not sent. Failed attempts are retried with exponential backoff, up to `deliveryAttempts`. Follow the outcome through the [outbox endpoints](#outbox-management) or the [delivery webhooks](#webhooks).
 
-## Overview
-
-EmailEngine sends emails through the **Submit API** endpoint. A message is accepted into the outbox queue and delivered asynchronously, so a `200` response means queued, not sent. Follow the outcome through the [outbox endpoints](#outbox-management) or the delivery webhooks.
-
-| Feature | Description |
-|---------|-------------|
-| Immediate delivery | Queued messages are picked up by a submit worker right away |
-| Scheduled sends | Use `sendAt` for future delivery |
-| Automatic retries | Failed attempts are retried with exponential backoff, up to `deliveryAttempts` |
-| Delivery webhooks | `messageSent`, `messageDeliveryError`, `messageFailed`, `messageBounce` |
-| Queue management | List, inspect, cancel, retry and expedite queued messages |
+| Operation | Endpoint | Permission |
+| --- | --- | --- |
+| [Submit a message](/docs/api/post-v-1-account-account-submit) | `POST /v1/account/{account}/submit` | `send` / `submit` |
+| [Submit a stored draft](/docs/api/post-v-1-account-account-message-message-submit) | `POST /v1/account/{account}/message/{message}/submit` | `send` / `submit` |
+| [Answer a meeting invitation](/docs/api/post-v-1-account-account-message-message-rsvp) | `POST /v1/account/{account}/message/{message}/rsvp` | `send` / `submit` |
+| [List queued messages](/docs/api/get-v-1-outbox) | `GET /v1/outbox` | `read` / `outbox` |
+| [Get a queued message](/docs/api/get-v-1-outbox-queueid) | `GET /v1/outbox/{queueId}` | `read` / `outbox` |
+| [Cancel a queued message](/docs/api/delete-v-1-outbox-queueid) | `DELETE /v1/outbox/{queueId}` | `destructive` / `outbox` |
+| [Retry a failed message](/docs/api/post-v-1-outbox-queueid-retry) | `POST /v1/outbox/{queueId}/retry` | `write` / `outbox` |
+| [Send a delayed message now](/docs/api/post-v-1-outbox-queueid-promote) | `POST /v1/outbox/{queueId}/promote` | `write` / `outbox` |
 
 ## Submit API
 
-### Endpoint
-
-`POST /v1/account/{account}/submit`
-
-[Detailed API reference](/docs/api/post-v-1-account-account-submit)
-
-The account ID goes in the URL path, so URL-encode it. An address that contains `@` or `+` breaks the route otherwise.
+The account ID goes in the URL path of [`POST /v1/account/{account}/submit`](/docs/api/post-v-1-account-account-submit), so URL-encode it when it contains characters such as `/`, `?` or `#`.
 
 ### Request Parameters
 
@@ -46,7 +39,7 @@ No field is required by the schema. In practice, provide `text` and/or `html` fo
 | `replyTo` | object or array | Reply-To address, or a list of them |
 | `subject` | string | Subject line. Derived from the referenced message when omitted with `reference` |
 | `text` | string | Plain text body |
-| `html` | string | HTML body. An HTML-only submission gets no generated plain text part |
+| `html` | string | HTML body. When `text` is missing, EmailEngine generates the plain text part from it |
 | `previewText` | string | Preview text shown by mail clients after the subject line |
 | `attachments` | array | [Attachments](#attachments), base64 inlined or referenced by ID |
 | `headers` | object | Custom headers as key-value pairs |
@@ -56,7 +49,7 @@ No field is required by the schema. In practice, provide `text` and/or `html` fo
 | `reference` | object | [Reply to or forward](#replies-and-forwards) a stored message. Its `forwardAttachments` flag is only accepted with `action: "forward"` |
 | `template` | string | ID of a [stored template](#sending-from-a-stored-template) to load the content from |
 | `render` | object or `false` | Template rendering: `format` (`html` or `markdown`) and `params`. Set to `false` to send the template as-is |
-| `mailMerge` | array | [One message per recipient](#sending-to-many-recipients) from a single request |
+| `mailMerge` | array | [One message per recipient](#sending-to-many-recipients) from a single request, up to 1,000 entries |
 | `listId` | string | List ID for mail merge, in hostname format. Lists are registered ad hoc. Only accepted together with `mailMerge` |
 | `otp` | object | A one-time passcode, sent as an `OTP-Token` header so that mail clients and browsers can offer it: `code` (printable ASCII, up to 256 characters) and `origin` (the https site the code is for). A `mailMerge` entry can carry its own. Experimental. See [One-Time Passcodes](/docs/sending/basic-sending#one-time-passcodes). Since v2.87.0 |
 
@@ -72,7 +65,7 @@ No field is required by the schema. In practice, provide `text` and/or `html` fo
 | `trackOpens`, `trackClicks` | boolean | the `trackOpens` and `trackClicks` settings, falling back to `trackSentMessages` | Add open and click tracking to this message. `trackingEnabled`, absent from the spec but still accepted, sets both at once and is what the SMTP interface's `X-EE-Tracking-Enabled` header maps to |
 | `baseUrl` | string | `serviceUrl` | Base URL for tracking links. Must point at your EmailEngine instance |
 | `dsn` | object | none | Delivery status notification request (`id`, `return`, `notify`, `recipient`) |
-| `locale`, `tz` | string | none | Locale and timezone for template rendering |
+| `locale`, `tz` | string | the account's `locale` and `tz` | Language of the text and time zone of the dates EmailEngine writes into the message, such as the "On ... wrote:" line of a quoted reply |
 | `proxy` | string | none | Proxy URL for the SMTP connection. A token with restricted permissions cannot set this |
 | `localAddress` | string | none | Local IP address to bind the SMTP connection to |
 | `dryRun` | boolean | `false` | Build the message but do not send it. The response carries the RFC 822 message as base64 in `preview`, without tracking |
@@ -82,7 +75,7 @@ No field is required by the schema. In practice, provide `text` and/or `html` fo
 | Name | In | Description |
 |------|----|-------------|
 | `Idempotency-Key` | header | Replays the stored result for a repeated request with the same key instead of queueing the message again. The response then carries an `idempotency` object with `status` `HIT` or `MISS`. Since v2.52.0 |
-| `X-EE-Timeout` | header | Request timeout in milliseconds, up to `7200000`, overriding `EENGINE_TIMEOUT` |
+| `X-EE-Timeout` | header | Request timeout in milliseconds, up to `7200000`. Raises the timeout above `EENGINE_TIMEOUT`; a lower value has no effect |
 | `useStructuredFormat` | query | MS Graph accounts only: send as structured JSON instead of raw MIME. Structured JSON is the only mode that honors a `from` address other than the mailbox's own, which a shared mailbox needs, but it does not preserve calendar invites and other special MIME parts; raw MIME preserves them and ignores `from`. Cannot be combined with `otp`, since the structured send drops the `OTP-Token` header |
 | `documentStore` | query | Deprecated. Selected the Document Store, which was removed in EmailEngine v2.82.0. The parameter is still accepted and ignored |
 
@@ -211,9 +204,9 @@ print(result['messageId'], result['queueId'])
 
 Keep the `messageId`. It is the value that comes back in [`messageSent`](/docs/webhooks/messagesent), [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror), [`messageFailed`](/docs/webhooks/messagefailed), and [`messageBounce`](/docs/webhooks/messagebounce) events, so it is how you match a delivery outcome to the message you sent. Use `queueId` to inspect or cancel the message while it is still queued.
 
-#### Attachments
+### Attachments
 
-Attachments are inlined into the request as base64:
+A file is inlined into the request as base64:
 
 ```json
 {
@@ -230,9 +223,38 @@ Attachments are inlined into the request as base64:
 }
 ```
 
-Fetching attachments from a URL is not supported. To attach a file that already exists in the mailbox, for example when forwarding, set the attachment's `reference` field to an existing attachment ID and leave `content` out; the two are exclusive.
+An inline image also has a `cid`, which the HTML refers to:
 
-#### Replies and forwards
+```json
+{
+  "html": "<img src=\"cid:logo\">",
+  "attachments": [
+    {
+      "filename": "logo.png",
+      "content": "iVBORw0KGgoAAAANSU",
+      "contentType": "image/png",
+      "cid": "logo"
+    }
+  ]
+}
+```
+
+A file that already exists in the mailbox is attached by `reference`, its ID in the attachment list of the message it belongs to. `reference` and `content` are exclusive:
+
+```json
+{
+  "attachments": [
+    {
+      "filename": "contract.pdf",
+      "reference": "AAAAAQAACnAcde"
+    }
+  ]
+}
+```
+
+Fetching attachments from a URL is not supported.
+
+### Replies and forwards
 
 Set `reference` instead of building the threading headers yourself. EmailEngine looks up the referenced message, adds the `In-Reply-To` and `References` headers so the reply threads correctly in the recipient's client, and flags the original as answered or forwarded once the new message is sent:
 
@@ -274,7 +296,7 @@ Omit `subject` and EmailEngine derives it from the referenced message, prefixing
 
 See [Replies and Forwards](/docs/sending/replies-forwards) for the full behavior.
 
-#### Tokens with send restrictions
+### Tokens with send restrictions
 
 Since v2.92.0 an access token can carry [send restrictions](/docs/api-reference/access-tokens#send-restrictions). A reply-only token may submit only a `reference` reply or reply-all without `to`, `cc`, `bcc`, `replyTo`, `envelope`, `headers`, `attachments`, `mailMerge`, `template` or `raw`, and is otherwise refused with `403` and the code `ReplyOnly`. It also cannot store a message with `POST /v1/account/{account}/message`, send a stored draft or answer a meeting invitation by email, since none of those is a reply whose recipients come from a stored message. A token with a send limit is refused with `429` and the code `SendRateLimited` once the messages it submitted in the window reach the limit; each mail merge entry counts as one message. In both cases nothing is queued.
 
@@ -284,9 +306,9 @@ The Submit API reports delivery through these events. Each has a reference page 
 
 | Event | When |
 |-------|------|
-| [`messageSent`](/docs/webhooks/messagesent) | The receiving server accepted the message |
-| [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) | An attempt failed and will be retried |
-| [`messageFailed`](/docs/webhooks/messagefailed) | Every attempt failed and the message was dropped from the queue |
+| [`messageSent`](/docs/webhooks/messagesent) | The account's outgoing mail server, the SMTP gateway or the provider API accepted the message |
+| [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) | An attempt failed. `data.job.nextAttempt` says when it is retried, or is `false` when it is not |
+| [`messageFailed`](/docs/webhooks/messagefailed) | Every attempt failed, or the server rejected the message permanently, which ends delivery at once. The message stays in the outbox as failed and can be [retried](#retry-or-expedite-a-message) |
 | [`messageBounce`](/docs/webhooks/messagebounce) | A bounce for the message arrived in the mailbox later |
 
 A `messageSent` payload carries the `queueId` and `messageId` from the submit response, so the two can be matched:
@@ -304,7 +326,8 @@ A `messageSent` payload carries the `queueId` and `messageId` from the submit re
     "envelope": {
       "from": "user@example.com",
       "to": ["jane@example.com"]
-    }
+    },
+    "networkRouting": null
   }
 }
 ```
@@ -318,8 +341,6 @@ A `messageSent` payload carries the `queueId` and `messageId` from the submit re
 `POST /v1/account/{account}/message/{message}/rsvp` (since v2.93.0) accepts, tentatively accepts or declines a meeting invitation a received message carries. The body takes `status` (`accepted`, `tentative` or `declined`, required), an optional `comment` for the organizer, and `uid` or `attachment` to pick the event or calendar part when the message carries several. Read the invitations first with `GET /v1/account/{account}/message/{message}/invitations` (see [Messages API](/docs/api-reference/messages-api#meeting-invitations)).
 
 When the account has calendar access, the answer is given in its calendar, which notifies the organizer, and the response carries `calendarUpdated: true`. Otherwise an iCalendar reply is queued to the organizer from the account like any other message, threaded under the invitation, and the response carries `queueId`, `messageId` and `sendAt` with `calendarUpdated: false`. Either way the response names the event `uid`, the `status` sent, the `attendee` it was given for and the `organizer`. The route is a send (`send` / `submit`), so it needs the same grant as a submission and counts against a token's send limit.
-
----
 
 ## Scheduling Emails
 
@@ -349,8 +370,6 @@ curl -X POST "https://emailengine.example.com/v1/account/user%40example.com/subm
 ```
 
 A scheduled message can be [cancelled](#cancel-outbox-message) with its `queueId` at any point before it is sent. In a mail merge, each entry can carry its own `sendAt`, which overrides the message-level value.
-
----
 
 ## Outbox Management
 
@@ -459,99 +478,10 @@ Both are `write` on `outbox`, and each counts one message against a token's [sen
 | `processing` | A submit worker has picked the message up |
 | `smtp-starting` | Opening the SMTP connection to the destination |
 | `smtp-completed` | The SMTP transaction finished and the message was handed over |
-| `submitted` | Delivered to the receiving server. Later bounces arrive as webhooks |
+| `submitted` | Handed over to the account's outgoing mail server, the SMTP gateway or the provider API |
 | `error` | Delivery failed. `progress.error` says why; the entry is retried while attempts remain |
 
-`submitted` means the receiving server accepted the message, not that it reached the recipient's inbox. A message can still bounce afterwards, which arrives as a [`messageBounce`](/docs/webhooks/messagebounce) webhook rather than a change to this status.
-
-## Message Format
-
-### Recipients
-
-```json
-{
-  "to": [
-    { "name": "John Doe", "address": "john@example.com" },
-    { "address": "jane@example.com" }
-  ],
-  "cc": [
-    { "address": "manager@example.com" }
-  ],
-  "bcc": [
-    { "address": "archive@example.com" }
-  ]
-}
-```
-
-### Custom Headers
-
-```json
-{
-  "headers": {
-    "X-Campaign-ID": "newsletter-2025-01",
-    "X-Priority": "1"
-  }
-}
-```
-
-### Content
-
-```json
-{
-  "subject": "Welcome!",
-  "text": "Plain text version",
-  "html": "<h1>HTML version</h1><p>With formatting</p>"
-}
-```
-
-Provide both `text` and `html`. EmailEngine does not generate a plain text part from HTML, and some clients and filters expect one.
-
-### Attachments
-
-**Base64 encoded:**
-
-```json
-{
-  "attachments": [
-    {
-      "filename": "document.pdf",
-      "content": "JVBERi0xLjQKJeLjz9MKMy",
-      "encoding": "base64",
-      "contentType": "application/pdf"
-    }
-  ]
-}
-```
-
-**Inline images**, referenced from the HTML by `cid`:
-
-```json
-{
-  "html": "<img src=\"cid:logo\">",
-  "attachments": [
-    {
-      "filename": "logo.png",
-      "content": "iVBORw0KGgoAAAANSU",
-      "encoding": "base64",
-      "contentType": "image/png",
-      "cid": "logo"
-    }
-  ]
-}
-```
-
-**Referencing an existing attachment**, by the ID from the referenced message's attachment list:
-
-```json
-{
-  "attachments": [
-    {
-      "filename": "contract.pdf",
-      "reference": "AAAAAQAACnAcde"
-    }
-  ]
-}
-```
+`submitted` says nothing about the recipient's server: the message can still bounce afterwards, which arrives as a [`messageBounce`](/docs/webhooks/messagebounce) webhook rather than a change to this status.
 
 ## Sending from a Stored Template
 

@@ -73,7 +73,7 @@ Guard against it by backing the secret up somewhere other than the Redis backups
 
 ## How do I rotate the encryption secret?
 
-Run `emailengine encrypt` with the new secret in `--service.secret` and each old one in a `--decrypt` argument, which can be repeated. It decrypts every stored value with the old secrets and writes it back under the new one. See [Secret rotation](/docs/deployment/encryption#2-secret-rotation).
+Stop EmailEngine and run `emailengine encrypt` with the new secret in `EENGINE_SECRET` and each old one in a `--decrypt` argument, which can be repeated. It decrypts the stored values with the old secrets and writes them back under the new one. CalDAV and CardDAV passwords are the exception (as of v2.99.0) and have to be entered again. See [Changing the encryption secret](/docs/deployment/encryption#changing-encryption-secret).
 
 ## Can I use external secret managers?
 
@@ -93,18 +93,28 @@ A copied session cookie works from any machine until the session ends. Since v2.
 
 The `Authorization` and `Cookie` request headers and an `access_token` query parameter are redacted before a request is logged, as are the offending values inside a request-validation error, which would otherwise carry the credential a rejected payload contained. Account passwords and OAuth2 tokens are not written to the log in normal operation.
 
-The exception is raw protocol logging: `EENGINE_LOG_RAW=true` writes the IMAP conversation as-is, which includes the login exchange. Use it for a short debugging session, and treat the resulting log as sensitive. See [Logging](/docs/advanced/logging).
+Raw protocol logging (`EENGINE_LOG_RAW=true`) records the IMAP conversation byte for byte, message content included. The login exchange is withheld and OAuth2 secrets are shortened, though releases before v2.84.2 wrote OAuth2 secrets in full. Use it for a short debugging session, and treat the resulting log as sensitive. See [Logging](/docs/advanced/logging).
 
 ## What does EmailEngine send out?
 
-An instance with a subscription license validates the key against `postalsys.com` at startup after an upgrade and then on the schedule the validation response sets: at most 30 days apart, and never closer together than 24 hours. That request carries the license key, the EmailEngine version, an instance ID, and an anonymized feature beacon; `EENGINE_BEACON_DISABLED=true` removes the beacon. The beacon itself holds enable flags, provider type names, coarse magnitude tiers rather than counts, usage booleans, and runtime context such as the Node.js version and CPU architecture. No email content, addresses, URLs, or credentials leave the server. A perpetual license makes no request at all. A trial is verified offline, and since v2.94.0 an active trial checks in once a day with the beacon unless `EENGINE_BEACON_DISABLED` is set. Developer plan and Starter keys ([limited licenses](/docs/licensing#limited-licenses-developer-plan-and-starter)) require the beacon whatever the settings say, a Developer plan key also sends error reports to the EmailEngine developers, and both pause the instance after 14 days without a successful online check. [Licensing](/docs/licensing#what-a-licensed-instance-sends-home) and [Compliance](/docs/deployment/compliance#no-developer-access) describe the request in full.
+Apart from the connections to the mail providers and your webhook targets, an instance contacts `postalsys.com` about its license:
+
+- **A subscription license** is checked about once a day. The request carries the license key, the EmailEngine version, an instance ID and an anonymized usage report. `EENGINE_BEACON_DISABLED=true` removes the usage report, except on Developer plan and Starter keys, which require it
+- **An active trial** sends the usage report once a day since v2.94.0, unless `EENGINE_BEACON_DISABLED=true` is set
+- **A lifetime license** makes no request
+
+The usage report holds enabled features, provider types, rough size ranges instead of counts, and runtime facts such as the Node.js version and CPU architecture. No email content, addresses, URLs or credentials are sent.
+
+A trial and a Developer plan key also send error reports to the EmailEngine developers. On a trial you can switch them off.
+
+[Licensing](/docs/licensing#what-a-licensed-instance-sends-home) describes the license requests in full, and [Compliance](/docs/deployment/compliance#no-developer-access) lists every outbound connection.
 
 ## Is there a software bill of materials?
 
 Yes, in SPDX format, listing every package in the running build:
 
 - `GET /sbom.json`, which needs an access token holding the full `api` scope. An account-bound token or one narrowed with a `permissions` record is refused, because the inventory belongs to the instance rather than to any account
-- Since v2.79.4, as a download from the **Legal Information** page of the admin interface (`/admin/legal/sbom.json`). It is served on the admin surface because the API token strategy has no session-cookie fallback, so a link from a rendered page answered a signed-in admin with a 401. Reaching it therefore requires an admin session, and an address inside `EENGINE_ADMIN_ACCESS_ADDRESSES` wherever that allowlist is set
+- Since v2.79.4, as a download in the admin interface: open **License and terms** in the page footer. It needs an admin session, and an address inside `EENGINE_ADMIN_ACCESS_ADDRESSES` when that allowlist is set
 
 See [Compliance](/docs/deployment/compliance#audit-support) for the request.
 

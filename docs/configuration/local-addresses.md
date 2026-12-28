@@ -17,7 +17,7 @@ If the server EmailEngine runs on has more than one IP address, EmailEngine can 
 
 ## Overview
 
-Three settings control the behaviour. All three are runtime settings stored in Redis, changed through the admin UI or the [Settings API](/docs/api/post-v-1-settings):
+Three settings control the behavior. All three are runtime settings stored in Redis, changed through the admin UI or the [Settings API](/docs/api/post-v-1-settings):
 
 | Setting | Type | Default | Purpose |
 | ------- | ---- | ------- | ------- |
@@ -37,7 +37,8 @@ The pool is applied to:
 
 - IMAP connections opened by account workers, including sub-connections
 - SMTP connections made when [sending a message](/docs/sending/basic-sending) through an account
-- The upstream IMAP connections opened by the [IMAP proxy](/docs/configuration/environment-variables#imap-proxy-server)
+- The upstream IMAP connections opened by the [IMAP proxy](/docs/receiving/imap-proxy-server)
+- The connections that test an account's IMAP and SMTP settings: [`POST /v1/verifyAccount`](/docs/api/post-v-1-verifyaccount) and the hosted setup form (the IMAP test since v2.96.0)
 - Gmail API and Microsoft Graph requests of API accounts
 - OAuth2 token requests of every OAuth2 account: the authorization code exchange, token refreshes, and revoking the grant
 
@@ -89,7 +90,7 @@ If a firewall filters outbound traffic by source address, allow ports 993 and 46
 Open **Configuration** > **Network**. Everything is on the **Outgoing IP addresses** card:
 
 - Two dropdowns, **Mailbox access** (`imapStrategy`) and **Sending over SMTP** (`smtpStrategy`), each offering **Default**, **Dedicated** and **Random**. **SMTP greeting name** (`smtpEhloName`) sits beside them
-- The **Address pool** table lists the IPv4 addresses found by the last scan, with the local and the public IP of each. **Scan for IPs** probes each interface on the host, records the public address it reaches the internet from, and stores the result in Redis; tick the addresses EmailEngine may use and click **Save changes**. Ticked addresses that later disappear from the host are skipped and the server default applies
+- The **Address pool** table lists the IPv4 addresses found by the last scan, with the local IP, the public IP and the hostname of each. **Scan for IPs** probes each interface on the host, records the public address it reaches the internet from and that address's hostname, and stores the result in Redis; tick the addresses EmailEngine may use and click **Save changes**. Ticked addresses that later disappear from the host are skipped and the server default applies
 
 The scan is the only thing that builds the interface list: EmailEngine does not scan at startup, and neither the Settings API nor `EENGINE_SETTINGS` does it for you. After adding an address to the host, open this page and click **Scan for IPs** once; the list survives restarts.
 
@@ -206,5 +207,5 @@ Changing any of the three settings affects connections opened after the change. 
 - [Performance tuning](/docs/advanced/performance-tuning) - Spreading connections across addresses at scale
 - [Inbox placement testing](/docs/sending/deliverability/inbox-placement-testing) - Checking how a sending address is received
 - [Email authentication testing](/docs/sending/deliverability/email-authentication-testing) - SPF, DKIM, and DMARC for the addresses you send from
-- [Proxying connections](/docs/receiving/imap-proxy-server) - Routing through a proxy instead of a local address
+- [Proxy configuration](/docs/accounts/imap-smtp#proxy-configuration) - Routing through a proxy instead of a local address
 - [Settings API](/docs/api/post-v-1-settings) - Reading and writing `localAddresses` and the strategies

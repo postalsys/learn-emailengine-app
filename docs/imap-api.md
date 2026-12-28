@@ -42,7 +42,8 @@ curl "https://emailengine.example.com/v1/account/user123/mailboxes?counters=true
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Response:
+Response, shortened:
+
 ```json
 {
   "mailboxes": [
@@ -64,7 +65,8 @@ curl "https://emailengine.example.com/v1/account/user123/messages?path=INBOX&pag
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Response:
+Response, shortened:
+
 ```json
 {
   "messages": [
@@ -92,7 +94,8 @@ curl "https://emailengine.example.com/v1/account/user123/message/AAAAAQAACnA?tex
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-Response:
+Response, shortened:
+
 ```json
 {
   "id": "AAAAAQAACnA",
@@ -135,7 +138,7 @@ curl -X POST "https://emailengine.example.com/v1/account/user123/search?path=INB
   -d '{ "search": { "body": "quarterly report" } }'
 ```
 
-### Move/Copy Messages
+### Move Messages
 
 Move a message to another folder:
 
@@ -176,7 +179,7 @@ curl "https://emailengine.example.com/v1/account/user123/attachment/AAAAAQAACnAy
 
 ## Real-Time Updates via Webhooks
 
-EmailEngine maintains IMAP IDLE connections and sends webhooks when changes occur - no polling needed.
+EmailEngine keeps an IMAP IDLE connection open for each account and posts a webhook when a message arrives, changes or is deleted.
 
 ### New Message Webhook
 
@@ -248,17 +251,6 @@ EmailEngine works with any IMAP server:
 | **Zoho Mail** | App Password | IMAP enabled accounts |
 | **Custom IMAP** | User/Password or OAuth2 | Any standard IMAP server |
 
-## IMAP API vs Direct IMAP
-
-| Aspect | Direct IMAP | EmailEngine IMAP API |
-|--------|-------------|---------------------|
-| **Connection Management** | You handle | Automatic |
-| **Real-time Updates** | Implement IDLE | Webhooks |
-| **Authentication** | Handle OAuth2 flows | Built-in |
-| **Error Recovery** | Build yourself | Automatic reconnection |
-| **Protocol Complexity** | Full IMAP knowledge | REST calls |
-| **Scaling** | Connection pooling | Managed per-account |
-
 ## Performance Considerations
 
 ### Data Fetching
@@ -271,6 +263,7 @@ EmailEngine fetches message content on-demand from the IMAP server:
 - **Attachments** - Streamed from the IMAP server
 
 This means:
+
 - A read costs a round trip to the mail server, so it is slower than a service that answers from a synced copy
 - No message content is stored on your servers beyond queued outbound mail and pending webhook payloads
 - Every answer reflects the current state of the mailbox
@@ -281,73 +274,9 @@ This means:
 - IDLE on the watched folder for real-time updates
 - Reconnection with backoff after a dropped connection
 
-## Get Started with IMAP API
+## Get Started
 
-The examples above address a deployed instance at `emailengine.example.com`. The walkthrough below runs one locally, so it calls `http://localhost:3000`.
-
-### 1. Install EmailEngine
-
-```bash
-# Using Docker, with Redis running on the Docker host
-docker run -p 3000:3000 \
-  --add-host=host.docker.internal:host-gateway \
-  --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
-  postalsys/emailengine:v2
-```
-
-[Full installation guide →](/docs/installation)
-
-### 2. Register an IMAP Account
-
-```bash
-curl -X POST http://localhost:3000/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "my-mailbox",
-    "name": "My Mailbox",
-    "email": "user@example.com",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "user@example.com",
-        "pass": "your-password"
-      }
-    }
-  }'
-```
-
-### 3. List Messages
-
-```bash
-curl "http://localhost:3000/v1/account/my-mailbox/messages?path=INBOX" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-### 4. Configure Webhooks
-
-`webhookEvents` is an allowlist with no default: name the events you want, or `["*"]` for all of them.
-
-```bash
-curl -X POST http://localhost:3000/v1/settings \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooks": "https://yourapp.com/webhooks",
-    "webhooksEnabled": true,
-    "webhookEvents": ["messageNew", "messageUpdated", "messageDeleted"]
-  }'
-```
-
-## IMAP API Documentation
-
-- [Account Management](/docs/accounts/managing-accounts) - Register and configure IMAP accounts
-- [Messages API](/docs/api-reference/messages-api) - List, read, search, and manage messages
-- [Webhooks](/docs/webhooks/overview) - Real-time event notifications
-- [Gmail Setup](/docs/accounts/gmail/gmail-imap) - Configure Gmail IMAP access
-- [Performance Tuning](/docs/advanced/performance-tuning) - Optimize for high volume
+The [Quick Start](/docs/getting-started/quick-start) installs EmailEngine with Docker, registers an IMAP account and shows the first message and webhook. [IMAP and SMTP accounts](/docs/accounts/imap-smtp) lists every connection setting.
 
 ## Alternative: Native Provider APIs
 
@@ -356,7 +285,7 @@ For Gmail and Microsoft 365, EmailEngine also supports native APIs:
 - **Gmail API** - Direct Google API integration with Pub/Sub
 - **Microsoft Graph API** - Native Microsoft 365 integration
 
-These provide additional features like native threading and can be faster for some operations.
+They are bounded by the quotas of those APIs instead of the connection limits of an IMAP server. Microsoft Graph also returns thread IDs, which the Microsoft 365 IMAP server does not.
 
 The same account can also expose calendars, contacts and tasks: through Microsoft Graph or the Google APIs for those providers, and through CalDAV and CardDAV for other servers. See [Calendars and Contacts](/docs/calendars-contacts).
 

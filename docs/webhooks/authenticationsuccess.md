@@ -47,42 +47,10 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:49:22.157Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "authenticationSuccess",
   "data": {
     "user": "user@example.com"
-  }
-}
-```
-
-## Example Payload (Gmail API Account)
-
-For accounts using the Gmail API:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "gmail-user456",
-  "date": "2025-10-17T08:15:30.000Z",
-  "event": "authenticationSuccess",
-  "data": {
-    "user": "user@gmail.com"
-  }
-}
-```
-
-## Example Payload (Outlook Account)
-
-For accounts using the Microsoft Graph API or Outlook IMAP with OAuth2:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "outlook-user789",
-  "date": "2025-10-17T09:30:45.000Z",
-  "event": "authenticationSuccess",
-  "data": {
-    "user": "user@outlook.com"
   }
 }
 ```

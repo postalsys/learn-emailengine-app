@@ -12,9 +12,9 @@ The `exportFailed` webhook event is triggered when a bulk message export stops o
 
 The `exportFailed` event fires when the export worker gives up on a job:
 
-- Listing a folder or fetching a message failed with an error that is neither skippable nor transient
+- The account's folders could not be listed when the export started, because the account was not connected or its syncing is switched off
+- Listing the messages of a folder, or fetching one, failed with an error that is neither skippable nor transient
 - A transient error (a dropped connection, a timeout, a provider 5xx) kept recurring until the batch retries ran out
-- The account was not connected when the export started, so messages could not be listed
 - A command to the account's worker timed out
 
 These endings do **not** send it:
@@ -63,10 +63,10 @@ Narrow the folder list or the date range before retrying a large export that kee
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-01-15T14:30:00.000Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "exportFailed",
   "data": {
-    "exportId": "exp_abc123def456abc123def456",
+    "exportId": "exp_5f2c9a7be1d04386a2c7f0b9",
     "error": "Connection reset by peer",
     "errorCode": "ECONNRESET",
     "phase": "exporting",
@@ -76,26 +76,25 @@ Narrow the folder list or the date range before retrying a large export that kee
 }
 ```
 
-### Account not authenticated during indexing
+### Account not connected at the start
+
+The folder listing failed, so nothing was indexed. This failure carries no `errorCode`:
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-01-15T09:12:44.000Z",
+  "date": "2026-12-15T11:12:44.000Z",
   "event": "exportFailed",
   "data": {
-    "exportId": "exp_def789abc012def789abc012",
-    "error": "Requested account can not be authenticated",
-    "errorCode": "AuthenticationFails",
+    "exportId": "exp_81b0c4e2f7a95d3360be12c4",
+    "error": "Failed to list mailboxes: Connection not available",
     "phase": "indexing",
     "messagesExported": 0,
     "messagesQueued": 0
   }
 }
 ```
-
-`errorCode` is only present when the underlying failure carried a machine-readable code, so treat it as optional and fall back to `error`.
 
 ## Field Details
 
@@ -114,17 +113,19 @@ A failure during `indexing` leaves nothing written at all. A failure during `exp
 
 ### Common Error Codes
 
-Decide from `errorCode`, not from `error`: the message is human-facing text that can change between releases, while the codes are stable. The account-state codes below are the ones EmailEngine raises when it cannot list messages for an account that is not connected; they are the same codes the [Error Codes](/docs/api-reference/error-codes) reference lists for API requests against such an account.
+`errorCode` is present only when the failure carried a machine-readable code. The message in `error` is human-facing text that can change between releases, so decide from the code when there is one, and otherwise from `phase` and the state of the account.
 
 | Code | Meaning | Worth starting a new export? |
 |------|---------|------------------------------|
+| None, with `error` starting `Failed to list mailboxes:` | The account was not connected, or not syncing, when the export started | Once [Get Account](/docs/api/get-v-1-account-account) reports the state `connected` |
 | `ECONNRESET` | The connection to the mail server dropped | Yes |
 | `ETIMEDOUT` | The mail server stopped responding | Yes |
 | `Timeout` | A command to the account's worker timed out | Yes |
-| `AuthenticationFails` | The account is in the `authenticationError` state | Only after re-authorizing the account |
-| `ConnectionError` | The account is in the `connectError` state | Once it reconnects |
-| `NotSyncing` | Syncing is switched off for the account (state `unset`) | Once syncing is enabled again |
-| `NotYetConnected` | The account has not connected since it was added | Once it reaches `connected` |
+| `AuthenticationFails` | The account went to the `authenticationError` state while the export ran | Only after re-authorizing the account |
+| `ConnectionError` | The account went to the `connectError` state while the export ran | Once it reconnects |
+| `NotSyncing` | Syncing was switched off for the account while the export ran | Once syncing is enabled again |
+
+The account-state codes are the ones the [Error Codes](/docs/api-reference/error-codes) reference lists for API requests against such an account.
 
 ## Handling the Event
 
@@ -142,6 +143,11 @@ async function handleExportFailed(event) {
     return notifyUserToReauthorize(event.account);
   }
 
+  // The account was not connected. Its own webhooks report when that changes
+  if (phase === 'indexing' && !errorCode) {
+    return db.exports.markWaitingForAccount(event.account);
+  }
+
   // Transient transport failures are worth another attempt, from scratch
   if (['ECONNRESET', 'ETIMEDOUT', 'Timeout'].includes(errorCode)) {
     const attempts = await db.exports.countAttempts(event.account);
@@ -154,22 +160,7 @@ async function handleExportFailed(event) {
 }
 ```
 
-Track the attempt count yourself. EmailEngine does not carry one between exports, because each retry is a new job with a new `exportId`.
-
-## Relationship to Other Events
-
-The `exportFailed` event is part of the export lifecycle:
-
-1. **Create Export API call** - Export job is created and queued
-2. **Export processing** - Worker indexes folders and exports messages
-3. **exportCompleted** - Export finished successfully (alternative outcome)
-4. **exportFailed** - Export encountered a fatal error (this event)
-
-After receiving `exportFailed`:
-
-- Read `phase` and `errorCode` to decide whether a new export can succeed
-- Fix the underlying cause, then create a new export. There is nothing to resume, and each new export is a new job with a new `exportId`, so EmailEngine keeps no count of attempts; cap your own retries and wait between them, so a persistent failure does not become a loop
-- Delete the failed export record so it does not linger in listings
+Track the attempt count yourself, and wait between attempts. EmailEngine does not carry a count between exports, because each retry is a new job with a new `exportId`.
 
 ## Related Events
 

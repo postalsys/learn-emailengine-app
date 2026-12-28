@@ -1,7 +1,7 @@
 ---
 title: Exporting Messages
 sidebar_position: 11
-description: "Bulk export email messages with configurable concurrency for efficient archival and analysis"
+description: "Export the messages of an account to a compressed NDJSON file: create, monitor and download an export, and the limits, concurrency and storage settings"
 keywords:
   - export emails
   - bulk export
@@ -12,25 +12,13 @@ keywords:
 
 # Exporting Messages
 
-EmailEngine can export the messages of an account, in bulk, to a gzip-compressed NDJSON file. Exports run in the background on a dedicated worker, and the five endpoints of the [Export](/docs/api/post-v-1-account-account-export) tag create, monitor, download, list and delete them.
+EmailEngine can export the messages of an account, in bulk, to a gzip-compressed NDJSON file, for a backup, a migration, an audit or an analysis. An export covers a date range and a set of folders, runs in the background on a dedicated worker, and can include the text and the attachments of each message. For mail that arrives from now on, use [continuous processing](/docs/receiving/continuous-processing) instead.
 
-## Overview
+The steps are:
 
-The export feature:
-
-- Creates gzip-compressed NDJSON files containing message data
-- Processes exports asynchronously via a job queue
-- Supports date range filtering and folder selection
-- Optionally includes message text content and attachments
-- Automatically encrypts export files when `EENGINE_SECRET` is configured
-- Provides progress tracking and status monitoring
-
-**Common use cases:**
-- Email backup and archival
-- Migration to other systems
-- Compliance and legal discovery
-- Data analysis and machine learning training
-- Bulk message processing pipelines
+1. [Create an export](#creating-an-export)
+2. Wait for the [`exportCompleted` webhook](#webhooks), or [poll the status](#monitoring-export-progress)
+3. [Download the file](#downloading-export-files) before it expires, 24 hours later by default
 
 ## Creating an Export
 
@@ -77,7 +65,9 @@ The request is refused with `429` and the message `Maximum concurrent exports re
 
 ### From the Admin Interface
 
-The account page in the admin interface has an **Export** button, which opens the **Export Messages** dialog. It takes a **Start Date**, an **End Date** and an **Include attachments** checkbox, and exports the default folders with both text types and the default text size. While the export runs, the dialog shows its status, phase and progress, and **Download export** fetches the file once it has completed. A badge on the **Export** button shows when the latest export of the account is queued or running.
+The account page in the admin interface has an **Export** button, which opens the **Export Messages** dialog. It takes a **Start Date**, an **End Date** and an **Include attachments** checkbox, and **Start export** exports the default folders with both text types and the default text size. While the export runs, the dialog shows its status, phase and progress, and **Download export** fetches the file once it has completed. A badge on the **Export** button shows when the latest export of the account is queued or running.
+
+![The Export Messages dialog with a completed export, its expiry time and the Download export button](/img/screenshots/account-export-dialog.png)
 
 ## Monitoring Export Progress
 
@@ -116,7 +106,7 @@ The response includes the request parameters, progress counters and the file's e
   "isEncrypted": false,
   "progress": {
     "foldersScanned": 2,
-    "foldersTotal": 3,
+    "foldersTotal": 2,
     "messagesQueued": 1500,
     "messagesExported": 750,
     "messagesSkipped": 5,
@@ -138,138 +128,6 @@ The response includes the request parameters, progress counters and the file's e
 | `bytesWritten` | Total bytes written to export file |
 
 `bytesWritten` counts uncompressed NDJSON bytes, not the size of the file on disk. A top-level `truncated: true` appears when the export was cut short by `exportMaxMessages` or `exportMaxSize` (see [Export Limits](#export-limits)); it is absent otherwise. The export still completes, but the file does not contain every matching message. `error` carries the failure reason for a `failed` export and is `null` otherwise.
-
-## Downloading Export Files
-
-Download a completed export using the [Download Export API endpoint](/docs/api/get-v-1-account-account-export-exportid-download):
-
-```bash
-curl "https://emailengine.example.com/v1/account/user123/export/exp_abc123def456abc123def456/download" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -o export.ndjson.gz
-```
-
-The download is only available once `status` is `completed`; before that the endpoint answers `400`, and after the file has expired or been deleted it answers `404`. The response is a gzip-compressed NDJSON file, served with `Content-Disposition: attachment` and the filename `<exportId>.ndjson.gz`. Each line is one message in the same shape as [`GET /v1/account/{account}/message/{message}`](/docs/api/get-v-1-account-account-message-message) returns, plus a `path` field naming the folder it came from:
-
-```text
-{"id":"AAAAAQAACnA","uid":12345,"path":"INBOX","emailId":"1789473523904663830","subject":"Hello","from":{"name":"Sender","address":"sender@example.com"},"to":[{"name":"","address":"recipient@example.com"}],"date":"2024-01-15T10:30:00.000Z","messageId":"<a1b2c3@example.com>","flags":["\\Seen"],"text":{"id":"AAAAAQAACnAAAAAB","encodedSize":{"plain":42},"plain":"Meeting notes attached, see you Tuesday."},"attachments":[]}
-{"id":"AAAAAQAACnB","uid":12346,"path":"INBOX","emailId":"1789473523904663831","subject":"Re: Hello","from":{"name":"Reply","address":"reply@example.com"},"to":[{"name":"Sender","address":"sender@example.com"}],"date":"2024-01-15T11:00:00.000Z","messageId":"<d4e5f6@example.com>","inReplyTo":"<a1b2c3@example.com>","flags":[],"text":{"id":"AAAAAQAACnBAAAAB","encodedSize":{"plain":19},"plain":"Tuesday works for me."},"attachments":[]}
-```
-
-If the export was encrypted (when `EENGINE_SECRET` is set), decryption happens automatically during download.
-
-## Concurrency Tuning
-
-Export jobs are processed by dedicated worker threads. You can tune concurrency based on your system resources.
-
-### Configuration Options
-
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `EENGINE_WORKERS_EXPORT` | env | 1 | Export worker threads. Also `--workers.export` or `[workers] export` in the config file |
-| `EENGINE_EXPORT_QC` | env | 1 | Concurrent jobs per worker |
-| `exportMaxConcurrent` | setting | 2 | Max concurrent exports per account |
-| `exportMaxGlobalConcurrent` | setting | 8 | Max concurrent exports system-wide |
-
-### Calculating Total Concurrency
-
-The maximum number of exports that can run simultaneously is:
-
-```
-MAX_CONCURRENT = EENGINE_WORKERS_EXPORT x EENGINE_EXPORT_QC
-```
-
-Exports accepted beyond that number wait in the queue as `queued` until a worker is free. `exportMaxConcurrent` and `exportMaxGlobalConcurrent` work differently: they are checked when an export is created, and a request over either is refused with `429` rather than queued. Queued and running exports both count toward them.
-
-**Example**: With `EENGINE_WORKERS_EXPORT=2` and `EENGINE_EXPORT_QC=2`, up to 4 exports run at once. With `exportMaxGlobalConcurrent=8`, up to 8 can be accepted, 4 running and 4 waiting in the queue. With `exportMaxGlobalConcurrent=3`, the fourth request is refused with `429`, so no more than 3 run even though the workers could take 4.
-
-A license with the `singleWorkers` limit (the Developer plan) runs one export worker with one job at a time, whatever these variables say.
-
-### What an Export Costs
-
-Each running export holds one connection to the mail server for the account, keeps a queue of message references in Redis while it runs, and streams messages through gzip (and, when encrypted, AES-256-GCM) to one file. Concurrency multiplies all three. There are no published memory figures; watch the instance under a representative export before raising the defaults.
-
-Every request the export makes to the mail server uses the timeout in `EENGINE_EXPORT_TIMEOUT` (default 5 minutes), which is separate from the API's `EENGINE_TIMEOUT`.
-
-### Provider-Specific Batch Sizes
-
-EmailEngine fetches messages in batches during export. The batch size can be tuned per email provider to optimize throughput and avoid rate limits.
-
-Configure them in the **Export settings** card under **Configuration** > **Email processing** in the admin interface, or via the [Settings API](/docs/api/post-v-1-settings):
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/settings" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "gmailExportBatchSize": 10,
-    "outlookExportBatchSize": 20
-  }'
-```
-
-| Setting | Default | Range | Description |
-|---------|---------|-------|-------------|
-| `gmailExportBatchSize` | 10 | 1-50 | Messages fetched in parallel from Gmail API per batch |
-| `outlookExportBatchSize` | 20 | 1-20 | Messages fetched in parallel from Microsoft Graph API per batch |
-
-**Gmail:** Supports up to 50 parallel fetches. Higher values speed up exports but increase memory usage and may trigger rate limits on accounts with heavy concurrent usage.
-
-**Outlook:** Microsoft Graph API limits batch requests to 20 items per batch. Setting a higher value has no effect.
-
-**IMAP accounts:** Batch size is not configurable for IMAP - messages are fetched one at a time over the account's connection.
-
-### Export Limits
-
-Additional settings control maximum export sizes:
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `exportMaxMessages` | 500,000 | Maximum messages per export job. Indexing stops here and the export is marked `truncated` |
-| `exportMaxSize` | 10 GB | Maximum uncompressed NDJSON bytes per export. Writing stops here and the export is marked `truncated` |
-| `exportMaxConcurrent` | 2 | Max concurrent exports per account. A request over this is refused with `429` |
-| `exportMaxGlobalConcurrent` | 8 | Max concurrent exports system-wide. A request over this is refused with `429` |
-| `exportMaxMessageSize` | 50 MB | With `includeAttachments`, the largest message and the largest single attachment the export takes in. A larger message is skipped and counted in `messagesSkipped`; a larger attachment is left out and carries a `contentError`. Settable since v2.82.1 |
-| `exportMaxAge` | 24 hours | How long a finished export file is kept, in milliseconds. Overrides `EENGINE_EXPORT_MAX_AGE`. Settable since v2.82.1 |
-
-### Tuning Considerations
-
-1. **Memory**: Each export batch loads message data into memory, and `includeAttachments` loads every attachment up to the 50 MB limit. Reduce concurrency if you see memory pressure.
-
-2. **Disk I/O**: Multiple concurrent gzip streams write to `EENGINE_EXPORT_PATH` at the same time.
-
-3. **Email Provider Limits**: On a Gmail API or MS Graph account, a rate-limited batch is retried up to five times with exponential backoff starting at 5 seconds before the messages in it are skipped. On an IMAP account a message fetch that fails on a transient error is tried up to three times in all, waiting 2 and then 4 seconds between attempts. Watch for those retries in the logs before raising the provider batch sizes.
-
-4. **Redis**: The index of messages to export lives in Redis for the life of the export and expires with it.
-
-**Tuning tips:**
-- Start with conservative settings and increase gradually
-- Monitor memory usage with `docker stats` or `top`
-- Check logs for rate limiting errors from email providers
-- Use `exportMaxGlobalConcurrent` to cap total system load regardless of worker configuration
-
-## File Storage
-
-### Configuration
-
-File storage and the export worker's timing are configured with environment variables. Only the retention period can also be set as a setting, `exportMaxAge`, which wins over `EENGINE_EXPORT_MAX_AGE` when set:
-
-| Environment Variable | Default | Description |
-|----------------------|---------|-------------|
-| `EENGINE_EXPORT_PATH` | OS temp dir | Directory for export files. Created if missing. Instances sharing a host may share the default directory: a file no export record names is removed only once it is past the retention window |
-| `EENGINE_EXPORT_MAX_AGE` | 24 hours | File retention time in milliseconds. Sets `expiresAt` on each export; the record and the file are removed after it. The `exportMaxAge` setting wins when set |
-| `EENGINE_EXPORT_TIMEOUT` | 5 minutes | Timeout for each request the export makes to the mail server |
-| `EENGINE_EXPORT_LOCK_DURATION` | 2 minutes | The lock of a running export. A worker that dies holding it gives the export up after this long (at least 5 seconds) |
-| `EENGINE_EXPORT_STALLED_INTERVAL` | 1 minute | How often export jobs whose lock lapsed are found and run again |
-
-### Encryption
-
-When `EENGINE_SECRET` is configured, export files are automatically encrypted using AES-256-GCM:
-
-- Encrypted files have `.ndjson.gz.enc` extension
-- Unencrypted files have `.ndjson.gz` extension
-- Downloads are automatically decrypted by EmailEngine
-
-This ensures exported data is protected at rest without requiring separate encryption handling. The key is derived from `EENGINE_SECRET` with PBKDF2-HMAC-SHA256; a file created by an earlier release derived it with scrypt and still downloads wherever scrypt is available, which excludes a host in [FIPS mode](/docs/deployment/fips-mode).
 
 ## Webhooks
 
@@ -303,6 +161,46 @@ Example webhook payload for `exportCompleted`:
 ```
 
 The `exportFailed` payload carries `exportId`, `error`, `errorCode`, the `phase` the export was in, `messagesExported` and `messagesQueued`. Both events are documented on the [exportCompleted and exportFailed](/docs/webhooks/exportcompleted) reference.
+
+## Downloading Export Files
+
+Download a completed export using the [Download Export API endpoint](/docs/api/get-v-1-account-account-export-exportid-download):
+
+```bash
+curl "https://emailengine.example.com/v1/account/user123/export/exp_abc123def456abc123def456/download" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -o export.ndjson.gz
+```
+
+The download is only available once `status` is `completed`; before that the endpoint answers `400`, and after the file has expired or been deleted it answers `404`. The response is a gzip-compressed NDJSON file, served with `Content-Disposition: attachment` and the filename `<exportId>.ndjson.gz`. Each line is one message in the same shape as [`GET /v1/account/{account}/message/{message}`](/docs/api/get-v-1-account-account-message-message) returns, plus a `path` field naming the folder it came from:
+
+```text
+{"id":"AAAAAQAACnA","uid":12345,"path":"INBOX","emailId":"1789473523904663830","subject":"Hello","from":{"name":"Sender","address":"sender@example.com"},"to":[{"name":"","address":"recipient@example.com"}],"date":"2024-01-15T10:30:00.000Z","messageId":"<a1b2c3@example.com>","flags":["\\Seen"],"text":{"id":"AAAAAQAACnAAAAAB","encodedSize":{"plain":42},"plain":"Meeting notes attached, see you Tuesday."}}
+{"id":"AAAAAQAACnB","uid":12346,"path":"INBOX","emailId":"1789473523904663831","subject":"Re: Hello","from":{"name":"Reply","address":"reply@example.com"},"to":[{"name":"Sender","address":"sender@example.com"}],"date":"2024-01-15T11:00:00.000Z","messageId":"<d4e5f6@example.com>","inReplyTo":"<a1b2c3@example.com>","flags":[],"text":{"id":"AAAAAQAACnBAAAAB","encodedSize":{"plain":19},"plain":"Tuesday works for me."}}
+```
+
+An export that is [encrypted on disk](#encryption) is decrypted during the download.
+
+### Processing the File
+
+Each line is a JSON document of its own, so the file can be read line by line without loading it into memory:
+
+```javascript
+const readline = require('readline');
+const zlib = require('zlib');
+const fs = require('fs');
+
+const gunzip = zlib.createGunzip();
+const input = fs.createReadStream('export.ndjson.gz').pipe(gunzip);
+
+const rl = readline.createInterface({ input });
+
+rl.on('line', (line) => {
+  const message = JSON.parse(line);
+  // Process each message
+  console.log(`Processing: ${message.subject}`);
+});
+```
 
 ## Managing Exports
 
@@ -348,53 +246,95 @@ curl -X DELETE "https://emailengine.example.com/v1/account/user123/export/exp_ab
 }
 ```
 
-This will:
-- Cancel the export if it's still queued or processing. A running export is marked `cancelled` and the worker removes its partial file and record when it notices, which is within one batch
-- Delete the export file from disk
-- Remove the export record from the system
+This cancels an export that is still queued or processing, and removes the file and the record of a finished one. A running export is marked `cancelled`, and the worker removes its partial file and record when it notices, which is within one batch.
 
 ### Handling Failed Exports
 
-Failed exports cannot be resumed. If an export ends up in the `failed` state, check the `error` field in the status response for details, then delete the failed export and create a new one (using a narrower date range if the failure was caused by size or rate limits).
+A failed export cannot be resumed. Check the `error` field of the status response, delete the export, and create a new one, with a narrower date range if the failure was caused by size or rate limits.
 
-## Best Practices
+## Limits and Concurrency
 
-### Large Exports
+### Export Limits
 
-For very large exports (millions of messages):
+These settings limit what one export takes in and how many exports there can be. Set them with the [Settings API](/docs/api/post-v-1-settings):
 
-1. **Use date range filtering** - Split large exports into smaller date ranges
-2. **Monitor progress** - Poll the status endpoint to track completion
-3. **Handle failures gracefully** - Check the `error` field if status is `failed`; delete the failed export and create a new one (exports cannot be resumed)
-4. **Download promptly** - Files expire after the retention period set by the `exportMaxAge` setting or `EENGINE_EXPORT_MAX_AGE` (default 24 hours)
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `exportMaxMessages` | 500,000 | Maximum messages per export job. Indexing stops here and the export is marked `truncated` |
+| `exportMaxSize` | 10 GB | Maximum uncompressed NDJSON bytes per export. Writing stops here and the export is marked `truncated` |
+| `exportMaxConcurrent` | 2 | Max concurrent exports per account. A request over this is refused with `429` |
+| `exportMaxGlobalConcurrent` | 8 | Max concurrent exports system-wide. A request over this is refused with `429` |
+| `exportMaxMessageSize` | 50 MB | With `includeAttachments`, the largest message and the largest single attachment the export takes in. A larger message is skipped and counted in `messagesSkipped`; a larger attachment is left out and carries a `contentError`. Settable since v2.82.1 |
+| `exportMaxAge` | 24 hours | How long a finished export file is kept, in milliseconds. Overrides `EENGINE_EXPORT_MAX_AGE`. Settable since v2.82.1 |
 
-### Production Usage
+### Workers
 
-1. **Configure storage path** - Set the `EENGINE_EXPORT_PATH` environment variable to a dedicated volume with sufficient space
-2. **Set appropriate retention** - Adjust the `exportMaxAge` setting or the `EENGINE_EXPORT_MAX_AGE` environment variable (in milliseconds) based on your download SLA
-3. **Monitor disk space** - Large exports can consume significant disk space
-4. **Use webhooks** - Set up webhook handlers for `exportCompleted` and `exportFailed` events instead of polling
+Exports run on worker threads of their own. How many can run at once is the number of workers times the jobs per worker:
 
-### Processing Export Files
+| Environment variable | Default | Description |
+|---------|---------|-------------|
+| `EENGINE_WORKERS_EXPORT` | 1 | Export worker threads. Also `--workers.export` or `[workers] export` in the config file |
+| `EENGINE_EXPORT_QC` | 1 | Concurrent jobs per worker |
 
-NDJSON format allows streaming processing without loading the entire file into memory:
+Exports accepted beyond that number wait in the queue as `queued` until a worker is free. `exportMaxConcurrent` and `exportMaxGlobalConcurrent` work differently: they are checked when an export is created, and a request over either is refused with `429` rather than queued. Queued and running exports both count toward them.
 
-```javascript
-const readline = require('readline');
-const zlib = require('zlib');
-const fs = require('fs');
+For example, with `EENGINE_WORKERS_EXPORT=2` and `EENGINE_EXPORT_QC=2`, up to 4 exports run at once. With `exportMaxGlobalConcurrent=8`, up to 8 can be accepted, 4 running and 4 waiting. With `exportMaxGlobalConcurrent=3`, the fourth request is refused.
 
-const gunzip = zlib.createGunzip();
-const input = fs.createReadStream('export.ndjson.gz').pipe(gunzip);
+A license with the `singleWorkers` limit (the Developer plan) runs one export worker with one job at a time, whatever these variables say.
 
-const rl = readline.createInterface({ input });
+### Provider-Specific Batch Sizes
 
-rl.on('line', (line) => {
-  const message = JSON.parse(line);
-  // Process each message
-  console.log(`Processing: ${message.subject}`);
-});
+EmailEngine fetches messages from the Gmail API and Microsoft Graph in batches. Set the batch sizes in the **Export settings** card under **Configuration** > **Email processing** in the admin interface, or with the [Settings API](/docs/api/post-v-1-settings):
+
+```bash
+curl -X POST "https://emailengine.example.com/v1/settings" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "gmailExportBatchSize": 10,
+    "outlookExportBatchSize": 20
+  }'
 ```
+
+| Setting | Default | Range | Description |
+|---------|---------|-------|-------------|
+| `gmailExportBatchSize` | 10 | 1-50 | Messages fetched in parallel from Gmail API per batch |
+| `outlookExportBatchSize` | 20 | 1-20 | Messages fetched in parallel from Microsoft Graph API per batch |
+
+Higher Gmail values speed up exports, use more memory, and can run into Gmail's rate limits on accounts that are also busy otherwise. Microsoft Graph takes at most 20 items per batch request. IMAP accounts have no batch size: messages are fetched one at a time over a connection of the account.
+
+On a Gmail API or MS Graph account, a rate-limited batch is retried up to five times with exponential backoff starting at 5 seconds before the messages in it are skipped. On an IMAP account a message fetch that fails on a transient error is tried up to three times in all, waiting 2 and then 4 seconds between attempts. Check the logs for these retries before you raise a batch size.
+
+### What an Export Costs
+
+Each running export uses:
+
+- **A connection** to the mail server for the account
+- **Memory** for the batch it is fetching. With `includeAttachments` that means every attachment up to `exportMaxMessageSize`
+- **Redis memory** for the list of messages to export, for the life of the export
+- **Disk space and I/O** under `EENGINE_EXPORT_PATH`, where one gzip stream is written, encrypted as well when `EENGINE_SECRET` is set
+
+Concurrency multiplies all of them, so watch the instance under a representative export before you raise the defaults.
+
+### Very Large Accounts
+
+An export stops at `exportMaxMessages`, so split a larger mailbox into exports of shorter date ranges. That also limits what has to be repeated when one fails, because a failed export cannot be resumed.
+
+## File Storage
+
+File storage and the export worker's timing are configured with environment variables. Only the retention period can also be set as a setting, `exportMaxAge`, which wins over `EENGINE_EXPORT_MAX_AGE` when set:
+
+| Environment Variable | Default | Description |
+|----------------------|---------|-------------|
+| `EENGINE_EXPORT_PATH` | OS temp dir | Directory for export files. Created if missing. In production, point it at a volume with enough free space. Instances sharing a host may share the default directory: a file no export record names is removed only once it is past the retention window |
+| `EENGINE_EXPORT_MAX_AGE` | 24 hours | File retention time in milliseconds. Sets `expiresAt` on each export; the record and the file are removed after it. The `exportMaxAge` setting wins when set |
+| `EENGINE_EXPORT_TIMEOUT` | 5 minutes | Timeout for each request the export makes to the mail server |
+| `EENGINE_EXPORT_LOCK_DURATION` | 2 minutes | The lock of a running export. A worker that dies holding it gives the export up after this long (at least 5 seconds) |
+| `EENGINE_EXPORT_STALLED_INTERVAL` | 1 minute | How often export jobs whose lock lapsed are found and run again |
+
+### Encryption
+
+When `EENGINE_SECRET` is configured, export files are encrypted on disk with AES-256-GCM and get the extension `.ndjson.gz.enc` instead of `.ndjson.gz`. EmailEngine decrypts the file when you download it. The key is derived from `EENGINE_SECRET` with PBKDF2-HMAC-SHA256; a file created by an earlier release derived it with scrypt and still downloads wherever scrypt is available, which excludes a host in [FIPS mode](/docs/deployment/fips-mode).
 
 ## See Also
 

@@ -1,318 +1,133 @@
 ---
 title: Windows Installation
-description: Install EmailEngine on Windows using standalone executable or WSL2
+description: Install EmailEngine on Windows as a standalone executable and Windows service, or run the Linux build in WSL2
 sidebar_position: 4
 ---
 
 # Installing EmailEngine on Windows
 
-Two ways to run EmailEngine on Windows: the native executable with a Redis-compatible server, or a Linux install inside WSL2.
+There are two ways to run EmailEngine on Windows. Both need a Redis server, which is not published for Windows itself.
 
-## Overview
+| Method | Redis | Choose it when |
+|--------|-------|----------------|
+| [Windows executable](#method-1-windows-executable) | A Redis-compatible Windows server such as Memurai | EmailEngine has to run as a native Windows service |
+| [WSL2](#method-2-wsl2) | Redis itself, inside the Linux distribution | Everything else, production included: this is the Linux build, so the Linux guides apply |
 
-EmailEngine can be installed on Windows using two methods:
-
-1. **Windows Executable** - Native Windows binary with Memurai or Redis alternatives
-2. **WSL2** - Linux installation inside Windows Subsystem for Linux
-
-:::tip[Production Recommendation]
-For production deployments on Windows Server, consider using **WSL2** or running EmailEngine on a dedicated Linux VM for better performance and reliability.
-:::
-
-### Privileges
-
-EmailEngine does not require administrator privileges to run. You can run it as a regular user on any unprivileged port (e.g., 3000).
-
-Administrator access is only needed during initial setup to:
-
-- Install Memurai/Redis as a Windows service
-- Create a Windows service for EmailEngine (optional)
-- Bind the SMTP or IMAP proxy to privileged ports (below 1024, such as 465 or 993)
-
-Once installed, EmailEngine can run as an unprivileged user. For privileged ports, consider using a reverse proxy to forward traffic from privileged ports to EmailEngine.
+[Docker Desktop](/docs/installation/docker) works as well, and brings Redis with it.
 
 ## Method 1: Windows Executable
 
-Native Windows installation using the standalone executable.
+Run the commands in PowerShell as administrator. EmailEngine itself does not need administrator rights to run.
 
-### Step 1: Install Redis Alternative
+### Step 1: Install Redis
 
-EmailEngine requires Redis, which doesn't officially support Windows. Use one of these alternatives:
-
-#### Option A: Memurai (Recommended)
-
-[Memurai](https://www.memurai.com/) is a Redis-compatible server for Windows.
-
-1. Download Memurai from [https://www.memurai.com/get-memurai](https://www.memurai.com/get-memurai)
-2. Run the installer (requires admin rights)
-3. Memurai starts automatically as a Windows service
-
-**Verify installation:**
+[Memurai](https://www.memurai.com/get-memurai) is a Redis-compatible server for Windows. Its installer sets it up as a Windows service that starts right away:
 
 ```powershell
-# Using Memurai CLI
 memurai-cli ping
-# Should return: PONG
+# PONG
 ```
 
-#### Option B: Redis on WSL2
+Memurai uses the settings of Redis. Set `maxmemory-policy noeviction` in its configuration file, as described in [Redis Configuration](/docs/configuration/redis#required-redis-configuration).
 
-If you have WSL2 installed:
-
-```powershell
-# Start WSL2
-wsl
-
-# Install Redis in WSL2
-sudo apt update
-sudo apt install redis-server
-sudo service redis-server start
-
-# Exit WSL2
-exit
-```
-
-Connect to WSL2 Redis from Windows using `redis://localhost:6379`
-
-#### Option C: Redis Docker Container
+A Redis in WSL2 or Docker Desktop also works, as long as it answers on `127.0.0.1:6379`:
 
 ```powershell
-# Pull Redis image
-docker pull redis:latest
-
-# Run Redis
-docker run -d --name redis -p 6379:6379 redis:latest
-
-# Verify
-docker exec redis redis-cli ping
+docker run -d --name redis --restart unless-stopped `
+  -p 127.0.0.1:6379:6379 -v redis-data:/data `
+  redis:7-alpine redis-server --maxmemory-policy noeviction --save 60 1
 ```
 
 ### Step 2: Download EmailEngine
 
-Open PowerShell and download the Windows executable:
-
 ```powershell
-# Download latest version
-Invoke-WebRequest -Uri "https://go.emailengine.app/emailengine.exe" -OutFile "emailengine.exe"
+New-Item -ItemType Directory -Force "C:\Program Files\EmailEngine"
+cd "C:\Program Files\EmailEngine"
 
-# Or for specific version (e.g., 2.95.0)
-Invoke-WebRequest -Uri "https://go.emailengine.app/download/v2.95.0/emailengine.exe" -OutFile "emailengine.exe"
+curl.exe -L -o emailengine.exe https://go.emailengine.app/emailengine.exe
+.\emailengine.exe --version
 ```
 
-**Alternative: Browser download**
-
-1. Visit [https://github.com/postalsys/emailengine/releases/latest](https://github.com/postalsys/emailengine/releases/latest)
-2. Download `emailengine.exe`
-3. Save to a permanent location (e.g., `C:\Program Files\EmailEngine\`)
+For a specific version, download `https://go.emailengine.app/download/v2.99.0/emailengine.exe`. The executable is signed by Postal Systems OÜ; `Get-AuthenticodeSignature .\emailengine.exe` shows the signature.
 
 ### Step 3: Configure EmailEngine
 
-Generate secrets and create a `.env` file in the directory you will start `emailengine.exe` from (for the service in Step 5, `C:\Program Files\EmailEngine\`):
+Create a `.env` file next to the executable, with a generated encryption secret:
 
 ```powershell
-# Generate a random secret (32 random bytes as 64 hex characters)
-$secret = -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+# 32 random bytes as 64 hex characters
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$secret = -join ($bytes | ForEach-Object { '{0:x2}' -f $_ })
 
-# Create .env file with configuration
 @"
 EENGINE_REDIS=redis://127.0.0.1:6379/8
 EENGINE_SECRET=$secret
-EENGINE_WORKERS=4
-EENGINE_PORT=3000
 EENGINE_LOG_LEVEL=info
 "@ | Out-File -FilePath ".env" -Encoding ascii
-
-Write-Host "Configuration saved to .env file"
-Write-Host "EENGINE_SECRET=$secret"
 ```
 
-**Important:** EmailEngine reads a `.env` file from the directory it is started in (the working directory, not the directory the executable sits in), and variables already set in the environment take precedence over the file. Keep this file secure and back it up.
+Keep a copy of `EENGINE_SECRET`: the credentials EmailEngine stores can only be decrypted with it.
 
-The example writes the file as ASCII on purpose. Windows PowerShell 5.1 writes `-Encoding UTF8` with a byte order mark, and the parser EmailEngine uses (Node.js `process.loadEnvFile()`) keeps the mark as part of the first variable name, so the first line of the file is silently ignored. Any editor works as long as it saves the file without a byte order mark.
+EmailEngine reads `.env` from the directory it is started in, which is not necessarily the directory of the executable. Variables that are already set in the environment take precedence over the file. [Environment Variables](/docs/configuration/environment-variables) lists what else can go in it.
 
-### Step 4: Test Run
+:::warning[Save the file without a byte order mark]
+Windows PowerShell 5.1 writes a byte order mark with `-Encoding UTF8`, and EmailEngine then ignores the first line of the file without an error. The command above writes ASCII for that reason.
+:::
+
+### Step 4: Start It Once
 
 ```powershell
-# Run EmailEngine (it will automatically load .env file)
 .\emailengine.exe
 ```
 
 In another PowerShell window:
 
 ```powershell
-Invoke-WebRequest -Uri "http://localhost:3000/health" | Select-Object -Expand Content
-# Should return: {"success":true}
+curl.exe http://localhost:3000/health
+# {"success":true}
 ```
 
-### Step 5: Run as Windows Service
+Stop it with `Ctrl+C`.
 
-To run EmailEngine as a Windows service, use [NSSM (Non-Sucking Service Manager)](https://nssm.cc/).
+### Step 5: Run It as a Windows Service
 
-**Install NSSM:**
-
-```powershell
-# Using Chocolatey
-choco install nssm
-
-# Or download from https://nssm.cc/download
-```
-
-**Create service:**
-
-First, ensure your `.env` file is in `C:\Program Files\EmailEngine\` directory.
+[NSSM](https://nssm.cc/) runs any executable as a Windows service. Install it with Chocolatey (`choco install nssm`) or from its download page, then create the service:
 
 ```powershell
-# Install service via command line
 nssm install EmailEngine "C:\Program Files\EmailEngine\emailengine.exe"
 nssm set EmailEngine AppDirectory "C:\Program Files\EmailEngine"
-nssm set EmailEngine DisplayName "EmailEngine"
-nssm set EmailEngine Description "EmailEngine IMAP/SMTP API service"
+nssm set EmailEngine Description "EmailEngine email API"
 nssm set EmailEngine Start SERVICE_AUTO_START
 
-# Start service
 nssm start EmailEngine
-
-# Check status
 nssm status EmailEngine
 ```
 
-**Note:** EmailEngine will automatically load configuration from the `.env` file in its working directory (`C:\Program Files\EmailEngine\`). No need to set environment variables in NSSM.
+`AppDirectory` is the working directory of the service, which is what makes EmailEngine read the `.env` file. `nssm stop EmailEngine` and `nssm restart EmailEngine` control the service, and `nssm remove EmailEngine confirm` removes it.
 
-**Service management:**
+Open `http://localhost:3000` and continue with [After Installation](/docs/installation#after-installation).
+
+### Upgrade
 
 ```powershell
-# Start service
+cd "C:\Program Files\EmailEngine"
+
+curl.exe -L -o emailengine-new.exe https://go.emailengine.app/emailengine.exe
+nssm stop EmailEngine
+Move-Item -Force emailengine-new.exe emailengine.exe
 nssm start EmailEngine
 
-# Stop service
-nssm stop EmailEngine
-
-# Restart service
-nssm restart EmailEngine
-
-# Remove service
-nssm remove EmailEngine confirm
+.\emailengine.exe --version
 ```
 
-### Upgrading Windows Installation
+### Configuration File Instead of .env
+
+EmailEngine also reads a TOML file, named with `--config` or with the `NODE_CONFIG_PATH` environment variable:
 
 ```powershell
-# Stop service
-nssm stop EmailEngine
-
-# Download latest version
-Invoke-WebRequest -Uri "https://go.emailengine.app/emailengine.exe" -OutFile "emailengine.exe"
-
-# Replace existing binary
-Move-Item -Path "emailengine.exe" -Destination "C:\Program Files\EmailEngine\emailengine.exe" -Force
-
-# Start service
-nssm start EmailEngine
-
-# Verify version
-& "C:\Program Files\EmailEngine\emailengine.exe" --version
+.\emailengine.exe --config="C:\Program Files\EmailEngine\config.toml"
 ```
-
-## Method 2: WSL2 Installation (Recommended for Production)
-
-Windows Subsystem for Linux 2 provides better performance and compatibility.
-
-### Step 1: Enable WSL2
-
-```powershell
-# Run as Administrator
-wsl --install
-
-# Restart your computer
-
-# Set WSL2 as default
-wsl --set-default-version 2
-
-# Install Ubuntu
-wsl --install -d Ubuntu-22.04
-```
-
-### Step 2: Install EmailEngine in WSL2
-
-```powershell
-# Start WSL2
-wsl
-```
-
-Inside WSL2, follow the binary method of the [Linux installation guide](/docs/installation/linux):
-
-```bash
-sudo apt update
-sudo apt install redis-server
-wget https://go.emailengine.app/emailengine.tar.gz
-tar xzf emailengine.tar.gz
-sudo mv emailengine /usr/local/bin/
-```
-
-The automated installer is not the right tool here: it provisions a TLS certificate through Caddy for a public hostname, which a WSL2 instance behind the Windows host cannot answer for.
-
-To run EmailEngine as a SystemD service inside WSL2, systemd has to be enabled in the distribution first. Add the following to `/etc/wsl.conf` inside the distribution and run `wsl --shutdown` from PowerShell:
-
-```ini
-[boot]
-systemd=true
-```
-
-### Step 3: Access from Windows
-
-EmailEngine running in WSL2 is accessible from Windows at:
-
-- `http://localhost:3000` (if configured on port 3000)
-
-### Step 4: Auto-start with Windows
-
-Create a Windows startup script to launch EmailEngine in WSL2.
-
-**Create `start-emailengine.bat` in `C:\Program Files\EmailEngine\`:**
-
-```batch
-@echo off
-wsl sudo service redis-server start
-wsl sudo systemctl start emailengine
-```
-
-The second line assumes EmailEngine is installed as a SystemD service inside WSL2 with systemd enabled as described above. Create the [SystemD unit](/docs/deployment/systemd) first, or start the binary directly instead.
-
-**Add to Windows startup:**
-
-1. Press `Win + R`
-2. Type `shell:startup` and press Enter
-3. Create a shortcut to `start-emailengine.bat`
-
-### Why WSL2
-
-- Runs the Linux build, which is the one that gets the most testing
-- Redis runs natively rather than through a compatible reimplementation
-- The Linux installation guide, the SystemD unit, and the upgrade script all apply unchanged
-
-## Configuration Options
-
-### Using .env File (Recommended)
-
-Create a `.env` file in the working directory EmailEngine is started from (the NSSM `AppDirectory` for a service), saved without a byte order mark:
-
-```bash
-# Required
-EENGINE_REDIS=redis://127.0.0.1:6379/8
-EENGINE_SECRET=your-secret-key-at-least-32-chars
-
-# Optional
-EENGINE_WORKERS=4
-EENGINE_PORT=3000
-EENGINE_LOG_LEVEL=info
-EENGINE_LOG_RAW=false
-```
-
-EmailEngine automatically loads this file on startup. This is the recommended approach for Windows installations.
-
-### Alternative: TOML Configuration File
-
-You can also use `config.toml` in the same directory as `emailengine.exe`:
 
 ```toml
 [service]
@@ -323,29 +138,51 @@ redis = "redis://127.0.0.1:6379/8"
 
 [api]
 port = 3000
-host = "0.0.0.0"
-
-[workers]
-imap = 4
 
 [log]
 level = "info"
-raw = false
 ```
 
-The section and key names are those of the `config/default.toml` shipped with EmailEngine, so `EENGINE_WORKERS` corresponds to `workers.imap`, not to a key under `[api]`.
+Use the TOML keys, not the variable names: `EENGINE_WORKERS`, for example, is `imap` under `[workers]`. See [Configuration Files](/docs/configuration/cli#configuration-files).
 
-Run with config file:
+## Method 2: WSL2
+
+### Step 1: Set Up WSL2
+
+In PowerShell as administrator:
 
 ```powershell
-.\emailengine.exe --config="C:\Program Files\EmailEngine\config.toml"
+wsl --install -d Ubuntu
 ```
 
-**Note:** The same file can be named by the `NODE_CONFIG_PATH` environment variable instead of `--config`; both fill the same slot. A TOML file can carry every setting, `service.secret` included, so nothing else has to be passed on the command line.
+Restart Windows if asked, then open the distribution with `wsl -d Ubuntu`. EmailEngine runs as a systemd service, so check that systemd is on: `/etc/wsl.conf` inside the distribution has to contain
+
+```ini
+[boot]
+systemd=true
+```
+
+After changing the file, run `wsl --shutdown` in PowerShell and open the distribution again.
+
+### Step 2: Install EmailEngine
+
+Inside the distribution, follow the [binary method](/docs/installation/linux#method-2-binary-installation) of the Linux guide and the [SystemD Service](/docs/deployment/systemd#manual-setup) setup it leads to. Do not use the automated installer: it needs a public hostname that reaches the machine.
+
+Windows forwards `localhost` to WSL2, so EmailEngine answers at `http://localhost:3000` in a Windows browser.
+
+### Step 3: Start It With Windows
+
+WSL2 starts a distribution on first use, not with Windows, and stops it when no process started from Windows is left in it. systemd services, EmailEngine included, do not keep it running. To start the distribution at logon and keep it up:
+
+1. Press `Win + R`, enter `shell:startup`, and confirm
+2. In the folder that opens, create a shortcut with the target `wsl.exe -d Ubuntu --exec sleep infinity`
+3. Under the properties of the shortcut, set **Run** to **Minimized**
+
+systemd starts Redis and EmailEngine as soon as the distribution runs.
 
 ## See Also
 
-- [Linux installation](/docs/installation/linux) - What the WSL2 path follows
+- [After Installation](/docs/installation#after-installation) - Password, license, Service URL, and the first account
+- [Linux Installation](/docs/installation/linux) - What the WSL2 method follows
 - [Configuration](/docs/configuration) - Environment variables, TOML files, and prepared settings
-- [SystemD service](/docs/deployment/systemd) - Running as a service inside WSL2
 - [Troubleshooting](/docs/troubleshooting) - Common startup problems

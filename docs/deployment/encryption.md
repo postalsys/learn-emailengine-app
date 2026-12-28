@@ -1,275 +1,135 @@
 ---
 title: Secret Encryption
 sidebar_position: 9
-description: Enable field-level encryption for sensitive data like passwords and OAuth tokens
+description: Encrypt the passwords, OAuth2 tokens and other secrets EmailEngine stores in Redis - turning encryption on, changing or removing the secret, and where to keep it
 ---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 
 # Secret Encryption
 
-Learn how to enable field-level encryption for sensitive data stored by EmailEngine, including passwords, OAuth tokens, and API secrets.
+EmailEngine stores account passwords, OAuth2 tokens, and other credentials in Redis. By default they are stored in cleartext. Set the `EENGINE_SECRET` environment variable to have them encrypted with AES-256-GCM, so that a copy of the Redis data or of a backup does not reveal them.
 
-## Overview
+**Data encryption** under **Configuration** > **Security** shows whether encryption is on. It cannot be changed there, only with the variable.
 
-By default, EmailEngine stores all data in cleartext in Redis. This is fine for testing but not recommended for production environments.
-
-EmailEngine offers **field-level encryption** that encrypts all sensitive fields using the **AES-256-GCM** cipher:
-
-- Account passwords
-- OAuth access and refresh tokens
-- OAuth2 application client secrets and service account keys
-- The settings and TLS private keys listed below
-
-## Why Enable Encryption?
-
-### Security Benefits
-
-1. **Data at rest protection**: A copy of the Redis database, or of its backups, does not expose the stored credentials without the secret
-2. **Compliance**: Encryption of stored credentials is a requirement of many security standards
-3. **Defense in depth**: An additional layer beyond network access control on Redis
-
-### What Gets Encrypted
-
-**Account credentials**:
-
-- IMAP passwords
-- SMTP passwords
-- OAuth access tokens
-- OAuth refresh tokens
-- The CalDAV and CardDAV password of an IMAP account (see [Calendars, contacts and tasks](/docs/calendars-contacts))
-
-**OAuth2 applications** (`clientSecret`, `serviceKey`, `externalAccount` and `accessToken` in the app record):
-
-- Client secrets
-- Service account keys and external-account (workload identity federation) configurations
-- The app-level access token of an application-access (client credentials) app
-
-**SMTP gateways**:
-
-- Gateway passwords
-
-**Settings** (`smtpServerPassword`, `imapProxyServerPassword`, `serviceSecret`, `cookiePassword`, `totpSeed`, `openAiAPIKey`, and the legacy `gmailClientSecret`, `outlookClientSecret`, `mailRuClientSecret`, `gmailServiceKey`, `gmailServiceExternalAccount` and `documentStorePassword` values):
-
-- The SMTP server and IMAP proxy global passwords
-- The `serviceSecret` used for signing, the admin session cookie password and the admin TOTP seed
-- The OpenAI API key
-
-**Values that can carry a credential** (since v2.82.0):
-
-- The `webhooks`, `proxyUrl`, `httpProxyUrl`, `sentryDsn` and `authServer` settings, which are URLs that may embed `user:pass@` credentials, and the `webhooksCustomHeaders` setting, whose values are typically an authorization header
-- The per-account `webhooks`, `webhooksCustomHeaders` and `proxy` fields
-- The `targetUrl` and `customHeaders` of every webhook route
-
-These are encrypted whole, but the API reads them back with only the credential part masked rather than as a boolean. A value stored before the upgrade stays in cleartext, which EmailEngine reads as before, until it is saved again or the `encrypt` command rewrites it.
-
-**TLS private keys**:
-
-- The ACME account key and the private key of every certificate EmailEngine provisions for its own listeners
-- The private key of a certificate uploaded through the admin UI, and of the self-signed certificate a listener falls back to (since v2.80.0, when both were introduced)
-
-**Not encrypted**:
-
-- Email content (not stored by default)
-- Metadata (subject lines, senders, etc.)
-- Account IDs, and the rest of the account record: the IMAP and SMTP host names, folder settings, state
-- Every other setting
-- Access tokens, which are not stored at all: only their SHA-256 hashes are, so the stored value cannot be used as a token
-
-## Important Considerations
-
-:::warning
-To encrypt credentials that are already stored, run the encryption migration tool. Setting `EENGINE_SECRET` on its own only affects values written after that point, so existing credentials stay in cleartext.
+:::danger[Do not lose the secret]
+Nothing can decrypt the stored credentials without it. If it is lost, every account has to be connected again. Keep a copy in a password manager or a secret manager, not only on the server.
 :::
 
-### How Encryption Works with Existing Data
+## Turn Encryption On
 
-When you enable `EENGINE_SECRET` on an instance with existing accounts:
+### On a New Instance
 
-- **Existing accounts continue working** - EmailEngine can read both encrypted and unencrypted credentials
-- **Existing credentials remain unencrypted** - They are not automatically migrated
-- **New accounts get encrypted credentials** - Any account added after enabling encryption stores credentials encrypted
-- **OAuth2 tokens encrypt on renewal** - When EmailEngine refreshes an OAuth2 access token, the new tokens are stored encrypted
-- **IMAP/SMTP passwords stay unencrypted** - They are encrypted the next time the account's credentials are saved, or when you run the migration tool; until then they remain in cleartext
-
-This means you can enable encryption without downtime, but for full protection you should run the `emailengine encrypt` migration tool to encrypt all existing credentials.
-
-**Configuration** > **Security** shows the current state as **Data encryption: On** or **Off** in the **Secrets and encryption** card, with a **Not recommended** warning while it is off. It is a status line, not a control: only `EENGINE_SECRET` changes it, at startup.
-
-## Enabling Encryption on New Instance
-
-If you don't have any email accounts set up yet, this is the easiest approach.
-
-### 1. Set Encryption Secret
-
-Create a `.env` file in your working directory:
+Generate a secret, and set it before you connect the first account:
 
 ```bash
-echo "EENGINE_SECRET=your-secret-password-here" > .env
+openssl rand -hex 32
 ```
 
-Or generate a random secret:
+<Tabs>
+<TabItem value="systemd" label="systemd" default>
+
+Put it in the [environment file](/docs/deployment/systemd#3-write-the-environment-file) of the service, which only root can read:
 
 ```bash
-echo "EENGINE_SECRET=$(openssl rand -hex 32)" > .env
-```
-
-**Note:** EmailEngine loads environment variables from a `.env` file in the current working directory (through `dotenv`), so this file is read on the next start.
-
-### 2. Start EmailEngine
-
-```bash
-emailengine
-```
-
-Every credential stored from now on is encrypted.
-
-### Environment Variable Best Practices
-
-:::tip
-Don't provide environment variables using the `export` command in production. Instead:
-
-**SystemD Service** (a root-only file named by `EnvironmentFile=` in the unit, because unit files are world-readable; see [SystemD Service](/docs/deployment/systemd#3-write-the-environment-file)):
-
-```ini
 # /etc/emailengine/emailengine.env
-EENGINE_SECRET=secret-password
+EENGINE_SECRET=your-generated-secret
 ```
 
-**Docker Compose**:
+</TabItem>
+<TabItem value="compose" label="Docker Compose">
 
-```yaml
-services:
-  emailengine:
-    environment:
-      - EENGINE_SECRET=secret-password
-```
-
-**Docker Run**:
+Put it in the `.env` file next to `docker-compose.yml`. The [official Compose file](/docs/installation/docker) passes it on and does not start without it:
 
 ```bash
-docker run -e EENGINE_SECRET=secret-password postalsys/emailengine
+EENGINE_SECRET=your-generated-secret
 ```
 
-**.env File**:
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+Store it in a Secret and refer to it from the Deployment; see [Kubernetes](/docs/deployment/kubernetes#1-create-the-namespace-and-secret).
+
+</TabItem>
+<TabItem value="file" label="Mounted file">
+
+Name the file in `EENGINE_SECRET_FILE`, for example with a Docker Swarm secret:
 
 ```bash
-# .env file in working directory
-EENGINE_SECRET=secret-password
+openssl rand -hex 32 | docker secret create ee_encryption_key -
+
+docker service create \
+  --name emailengine \
+  --secret ee_encryption_key \
+  --env EENGINE_SECRET_FILE=/run/secrets/ee_encryption_key \
+  --env EENGINE_REDIS=redis://redis-host:6379/8 \
+  postalsys/emailengine:v2
 ```
 
+</TabItem>
+</Tabs>
+
+Then start or restart EmailEngine. The log contains the warning `No encryption secret is configured` as long as it does not find a secret.
+
+:::note[A .env file is not found everywhere]
+Only the prebuilt binaries read a `.env` file from the directory they are started in. Source, npm, and Docker installations look for it in the application directory (since v2.84.2). See [The .env File](/docs/configuration/environment-variables#env-file).
 :::
 
-## Enabling Encryption on Existing Instance
+### On an Instance With Accounts
 
-If you already have email accounts configured, you need to encrypt existing data before enabling encryption.
+After you set the secret, new values are encrypted, and EmailEngine keeps reading the existing cleartext ones. Those stay in cleartext until they are saved again, which for a mailbox password may be never. Encrypt them with the `encrypt` command:
 
-### Process Overview
+1. Stop EmailEngine and [back up Redis](/docs/configuration/redis#backups)
+2. Run the command with the new secret in the environment, against the Redis database EmailEngine uses:
 
-1. Stop EmailEngine
-2. Run encryption migration tool
-3. Start EmailEngine with encryption enabled
+   ```bash
+   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
+   export EENGINE_SECRET="your-generated-secret"
+   emailengine encrypt
+   ```
 
-### Step-by-Step Instructions
+3. Add the secret to the configuration of EmailEngine, and start it
+4. Enter the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav) again. The command does not process them (as of v2.99.0), so they stay in cleartext until they are saved again
 
-#### 1. Stop EmailEngine
-
-```bash
-# SystemD
-sudo systemctl stop emailengine
-
-# Docker
-docker stop emailengine
-
-# PM2
-pm2 stop emailengine
-
-# Direct process
-pkill emailengine
-```
-
-#### 2. Run Encryption Migration
-
-The encryption migration tool is the same `emailengine` command with the `encrypt` argument. You can run this command from any machine that has network access to the Redis database.
+The command needs only a connection to Redis, so it can run on another machine. With Docker, start it from the image:
 
 ```bash
-emailengine encrypt \
-  --dbs.redis="redis://localhost:6379/8" \
-  --service.secret="your-secret-password-here"
+docker run --rm \
+  -e EENGINE_REDIS="redis://redis-host:6379/8" \
+  -e EENGINE_SECRET="your-generated-secret" \
+  postalsys/emailengine:v2 node bin/emailengine.js encrypt
 ```
 
-Or using environment variables:
-
-```bash
-export EENGINE_SECRET="your-secret-password-here"
-export EENGINE_REDIS="redis://localhost:6379/8"
-emailengine encrypt
-```
-
-:::tip[Run From Anywhere]
-The `encrypt` command only needs Redis connectivity. You can run it from your local machine, a CI/CD pipeline, or any server with access to the Redis database.
-:::
-
-The tool will:
-
-- Connect to Redis
-- Find all unencrypted secrets in every store listed under [What Gets Encrypted](#what-gets-encrypted)
-- Encrypt them with the provided secret
-- Store encrypted values back to Redis
-- Exit
-
-`EENGINE_SECRET_FILE` and `EENGINE_REDIS_FILE` work here the same way as for the server, so the secret can be read from a mounted file rather than passed on the command line.
-
-#### 3. Start EmailEngine
-
-```bash
-export EENGINE_SECRET="your-secret-password-here"
-emailengine
-```
-
-**SystemD**:
-
-```bash
-sudo systemctl start emailengine
-```
-
-**Docker**:
-
-```bash
-docker start emailengine
-```
+For a source installation, run `node app/bin/emailengine.js encrypt`.
 
 ## Changing Encryption Secret
 
-### When to Change
+Change the secret when someone who should not know it might, or when a policy requires it.
 
-- Suspected secret compromise
-- Regular security rotation policy
-- Security audit requirements
-- Compliance regulations
+1. Stop EmailEngine and [back up Redis](/docs/configuration/redis#backups)
+2. Run `encrypt` with the new secret in the environment and the old one in `--decrypt`:
 
-### Process
+   ```bash
+   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
+   export EENGINE_SECRET="new-secret"
+   emailengine encrypt --decrypt="old-secret"
+   ```
 
-#### 1. Stop EmailEngine
+   If some values were encrypted with another secret, for example after an unfinished change, repeat `--decrypt` for each old secret
 
-```bash
-sudo systemctl stop emailengine
-```
+3. [Check the output](#check-the-output) for values that could not be processed
+4. Replace the secret in the configuration of EmailEngine, and start it
+5. Enter the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav) again. The command does not process them (as of v2.99.0), so they stay encrypted with the old secret
+6. Check that the accounts connect, then delete the old secret. Backups from before the change still need it
 
-#### 2. Run Migration with Old and New Secret
+:::warning[EENGINE_SECRET wins over --service.secret]
+The new secret can also be given with `--service.secret`, but `EENGINE_SECRET` takes precedence. If the variable still holds the old secret, in the shell or in a `.env` file, the command writes the values back with the old one.
+:::
 
-```bash
-emailengine encrypt \
-  --dbs.redis="redis://localhost:6379/8" \
-  --service.secret="new-secret-password" \
-  --decrypt="old-secret-password"
-```
+### Check the Output
 
-This will:
-
-- Decrypt using old secret
-- Re-encrypt using new secret
-- Store updated values
-
-The command reports what it rotated, and it covers every store that holds an encrypted value. Settings holding secrets come first, one line per setting that changed, then one line per account, gateway, app, webhook route, Let's Encrypt certificate entry and stored TLS certificate that was rewritten, each store closing with a count:
+The command prints a line for each record it rewrote, and a count for each store:
 
 ```text
 smtpServerPassword: Updated setting value
@@ -288,293 +148,113 @@ TLS entry manual: updated
 Updated 1 stored TLS certificates
 ```
 
-The first number in each count is how many records were rewritten, the second how many exist. A record that held nothing to change, because it stores no secret or was already encrypted with the new secret, is not counted, so a lower first number is not an error on its own. The last two stores carry no second number: `TLS private keys` are the entries of the Let's Encrypt store, and `stored TLS certificates` the uploaded (`manual`) and self-signed (`selfSigned`) records, covered since v2.80.0.
+The counts are records rewritten and records that exist. A record without a secret, or one already encrypted with the new secret, is not counted, so `Updated 1/2 accounts` is not an error by itself.
 
-:::warning[Check for "Could not process" lines before starting EmailEngine again]
-A value that none of the supplied secrets could decrypt is reported on stderr as `Could not process "imap.auth.pass" for user123. Check decryption secrets.` (the field and record vary) and is left untouched, so it remains readable only with the **old** secret. Whatever owns it breaks on next use, with no self-healing path. Keep the old secret until a run completes without such lines.
+A value that none of the given secrets could decrypt is reported like this, and left as it was:
 
-The `encrypt` command does not rewrite the CalDAV and CardDAV password of an account (v2.95.0). After a rotation that password stays under the old secret and fails to decrypt; enter it again on the account afterwards.
-
-Rotating everything requires EmailEngine v2.77.0 or newer. Earlier versions reported `Updated 0/0 SMTP gateways` because they read the wrong index and never visited a gateway, left the `externalAccount` field of OAuth2 apps using workload identity federation under the old secret, and never touched the TLS private keys, while exiting successfully.
-:::
-
-#### 3. Start EmailEngine with New Secret
-
-Update your EmailEngine configuration to use the new secret, then start:
-
-```bash
-sudo systemctl start emailengine
+```text
+Could not process "imap.auth.pass" for user123. Check decryption secrets.
+smtpServerPassword: Failed to process setting value
 ```
 
-### Multiple Old Secrets
+Run the command again with the missing secret in `--decrypt`. If you start EmailEngine without doing so, it treats these values as missing: the account cannot sign in until its credentials are entered again.
 
-If you have accounts encrypted with different secrets (after a botched migration), you can provide multiple old secrets:
-
-```bash
-emailengine encrypt \
-  --dbs.redis="redis://localhost:6379/8" \
-  --service.secret="new-secret" \
-  --decrypt="old-secret-1" \
-  --decrypt="old-secret-2" \
-  --decrypt="old-secret-3"
-```
-
-The tool will try each old secret until one works for each account.
+Run the command from the same EmailEngine version as the instance. Versions before v2.77.0 left some of the values, such as gateway passwords and TLS keys, under the old secret without reporting it.
 
 ### Rewriting Values Under the Current Key Derivation
 
-Each stored value records how its key was derived, and EmailEngine reads every scheme it has ever written: PBKDF2-HMAC-SHA256 today, scrypt in earlier releases. A value stays under the scheme it was written with until something rewrites it. Saving an account's credentials or an OAuth2 token refresh does that for the record concerned; the `encrypt` command does it for everything at once, and it does so even when the secret stays the same:
+Since v2.82.0, EmailEngine derives the encryption key from the secret with PBKDF2. Earlier versions used scrypt. Existing values stay as they are, and EmailEngine reads both. To convert all of them at once, stop EmailEngine and run `encrypt` with the current secret and no `--decrypt`:
 
 ```bash
-emailengine encrypt \
-  --dbs.redis="redis://localhost:6379/8" \
-  --service.secret="current-secret"
+export EENGINE_REDIS="redis://127.0.0.1:6379/8"
+export EENGINE_SECRET="current-secret"
+emailengine encrypt
 ```
 
-Every rewritten record is reported the same way as during a rotation, and a value already under the current scheme and secret is left as it is. This is the step to take before moving an instance to a host whose OpenSSL runs in [FIPS mode](/docs/deployment/fips-mode), where scrypt is unavailable and a value still under it cannot be read.
+This is needed before you move an instance to a host in [FIPS mode](/docs/deployment/fips-mode), where scrypt is not available.
 
-:::warning[No rollback to a release that predates PBKDF2 derivation]
-A release that does not know the PBKDF2 scheme reads a value written under it as cleartext, so an account would be handed its ciphertext as the password. Once a newer release has written values, downgrading breaks every credential it touched; restore the Redis backup taken before the upgrade instead.
+:::warning[No return to a version before v2.82.0]
+An earlier version does not recognize the new format and would use the encrypted value as the password. To go back to one, restore a Redis backup from before the upgrade.
 :::
 
-## Disabling Encryption
+## Turning Encryption Off
 
-### When to Disable
+This writes every secret back in cleartext, for example to move data to a test instance.
 
-Generally not recommended for production, but valid for:
+1. Stop EmailEngine
+2. Run `encrypt` with the old secret, and without a new one. `EENGINE_SECRET` must not be set, neither in the shell nor in a `.env` file:
 
-- Moving to development environment
-- Testing unencrypted performance
-- Troubleshooting encryption issues
+   ```bash
+   unset EENGINE_SECRET
+   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
+   emailengine encrypt --decrypt="old-secret"
+   ```
 
-### Process
+3. Remove the secret from the configuration of EmailEngine, and start it
 
-#### 1. Stop EmailEngine
+## What Gets Encrypted
 
-```bash
-sudo systemctl stop emailengine
-```
+| Stored in | Encrypted values |
+|-----------|------------------|
+| Accounts | IMAP and SMTP passwords, the CalDAV and CardDAV password, OAuth2 access and refresh tokens. Also the `webhooks`, `webhooksCustomHeaders`, and `proxy` fields, which can contain credentials |
+| OAuth2 applications | Client secrets, service account keys, workload identity configurations, and the access token of an application-access app |
+| SMTP gateways | Passwords |
+| Webhook routes | Target URL and custom headers |
+| Settings | Passwords of the SMTP server and the IMAP proxy, `serviceSecret`, the OpenAI API key, the key of the admin session cookie, and the TOTP seed. Also the values that can contain credentials: `webhooks`, `webhooksCustomHeaders`, `proxyUrl`, `httpProxyUrl`, `sentryDsn`, `authServer`, and `scriptEnv` |
+| TLS certificates | Private keys of the certificates EmailEngine orders, generates, or was given in the admin interface, and the Let's Encrypt account key |
 
-#### 2. Run Decryption Migration
+The URLs and headers are encrypted since v2.82.0, and `scriptEnv` since v2.84.2. A value stored by an earlier version stays in cleartext until it is saved again or `encrypt` rewrites it.
 
-Provide old secret with `--decrypt` but no new secret:
+[Export files](/docs/receiving/exporting), which are stored on disk, are encrypted with the same secret.
 
-```bash
-emailengine encrypt \
-  --dbs.redis="redis://localhost:6379/8" \
-  --decrypt="old-secret-password"
-```
+**Not encrypted** are account IDs, email addresses, server names, folder names, message flags, all other settings, the messages in the sending and webhook queues, and stored account logs. Access tokens are not stored at all, only their SHA-256 hashes. [Compliance and Data Handling](/docs/deployment/compliance#what-emailengine-stores) lists everything EmailEngine stores.
 
-This decrypts all secrets and stores them in cleartext.
+To protect the rest as well, encrypt the disk of the Redis server and its backups.
 
-The tool takes the encryption secret from `EENGINE_SECRET` first, including the value a `.env` file in the working directory sets, and falls back to `--service.secret`. Clear `EENGINE_SECRET` from the environment and from `.env` before this run, otherwise the values are re-encrypted with it instead of being written back in cleartext.
+### How It Works
 
-#### 3. Start EmailEngine Without Secret
-
-Remove `EENGINE_SECRET` from your EmailEngine configuration, then start:
-
-```bash
-sudo systemctl start emailengine
-```
-
-## Secret Management Best Practices
-
-### 1. Use Strong Secrets
-
-```bash
-# Generate strong random secret
-openssl rand -base64 32
-
-# Or use password generator
-pwgen -s 64 1
-```
-
-EmailEngine derives the AES-256 key from the secret with PBKDF2-HMAC-SHA256 over 600,000 iterations and a random 16-byte salt (drawn once per EmailEngine process and shared by the values that process writes; a value written earlier carries the salt it was written with), and does not enforce a minimum length. Treat a 32-byte random value as the floor, and do not reuse the secret anywhere else.
-
-Values encrypted by earlier releases derived the key with scrypt instead. They still decrypt, and are moved to PBKDF2 the next time they are saved or when the `encrypt` command rewrites them, see [Rewriting Values Under the Current Key Derivation](#rewriting-values-under-the-current-key-derivation).
-
-### 2. Secret Rotation
-
-Implement regular rotation schedule:
-
-**Recommended schedule**:
-
-- **High security**: Every 30-90 days
-- **Normal security**: Every 6-12 months
-- **After incidents**: Immediately
-
-**Process**:
-
-1. Generate new secret
-2. Schedule maintenance window
-3. Run migration (see "Changing Encryption Secret")
-4. Update secret storage systems
-5. Verify all services working
-6. Document change
-
-### 3. Backup Considerations
-
-**Encrypted backups**: Redis backups contain encrypted data, but you MUST securely store:
-
-- The encryption secret itself
-- Recovery procedures
-- Documentation of encryption status
-
-**Without the secret**: Encrypted data is unrecoverable.
+Each value is encrypted with AES-256-GCM and a random initialization vector. The key is derived from `EENGINE_SECRET` with PBKDF2-HMAC-SHA256, 600,000 iterations and a random 16-byte salt. EmailEngine does not check the length of the secret, so a short one is accepted and makes the encryption weak. Use 32 random bytes.
 
 ## Using Secret Management Systems
 
-### HashiCorp Vault
+A secret manager only has to put the value into the environment, or into a file, before EmailEngine starts. Two examples of start scripts:
+
+<Tabs>
+<TabItem value="vault" label="HashiCorp Vault" default>
 
 ```bash
 #!/bin/bash
-# Fetch secret from Vault
-export EENGINE_SECRET=$(vault kv get -field=encryption_key secret/emailengine)
-emailengine
+set -euo pipefail
+
+EENGINE_SECRET=$(vault kv get -field=encryption_key secret/emailengine)
+export EENGINE_SECRET
+exec emailengine
 ```
 
-### AWS Secrets Manager
+</TabItem>
+<TabItem value="aws" label="AWS Secrets Manager">
 
 ```bash
 #!/bin/bash
-# Fetch from AWS Secrets Manager
-export EENGINE_SECRET=$(aws secretsmanager get-secret-value \
+set -euo pipefail
+
+EENGINE_SECRET=$(aws secretsmanager get-secret-value \
   --secret-id emailengine/encryption-key \
   --query SecretString \
   --output text)
-emailengine
+export EENGINE_SECRET
+exec emailengine
 ```
 
-### Kubernetes Secrets
+</TabItem>
+</Tabs>
 
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: emailengine-secrets
-type: Opaque
-stringData:
-  encryption-key: your-secret-here
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: emailengine
-spec:
-  containers:
-    - name: emailengine
-      image: postalsys/emailengine
-      env:
-        - name: EENGINE_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: emailengine-secrets
-              key: encryption-key
-```
-
-### Docker Secrets
-
-```bash
-# Create secret
-echo "your-secret-password" | docker secret create ee_encryption_key -
-
-# Use in service
-docker service create \
-  --name emailengine \
-  --secret ee_encryption_key \
-  --env EENGINE_SECRET_FILE=/run/secrets/ee_encryption_key \
-  postalsys/emailengine
-```
-
-The `_FILE` suffix tells EmailEngine to read the secret from the specified file path. Most other environment variables accept the same suffix - see [Loading Values From Files](/docs/configuration/environment-variables#loading-values-from-files).
-
-## Migration Planning
-
-### Migration Steps
-
-1. **Backup** Redis database
-
-   ```bash
-   redis-cli --rdb /backup/redis-backup-$(date +%Y%m%d).rdb
-   ```
-
-2. **Test in staging**
-
-   ```bash
-   # Restore backup to staging
-   # Run migration
-   # Verify functionality
-   ```
-
-3. **Schedule maintenance**
-
-   - Choose low-traffic period
-   - The tool rewrites one Redis hash per account, gateway, app and webhook route, plus the certificate entries, so the run is short even for large instances, but EmailEngine is stopped for its duration
-   - Have team on standby
-
-4. **Execute migration**
-
-   ```bash
-   sudo systemctl stop emailengine
-
-   # If enabling encryption for the first time (no existing encryption):
-   emailengine encrypt \
-     --dbs.redis="redis://localhost:6379/8" \
-     --service.secret="your-new-secret"
-
-   # If changing an existing encryption secret:
-   emailengine encrypt \
-     --dbs.redis="redis://localhost:6379/8" \
-     --service.secret="your-new-secret" \
-     --decrypt="your-old-secret"
-
-   sudo systemctl start emailengine
-   ```
-
-5. **Verify**
-
-   - Check logs for errors
-   - Test account connections
-   - Verify emails sending/receiving
-   - Monitor for issues
-
-### Rollback Plan
-
-If migration fails:
-
-1. **Stop EmailEngine**
-
-   ```bash
-   sudo systemctl stop emailengine
-   ```
-
-2. **Restore Redis backup**
-
-   `redis-cli --rdb` only takes a snapshot; it cannot load one. Restoring means stopping Redis, replacing its `dump.rdb` with the backup, and starting Redis again. See [Redis Configuration](/docs/configuration/redis) for where that file lives on your install.
-
-3. **Start with the configuration the backup was taken under**
-
-   Remove `EENGINE_SECRET` from the service's environment (or restore the old value, if the backup was already encrypted), then start:
-
-   ```bash
-   sudo systemctl start emailengine
-   ```
-
-4. **Investigate** issue before retrying
-
-## Key Points
-
-- Set `EENGINE_SECRET` before an instance stores any credentials, so nothing is ever written in the clear
-- EmailEngine must be stopped while enabling, rotating, or removing the secret
-- Keep the old secret until a rotation completes without a `Could not process` line
-- Back up Redis before any migration, and rehearse it against a copy first
-- Store the secret where it survives the loss of the server: without it, every stored credential is unrecoverable
+`set -e` stops the script if the secret cannot be read. Without it, EmailEngine would start without a secret and store new credentials in cleartext.
 
 ## See Also
 
-- [Environment Variables](/docs/configuration/environment-variables) - `EENGINE_SECRET` and the `_FILE` form for mounted secrets
-- [CLI Reference](/docs/configuration/cli) - Full options for the `encrypt` command
-- [Security Hardening](/docs/deployment/security) - The other half of protecting an instance
-- [Compliance](/docs/deployment/compliance) - What EmailEngine stores, encrypted and not
-- [FIPS Mode](/docs/deployment/fips-mode) - Running on a host whose OpenSSL only allows FIPS-approved algorithms
-- [Redis Configuration](/docs/configuration/redis) - Persistence and access control for the store holding this data
+- [CLI Reference](/docs/configuration/cli#encrypt-command) - The options of the `encrypt` command
+- [Credential Encryption](/docs/configuration/environment-variables#credential-encryption-eengine_secret) - The `EENGINE_SECRET` variable
+- [Redis Configuration](/docs/configuration/redis) - Backups and access control for the store with this data
+- [FIPS Mode](/docs/deployment/fips-mode) - Running on a host that only allows FIPS-approved algorithms
+- [Compliance and Data Handling](/docs/deployment/compliance) - What EmailEngine stores, encrypted and not

@@ -23,10 +23,11 @@ The documents are Markdown files that ship inside EmailEngine, so an instance wi
 | `emailengine://docs/search` | Searching messages | The search criteria object, which fields each backend honors, date handling, and common search recipes |
 | `emailengine://docs/sending` | Sending email | Sending, replying, forwarding, drafting and scheduling, and following a queued message to its outcome |
 | `emailengine://docs/webhooks` | Webhooks | Which events are posted, what a delivery looks like, verifying its signature, retries and routing |
-| `emailengine://docs/webhook-routes` | Webhook routes | Creating, changing, testing and deleting custom webhook routes with the code-free filter, and what restricted credentials can not do (since v2.92.0) |
-| `emailengine://docs/agent-mailboxes` | Agent mailboxes | Giving an agent its own account and a bound token, and waking it on new mail with a webhook route. See [Waking an AI Agent on New Mail](/docs/webhooks/webhook-routing#waking-an-ai-agent-on-new-mail) |
+| `emailengine://docs/webhook-routes` | Webhook routes | Creating, changing, checking, testing and deleting custom webhook routes with the code-free filter, and what restricted credentials cannot do |
+| `emailengine://docs/agent-mailboxes` | Agent mailboxes | Giving an agent its own account and a bound token, and waking it on new mail with a webhook route. See [Agent Mailboxes](/docs/mcp/agent-mailboxes) |
 | `emailengine://docs/calendar` | Calendars, contacts and tasks | How the calendar, contacts and tasks tools work on each kind of account, and what each provider keeps (since v2.93.0) |
 | `emailengine://docs/backends` | IMAP, Gmail API and Microsoft Graph | What changes for an agent depending on the account's backend |
+| `emailengine://docs/admin-tasks` | Tasks for a person in the admin interface | What an MCP credential cannot do on purpose, such as changing a protected setting, minting a token or upgrading, and the admin page where a person does it (since v2.99.0) |
 | `emailengine://docs/errors` | Errors and what to do about them | The error responses, what each means, and the next step for an agent |
 
 The documents reach an agent in three ways, because clients differ in what they show the model.
@@ -84,12 +85,13 @@ The document is chosen from a fixed table by the tool that failed, never from th
 |-------------|----------|
 | `search_messages`, `update_messages`, `move_messages`, `delete_messages` | `emailengine://docs/search` |
 | `send_message`, `send_draft`, `create_draft`, `get_outbox`, `get_queued_message`, `cancel_queued_message` | `emailengine://docs/sending` |
-| `list_webhook_routes`, `get_webhook_route` | `emailengine://docs/webhooks` |
-| `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `delete_webhook_route` | `emailengine://docs/webhook-routes` |
+| `get_settings`, `update_settings` | `emailengine://docs/admin-tasks` |
+| `list_webhook_routes`, `get_webhook_route`, `list_queued_webhooks`, `test_webhook_target`, `set_webhook_target` | `emailengine://docs/webhooks` |
+| `create_webhook_route`, `update_webhook_route`, `test_webhook_route`, `check_webhook_route`, `delete_webhook_route` | `emailengine://docs/webhook-routes` |
 | Every [calendar, contacts and tasks tool](/docs/mcp/tools#calendar-contacts-and-tasks-tools-mcp-scope) | `emailengine://docs/calendar` |
 | Every other tool | `emailengine://docs/errors` |
 
-Argument mistakes caught before dispatch, such as a missing required argument, carry no pointer. See [Errors](/docs/mcp/tools#errors).
+Argument mistakes caught before dispatch, such as a missing required argument, carry no pointer, and neither does an oversized attachment or message source. See [Errors](/docs/mcp/tools#errors).
 
 ### How it relates to the documentation server
 
@@ -107,7 +109,7 @@ Both servers have a tool named `search_docs`. When both are connected, the clien
 | `draft-reply` | `account`, `message` (required), `points` | `search_messages`, `get_message`, `create_draft` | Find a message, write a reply, and save it with `create_draft` and a `reference` to that message, without calling `send_message` or `send_draft` |
 | `diagnose-account` | `account` | `get_account`, `get_account_logs` | Read the account's state and logs, explain why it is not working, and ask before changing anything |
 | `add-mailbox` | `email` | `create_account_setup_link` | Create a one-time link to the hosted setup form, without asking for a password or calling `create_account` with credentials |
-| `wake-on-new-mail` | `account`, `url` (required), `folder` (default the inbox) | `create_webhook_route` | Confirm the target with the user, then create a webhook route that posts a short notice of each new message in the folder to `url`, with the code-free filter only. See [Waking an AI Agent on New Mail](/docs/webhooks/webhook-routing#waking-an-ai-agent-on-new-mail) |
+| `wake-on-new-mail` | `account`, `url` (required), `folder` (default the inbox) | `create_webhook_route` | Confirm the target with the user, then create a webhook route that posts a short notice of each new message in the folder to `url`, with the code-free filter only. See [Agent Mailboxes](/docs/mcp/agent-mailboxes) |
 
 All arguments are strings. `url` is the https address of the agent runner that receives the notices. `message` takes a message id or a description such as the sender and subject; `points` is what the reply should say. An empty `account` makes the prompt ask the agent to call `list_accounts` and ask the user which account is meant when there is more than one.
 

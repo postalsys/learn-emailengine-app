@@ -16,7 +16,7 @@ Three switches decide whether that works, and Mail.ru reports none of them as an
 
 EmailEngine checks the grant it receives and refuses the setup, with a message that names the cause, when the first or the third is missing.
 
-:::warning[Accounts added before v2.97.1]
+:::warning[Accounts added before v2.98.0]
 Up to v2.97.0, EmailEngine did not request the `offline_access` scope, so Mail.ru issued no refresh token and every newly added Mail.ru account stopped syncing one hour after it was added. Upgrade, then have the users of such accounts sign in again through the [hosted authentication form](#option-a-hosted-authentication-form). An account that holds a refresh token is not affected and needs nothing.
 :::
 
@@ -61,25 +61,20 @@ Mail.ru has no scope settings in the console. Mailbox access is this one checkbo
 Mail.ru needs a few minutes to apply a new application, and again after the application is edited. Until then the consent screen and the token endpoint answer `bad client` (`invalid_client`, `error_code` 2) for that client ID, which looks like a wrong client ID or secret. Wait about five minutes before testing.
 :::
 
-:::warning[Keep credentials secure]
-Never commit the client ID and secret to version control. EmailEngine stores the secret encrypted when [field encryption](/docs/deployment/encryption) is set up.
-:::
-
 ## Step 2: Add the Application to EmailEngine
 
 ### Option A: Admin Interface
 
-1. Open **OAuth2 Apps** in the EmailEngine admin interface.
-2. Select **Create OAuth2 app**, then **Mail.ru**.
-3. In the **Application** card, enter an **Application name**, and optionally a **Description**.
-4. Check the **Access** card. It lists the scopes the application requests: `mail.imap` for mail, `userinfo` and `offline_access` for sign-in. Mail.ru has no finer mail levels, so there is nothing to choose; add scopes under **Custom** or drop one under **Left out** only if your integration needs it.
-5. In the **Credentials** card, enter the **Client ID** and **Client secret** from step 1. **Redirect URL** is filled in from the `serviceUrl` setting; it has to be one of the redirect URIs of the Mail.ru application.
-6. In the **Sign-in** card, leave **List in the hosted authentication form** selected so users can pick the application on the hosted form, and optionally set a **Title in the form**.
-7. Select **Register app**.
+1. Open **Integrations** > **OAuth2 Apps**, select **Create OAuth2 app**, then **Mail.ru**.
+2. In the **Application** card, enter an **Application name**, and optionally a **Description**.
+3. Check the **Access** card (since v2.98.0). It lists the scopes the application requests: `mail.imap` for mail, `userinfo` and `offline_access` for sign-in. Mail.ru has no finer mail levels, so there is nothing to choose; add scopes under **Custom** or drop one under **Left out** only if your integration needs it.
+4. In the **Credentials** card, enter the **Client ID** and **Client secret** from step 1. **Redirect URL** is filled in from the `serviceUrl` setting; it has to be one of the redirect URIs of the Mail.ru application. EmailEngine stores the secret encrypted only when [field encryption](/docs/deployment/encryption) is set up.
+5. In the **Sign-in** card, leave **List in the hosted authentication form** selected so users can pick the application on the hosted form, and optionally set a **Title in the form**.
+6. Select **Register app**.
 
-![The Mail.ru app form in EmailEngine](/img/screenshots/providers/mailru-app-form.png)
+![The Mail.ru app form in EmailEngine: the Access card with the mail.imap, userinfo and offline_access scopes, and the Credentials card](/img/screenshots/providers/mailru-app-form.png)
 
-Mail.ru applications connect over IMAP and SMTP only, so the form has no **Connection** card. `mail.imap` and `offline_access` cannot be left out: EmailEngine refuses every account set up without them, so the form refuses to save an application that leaves either one out.
+Mail.ru applications connect over IMAP and SMTP only, so the form has no **Connection** card. `mail.imap` and `offline_access` cannot be left out: EmailEngine refuses every account set up without them, so since v2.98.0 it also refuses to save an application that leaves either one out. The API answers 400 with the code `RequiredScopeLeftOut`.
 
 The **Access and scopes** card of the registered application lists the same scopes, followed by what users need before they can connect:
 
@@ -89,7 +84,7 @@ The **Access and scopes** card of the registered application lists the same scop
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Mail.ru",
@@ -101,7 +96,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
   }'
 ```
 
-`name` is required. `enabled` defaults to `false`, and an application that is not enabled is not offered on the hosted authentication form.
+`name`, `clientId`, `clientSecret` and `redirectUrl` are required. `enabled` defaults to `false`, and an application that is not enabled is not offered on the hosted authentication form.
 
 **Response:**
 
@@ -132,7 +127,7 @@ Generate an authentication link:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/authentication/form" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user-mailru-account",
@@ -142,13 +137,13 @@ curl -X POST "https://emailengine.example.com/v1/authentication/form" \
   }'
 ```
 
-`type` preselects the account type, so the user skips the type selection; set it to the ID of your Mail.ru application. An application migrated from the legacy single-app settings keeps the ID `mailRu`, and that value works too. Leave `type` out to let the user choose from every account type.
+`type` preselects the account type, so the user skips the type selection; set it to the ID of your Mail.ru application. It is ignored for an application that is not enabled. An application migrated from the legacy single-app settings keeps the ID `mailRu`, and that value works too. Leave `type` out to let the user choose from every account type.
 
 **Response:**
 
 ```json
 {
-  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlci1tYWlscnUtYWNjb3VudCJ9.k3Qb"
+  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlci1tYWlscnUtYWNjb3VudCJ9&sig=k3Qb8nWc&type=AAABkQwXd2kAAAAC"
 }
 ```
 
@@ -165,7 +160,7 @@ The grant check refuses the setup in two cases, revokes the grant it received an
 | Mail.ru did not grant access to the mailbox. Turn on "Access mailbox with IMAP, POP and SMTP" in the settings of the Mail.ru application, then try again. | The application's mailbox access is off, so the grant lacks `mail.imap` | Select the checkbox in the [application settings](#step-1-register-a-mailru-application), wait a few minutes, then have the user sign in again |
 | Mail.ru did not issue a refresh token, so the account would stop working within an hour. Try again and keep "Access your data without signing in again (offline access)" selected on the Mail.ru consent screen. If the screen does not offer it, the OAuth2 application in EmailEngine leaves out the "offline_access" scope. | The user unselected offline access, or the application was saved with `offline_access` left out before EmailEngine refused that | Have the user sign in again with the item selected, or remove `offline_access` from **Left out** in the **Access** card |
 
-Both checks were added in v2.97.1. Before that, such grants created accounts that failed later with authentication errors.
+Both checks were added in v2.98.0. Before that, such grants created accounts that failed later with authentication errors.
 
 ### Option B: Your Own Authorization Flow
 
@@ -173,7 +168,7 @@ To send users to Mail.ru from your own interface, ask EmailEngine for the author
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "mailru-user",
@@ -203,7 +198,7 @@ If your application runs the OAuth2 flow itself, register the account with its t
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "mailru-user",
@@ -227,7 +222,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 ```bash
 curl "https://emailengine.example.com/v1/account/mailru-user" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened):
@@ -257,7 +252,7 @@ EmailEngine renews the access token when it is about to expire, about once an ho
 
 ```bash
 curl "https://emailengine.example.com/v1/account/mailru-user/oauth-token" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 token access via API"), otherwise it answers 403. `EENGINE_ENABLE_OAUTH_TOKENS_API=true` sets the initial value only, while the setting has never been saved. See [OAuth2 token management](/docs/accounts/oauth2-token-management).
@@ -283,38 +278,38 @@ To rebuild the connection, which also discards the cached access token:
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/mailru-user/reconnect" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"reconnect": true}'
 ```
 
-The body is required. `reconnect` defaults to `false`, so a `PUT` with an empty body is accepted and does nothing. The response is `{"reconnect": true}` when a reconnect was requested, and since v2.79.4 `{"reconnect": false}` for an account that EmailEngine [switched off after repeated authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures); re-authorize such an account instead.
+The body is required: a request without one answers 400, and `{}` requests nothing, because `reconnect` defaults to `false`. The response is `{"reconnect": true}` when a reconnect was requested, and since v2.79.4 `{"reconnect": false}` for an account that EmailEngine [switched off after repeated authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures); re-authorize such an account instead.
 
 ### Revoke Access When Deleting an Account
 
-Since v2.97.1, deleting a Mail.ru account with `revoke=true` or `revoke=required` revokes its grant at Mail.ru:
+Since v2.98.0, deleting a Mail.ru account with `revoke=true` or `revoke=required` revokes its grant at Mail.ru:
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/account/mailru-user?revoke=true" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 Mail.ru answers a revocation with HTTP 200 and an empty body, and, as [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009#section-2.2) allows, gives the same answer for a token it no longer knows. `revocation.revoked` is therefore `true` whenever Mail.ru accepted the request. See [deleting accounts](/docs/accounts/managing-accounts) for the other fields of the outcome.
 
 ## Troubleshooting
 
-Mail.ru answers most token endpoint errors with HTTP 200 and an OAuth2 error body, so a failed refresh in the logs reads like `Token request failed for mailRu (refresh_token, HTTP 200): invalid_grant - ...`. The status is Mail.ru's, not a sign that the request succeeded. Since v2.97.1, `server_error` and `temporarily_unavailable` answers are treated as a temporary failure and retried; every other error is an authentication failure, reported with an [`authenticationError`](/docs/webhooks/authenticationerror) webhook.
+Mail.ru answers most token endpoint errors with HTTP 200 and an OAuth2 error body, so a failed refresh in the logs reads like `Token request failed for mailRu (refresh_token, HTTP 200): invalid_grant - ...`. The status is Mail.ru's, not a sign that the request succeeded. Since v2.98.0, `server_error` and `temporarily_unavailable` answers are treated as a temporary failure and retried; every other error is an authentication failure, reported with an [`authenticationError`](/docs/webhooks/authenticationerror) webhook.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `bad client` on the consent screen, or `invalid_client` from the token endpoint | A new or just edited application that Mail.ru has not applied yet, or a wrong client ID or secret | Wait about five minutes. If it persists, compare the client ID and secret with the application console. The application's OAuth2 app page in EmailEngine shows a flag for this error |
+| `bad client` on the consent screen, or `invalid_client` from the token endpoint | A new or just edited application that Mail.ru has not applied yet, or a wrong client ID or secret | Wait about five minutes. If it persists, compare the client ID and secret with the application console. For an `invalid_client` answer the application's page in EmailEngine shows a **Failing** badge with "Mail.ru rejected the OAuth client" |
 | `bad redirect_uri` on the consent screen | The **Redirect URL** in EmailEngine is not among the application's redirect URIs | Add it in the application console, or correct it in EmailEngine |
 | **Allow** cannot be selected on the consent screen | The user's mail access switch is off | The user switches it on (step 3) and signs in again |
 | The setup ends with "Mail.ru did not grant access to the mailbox" | The application's **Access mailbox with IMAP, POP and SMTP** is off | Turn it on (step 1), wait a few minutes, sign in again |
 | The setup ends with "Mail.ru did not issue a refresh token" | Offline access was unselected on the consent screen, or `offline_access` is left out in the application | Sign in again with the item selected, or remove the scope from **Left out** in the **Access** card |
 | An account stopped syncing one hour after it was added | It was added with v2.97.0 or earlier, which received no refresh token | Upgrade and have the user sign in again |
 | Refreshes fail with `invalid_grant` for an account that used to work | The user removed the application, switched mail access off, or the grant was revoked | The user signs in again. Switching mail access back on does not revive the old grant |
-| IMAP or SMTP rejects the token as invalid or expired while refreshes succeed | The grant lacks `mail.imap`, which happens to accounts set up before v2.97.1 while the application's mailbox access was off | Turn the application setting on and have the user sign in again |
+| IMAP or SMTP rejects the token as invalid or expired while refreshes succeed | The grant lacks `mail.imap`, which happens to accounts set up before v2.98.0 while the application's mailbox access was off | Turn the application setting on and have the user sign in again |
 
 For any other failure, read the account's state with [`GET /v1/account/{account}`](/docs/api/get-v-1-account-account) and its connection log with [`GET /v1/logs/{account}`](/docs/api/get-v-1-logs-account).
 

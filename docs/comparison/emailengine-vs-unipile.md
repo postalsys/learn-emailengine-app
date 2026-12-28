@@ -1,5 +1,6 @@
 ---
 title: EmailEngine vs Unipile - Self-Hosted Email API Alternative
+sidebar_label: EmailEngine vs Unipile
 description: Compare EmailEngine and Unipile APIs. Self-hosted email-focused vs managed multi-channel, plan pricing vs per-account, and which to choose for your project.
 sidebar_position: 2
 keywords:
@@ -15,346 +16,96 @@ import Price from '@site/src/components/Price';
 
 # EmailEngine vs Unipile: Email API Comparison
 
-This page compares an email-focused, self-hosted API (EmailEngine) with a multi-channel managed service (Unipile), to help you choose the right one for your project.
+EmailEngine and Unipile both give an application access to its users' accounts over one REST API. EmailEngine covers email, calendars, contacts and tasks, and runs on your own servers. Unipile is a managed service that also covers messaging channels such as LinkedIn and WhatsApp. This page compares scope, data handling and pricing models. The main site has [a shorter version](https://emailengine.app/unipile-alternative).
 
-A shorter, decision-focused version, covering channel scope, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Unipile](https://emailengine.app/unipile-alternative).
-
-:::info[About the Unipile figures on this page]
-Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 26 August 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" in a table means the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.96.0.
+:::info[About the Unipile statements on this page]
+Statements about Unipile describe its public [website](https://www.unipile.com/) and [pricing page](https://www.unipile.com/pricing-api/) as read on 28 December 2026. Unipile revises both, and this page is not updated when it does. "Not advertised" means that the feature is not listed on those pages, not that it is absent. Statements about EmailEngine describe version 2.99.0.
 :::
 
-:::info[Summary]
+## At a Glance
 
-- **Unipile:** Fully managed SaaS with multi-channel messaging (email, LinkedIn, WhatsApp, Instagram, Telegram) and calendars
-- **EmailEngine:** Self-hosted, email plus the calendars, contacts and tasks of the same accounts, priced by plan with no per-mailbox charge on Business, mailbox data stays on your infrastructure
+| | EmailEngine | Unipile |
+| --- | --- | --- |
+| **Scope** | Email, calendars, contacts and tasks | Email, calendars and messaging channels |
+| **Hosting** | Your own servers | Managed cloud service |
+| **Pricing model** | Plan fee; Business has no mailbox limit<Price /> | Per linked account and month, in volume tiers |
+| **To get started** | Install an instance | Sign up |
+| **Compliance** | Your own controls and audits | SOC 2 Type II and GDPR listed |
 
-Choose based on your priorities: multi-channel integration vs control and cost.
-:::
+**Choose EmailEngine** when you need email and calendars but no messaging channels, when mailbox data must not pass through a third party, or when the number of mailboxes makes a per-account price the larger cost.
 
-## Quick Comparison Table
+**Choose Unipile** when you need LinkedIn, WhatsApp or another messaging channel next to email, or when you do not want to operate anything yourself.
 
-| Feature                  | EmailEngine                 | Unipile                                 |
-| ------------------------ | --------------------------- | --------------------------------------- |
-| **Hosting**              | Self-hosted                 | Fully managed SaaS, cloud only          |
-| **Data Storage**         | Metadata only, in your Redis | Synced into Unipile infrastructure     |
-| **Pricing Model**        | Plans: free Developer plan, Starter, Business with no mailbox limit<Price /> | Per connected account per month, volume tiers |
-| **Getting started**      | Install and configure an instance | Sign up                           |
-| **Data Residency**       | Your infrastructure         | Unipile cloud                           |
-| **Multi-Channel**        | Email only                  | Email, LinkedIn, WhatsApp, Instagram, Telegram |
-| **Calendar**             | Yes, since v2.93.0: Microsoft 365, Google and CalDAV, with contacts and tasks | Google Calendar and Outlook Calendar    |
-| **Compliance**           | Your controls, your audits  | SOC 2 Type II and GDPR listed           |
-| **Support**              | Direct from the developers  | Vendor support                          |
+## Scope
 
-## Key Architectural Differences
+| Channel | EmailEngine | Unipile |
+| --- | --- | --- |
+| Gmail, Outlook, IMAP | Yes | Yes |
+| Google Calendar and Outlook Calendar | Yes, since v2.93.0 | Yes |
+| CalDAV and CardDAV servers | Yes, since v2.93.0 | Not advertised |
+| Tasks | [Yes](/docs/calendars-contacts/tasks), since v2.93.0 | Not advertised |
+| LinkedIn, WhatsApp, Instagram, Facebook, Telegram, Google Messages | No | Yes |
 
-### Hosting Model
+## Hosting and Data
 
-**Unipile:**
+**EmailEngine** reads a message from the mail server when your application asks for it. Redis holds the message index (IDs, flags and folder structure), account credentials, and the queues for outgoing mail and webhooks. The price of not keeping a copy is that every read takes a round trip to the mail server and is bounded by its speed and limits.
 
-- Cloud-hosted service (SaaS only)
-- No infrastructure management
-- Scaling handled by the vendor
-- **Trade-off:** Vendor dependency, no self-hosted option
+**Unipile** is a cloud service. Its public pages describe no self-hosted option, so mailbox and messaging data pass through its infrastructure.
 
-**EmailEngine:**
+Neither product lifts the limits of the providers. Gmail and Microsoft 365 cap how much mail an account may send, and the messaging networks cap activity per account.
 
-- Self-hosted on your infrastructure
-- You manage servers, scaling, backups
-- Full control over deployment
-- **Trade-off:** Operational responsibility
+## Email Features
 
-**Best for:**
+| Feature | EmailEngine | Unipile |
+| --- | --- | --- |
+| Send, reply, drafts, attachments | Yes | Yes |
+| Folders, labels and flags | Yes | Yes |
+| Search | The search of the mail server or provider API | Yes |
+| Open and click tracking | Yes | Yes |
+| Webhooks | Yes, with retries | Yes |
+| Bounce detection | [Yes](/docs/sending/deliverability/bounces) | Not advertised |
+| Stored templates and mail merge | [Yes](/docs/sending/mail-merge) | Not advertised |
+| SMTP server and IMAP proxy for existing mail software | [Yes](/docs/sending/smtp-interface) | Not advertised |
+| Hosted sign-in page for your users | [Yes](/docs/accounts/hosted-authentication), with your own OAuth2 application | Yes, with the Google application of Unipile or your own |
+| MCP server for AI tools | [Yes](/docs/mcp) | Yes |
+| Client libraries | PHP; other languages use the REST API and its OpenAPI description | SDK, n8n and Make integrations |
 
-- **Unipile:** Teams without DevOps capacity that need multi-channel messaging
-- **EmailEngine:** Teams with existing infrastructure or strict data requirements
+## Pricing
 
----
-
-### Data Storage Architecture
-
-**Unipile:**
-
-```mermaid
-graph LR
-    Mailbox[User Mailbox]
-    Sync[Sync<br/>copies messages]
-    Database[Unipile Database]
-    API[API Response]
-
-    Mailbox --> Sync
-    Sync --> Database
-    Database --> API
-
-    style Mailbox fill:#e1f5ff
-    style Sync fill:#fff4e1
-    style Database fill:#f3e5f5
-    style API fill:#e8f5e9
-```
-
-- **Stores:** Synced messages and metadata across the connected channels
-- **Advantages:** Fast reads, one inbox model across channels
-- **Disadvantages:** Data stored on third-party servers
-
-**EmailEngine:**
-
-```mermaid
-graph LR
-    Mailbox[User Mailbox]
-    Index[Metadata Index Redis<br/>stores UIDs, flags only]
-    API[API fetches from mailbox]
-
-    Mailbox --> Index
-    Index --> API
-    API --> Mailbox
-
-    style Mailbox fill:#e1f5ff
-    style Index fill:#fff4e1
-    style API fill:#e8f5e9
-```
-
-- **Stores:** Message UIDs, flags, folder structure only; for calendars, contacts and tasks, their IDs and versions
-- **Advantages:** Minimal data exposure, no third-party storage
-- **Disadvantages:** Every read goes to the mail server, so it is bounded by the server's speed and limits
-
-**Best for:**
-
-- **Unipile:** Multi-channel communication apps
-- **EmailEngine:** Maximum privacy, full data control on your own infrastructure
-
----
-
-### Scope of Integration
-
-**Unipile:**
-
-- Email (Gmail, Outlook, IMAP)
-- LinkedIn messaging
-- WhatsApp
-- Instagram
-- Telegram
-- Calendar (Google, Outlook)
-
-**EmailEngine:**
-
-- Email (Gmail, Microsoft 365, IMAP/SMTP)
-- Calendars, contacts and tasks of the same accounts, since v2.93.0: Microsoft Graph, Google, and CalDAV/CardDAV for other servers. See [Calendars, contacts and tasks](/docs/calendars-contacts)
-- Protocol-level email features: bounce detection, delivery tracking, mail merge, stored templates, an SMTP interface, an IMAP proxy
-
-**Best for:**
-
-- **Unipile:** Sales outreach, recruiting, CRM integrations that need several channels
-- **EmailEngine:** Email-focused applications requiring maximum control
-
-## Feature Comparison
-
-### Core Email Features
-
-| Feature          | EmailEngine                    | Unipile            |
-| ---------------- | ------------------------------ | ------------------ |
-| IMAP/SMTP        | Yes                            | Yes                |
-| Gmail            | Yes (Gmail API or IMAP)        | Yes                |
-| Outlook          | Yes (Microsoft Graph or IMAP)  | Yes                |
-| OAuth2           | Yes, your own OAuth2 apps      | Yes, hosted authentication |
-| Webhooks         | Yes                            | Yes                |
-| Send emails      | Yes                            | Yes                |
-| Attachments      | Yes                            | Yes                |
-| Search           | Yes (IMAP search, or the provider API's search) | Not advertised |
-| Labels/Tags      | Yes                            | Not advertised     |
-| Threading        | Partial (Gmail, Microsoft Graph, Yahoo) | Not advertised |
-| Bounce Detection | Yes                            | Not advertised     |
-| Mail Merge       | Yes                            | Not advertised     |
-| Templates        | Yes (server-side)              | Not advertised     |
-
-### Beyond Email
-
-| Feature            | EmailEngine | Unipile                  |
-| ------------------ | ----------- | ------------------------ |
-| LinkedIn Messaging | No          | Yes                      |
-| WhatsApp           | No          | Yes                      |
-| Instagram DM       | No          | Yes                      |
-| Telegram           | No          | Yes                      |
-| Calendar Sync      | Yes, since v2.93.0 (Microsoft 365, Google, CalDAV) | Yes (Google, Outlook)    |
-
-### Integration Features
-
-| Feature          | EmailEngine                    | Unipile                       |
-| ---------------- | ------------------------------ | ----------------------------- |
-| REST API         | Yes, with an OpenAPI spec      | Yes                           |
-| Webhooks         | Yes                            | Yes                           |
-| Webhook retry    | Yes                            | Not advertised                |
-| Batch operations | Yes (mail merge, multi-message actions) | Not advertised       |
-| Rate limiting    | Per-token limits you set, plus whatever the mail server enforces | Unlimited API calls advertised; provider limits apply |
-| SDKs             | Official PHP SDK; other languages use the REST API | SDK and n8n integration advertised |
-| AI agents        | MCP endpoint                   | MCP advertised                |
-
-## Pricing Deep Dive
-
-### EmailEngine Pricing
-
-**Structure** (prices exclude VAT; see [postalsys.com/plans](https://postalsys.com/plans) and [Licensing](/docs/licensing#plans)):
+### EmailEngine
 
 - **Developer plan:** free, for development and testing, not for production use. 5 email accounts on one server
 - **Starter:** annual fee<Price tier="starter" />, or billed monthly. 25 email accounts per server, up to 6 servers
-- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or instances
+- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or servers
 
-**Your costs:**
+Prices exclude VAT, and [Licensing](/docs/licensing#plans) compares the plans. You also pay for the server EmailEngine runs on and for the time it takes to look after it.
 
-| Cost Component      | Amount                                                       |
-| ------------------- | ------------------------------------------------------------ |
-| EmailEngine License | Business annual fee<Price />, see [pricing](https://postalsys.com/plans) |
-| Infrastructure      | Variable (VPS/cloud)                                         |
-| DevOps Time         | Variable                                                     |
+### Unipile
 
-**On Business, cost scales with infrastructure, not mailbox count.**
+Unipile publishes its rates at [unipile.com/pricing-api](https://www.unipile.com/pricing-api/). They change, so this is the shape of the model as read on 28 December 2026:
 
----
+- **Per linked account and month.** Each linked identity counts as one account: a LinkedIn profile, a WhatsApp number, an email address. A mailbox and its calendars count once
+- **Volume tiers.** A monthly minimum covers the first few accounts, and above it the rate per account falls as the number of accounts grows
+- **Billed afterwards,** for 30-day periods, on the highest number of accounts that were linked at the same time
+- **All features on every tier,** with no charge per API call
+- **Free trial** of 7 days, without a credit card
 
-### Unipile Pricing
+### Where the costs cross
 
-Unipile publishes its rates at [unipile.com/pricing-api](https://www.unipile.com/pricing-api/). The figures change, so this page describes the shape of the model as read on 26 August 2026 rather than quoting them:
+The Unipile price grows with the number of linked accounts, and the EmailEngine Business price does not. With few accounts, a per-account price costs less than an EmailEngine plan and a server. To find the break-even point, divide the yearly EmailEngine fee and hosting cost by the yearly Unipile price of one account in your tier. Add the time your team spends on running EmailEngine.
 
-- **Per connected account per month.** Each linked identity (a LinkedIn profile, a WhatsApp number, an email address) is one account; a Gmail or Outlook account with its calendar counts once
-- **Volume tiers.** A flat monthly minimum covers the smallest tier, then the per-account rate steps down as the account count grows, with custom pricing above the largest tier
-- **Quoted in euros**, with a dollar column alongside; prices exclude VAT
-- **Billed post-paid** at 30-day intervals on the peak number of linked accounts in the period
-- **All features on every tier:** every channel, unlimited API calls, webhooks, hosted authentication
-- **Free trial:** 7 days, no credit card required
+## Running and Scaling
 
-**Cost scales with connected account count.**
+One EmailEngine instance handles up to several thousand mailboxes, depending on the server, on Redis and on how busy the mailboxes are; see [Performance tuning](/docs/advanced/performance-tuning). Instances do not coordinate, so a larger set of accounts is split between instances, each with its own Redis database. Two instances on one Redis database would both sync every account. Updates, backups and monitoring are your work.
 
----
+## Compliance
 
-**Choose Unipile if:**
-
-- You need multi-channel messaging (LinkedIn, WhatsApp, Instagram, Telegram)
-- You do not want to self-host
-- You're building a CRM, ATS, or sales outreach tool
-
-**Choose EmailEngine if:**
-
-- You only need email integration
-- You want to self-host for maximum control
-- You have enough mailboxes that a per-account price outgrows a plan price. Work the break-even out from the current Unipile rates and your hosting costs
-- Data must stay on your own infrastructure
-
-## Operational Considerations
-
-### Scaling
-
-| Aspect                 | EmailEngine                                        | Unipile                              |
-| ---------------------- | -------------------------------------------------- | ------------------------------------ |
-| **Vertical Scaling**   | Increase server resources (CPU, RAM)               | Managed by the vendor                |
-| **Horizontal Scaling** | Not supported: instances do not coordinate, so two instances on one Redis both sync every account | Managed by the vendor |
-| **Bottleneck**         | Usually Redis or the network path to the mail servers | Provider limits                   |
-| **Max Scale**          | Up to several thousand mailboxes per instance, see [Performance Tuning](/docs/advanced/performance-tuning) | Managed by the vendor |
-| **Scaling Effort**     | Manual configuration required                      | None on your side                    |
-
-**Best for:**
-
-- **EmailEngine:** Small to medium scale (under a few thousand mailboxes per instance)
-- **Unipile:** Any scale where you do not want to run the infrastructure, especially when multi-channel is needed
-
----
-
-### Provider Limits
-
-Neither product removes the limits of the underlying providers. Gmail and Microsoft 365 cap how much mail an account may send per day, and LinkedIn and WhatsApp cap messaging activity per account. Unipile advertises no API rate limits of its own; EmailEngine enforces only the [per-token limits](/docs/api-reference/access-tokens) you configure. In both cases the mail server's own limits are what you hit first.
-
----
-
-### Data Sovereignty and Compliance
-
-| Aspect                        | EmailEngine             | Unipile               |
-| ----------------------------- | ----------------------- | --------------------- |
-| **Data Location**             | Your infrastructure     | Unipile cloud         |
-| **Encryption Key Control**    | You control             | Unipile controls      |
-| **Data Retention Control**    | You control             | Unipile manages       |
-| **GDPR**                      | No third-party processor for mailbox data | Listed as compliant |
-| **SOC 2 Type II**             | You must implement      | Listed as certified   |
-| **Compliance Implementation** | Your responsibility     | Vendor-provided documentation |
-
-**Best for:**
-
-- **EmailEngine:** Maximum data control, no third-party data storage
-- **Unipile:** Managed compliance documentation without running the infrastructure
-
-## Use Case Recommendations
-
-### Choose EmailEngine If:
-
-**- You only need email, and possibly calendars and contacts**
-
-- No LinkedIn, WhatsApp, or other messaging channel requirements
-- Deep email protocol features needed (bounce detection, mail merge)
-- Email-focused application
-
-**- Data sovereignty is critical**
-
-- Banking, healthcare, legal
-- Government contracts
-- Data must never leave your infrastructure
-
-**- Cost is a major factor**
-
-- High mailbox count
-- A price that does not grow with the mailbox count
-- No per-account fees
-
-**- You want source-available code**
-
-- Want to audit and inspect code
-- Source code available for review
-
----
-
-### Choose Unipile If:
-
-**- You need multi-channel messaging**
-
-- LinkedIn outreach automation
-- WhatsApp business messaging
-- Unified inbox across channels
-
-**- You're building a CRM or ATS**
-
-- Sales outreach tools
-- Recruiting platforms
-- Customer communication hubs
-
-**- Zero DevOps overhead desired**
-
-- No infrastructure to manage
-- Small team focused on product
-- Want fully managed solution
-
-**- Vendor compliance documentation is sufficient**
-
-- GDPR compliance needed
-- Third-party hosting acceptable
-- SOC 2 Type II certification required
-
-## Bottom Line
-
-**EmailEngine is best for:**
-
-- Email applications, with the calendars, contacts and tasks of the same accounts
-- Self-hosted requirements
-- Cost-sensitive deployments with many mailboxes
-- Maximum data control
-
-**Unipile is best for:**
-
-- Multi-channel communication (email, LinkedIn, WhatsApp, Instagram, Telegram)
-- CRM, ATS, and outreach tool development
-- Managed compliance documentation
-- Zero-ops preference
-
-**Key difference:** EmailEngine is email-focused and self-hosted; Unipile is multi-channel and cloud-only. If you need email (and the calendars and contacts of the same accounts) and want full control, choose EmailEngine. If you need LinkedIn, WhatsApp, and other channels with managed hosting, choose Unipile.
+With EmailEngine, no third-party processor handles the mailbox data, and you hold the encryption key. Certifications such as SOC 2 cover your organization and have to be obtained by you; [Compliance and data handling](/docs/deployment/compliance) documents what EmailEngine stores and sends out. Unipile lists SOC 2 Type II certification and GDPR compliance for its service.
 
 ## See Also
 
-- [EmailEngine vs Nylas](/docs/comparison/emailengine-vs-nylas) - The other managed alternative
-- [Introduction](/docs/getting-started/introduction) - What EmailEngine is and is not
+- [EmailEngine vs Nylas](/docs/comparison/emailengine-vs-nylas) - A managed service for email, calendars and meetings
+- [What is EmailEngine?](/docs/getting-started/introduction) - How it works, and what it is not
 - [Account types](/docs/accounts) - The providers EmailEngine connects to
-- [Licensing and privacy](/docs/licensing) - What the license covers and what leaves your server
+- [Licensing](/docs/licensing) - What each plan includes, and what leaves your server
 - [Performance tuning](/docs/advanced/performance-tuning) - What one instance can carry

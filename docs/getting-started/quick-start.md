@@ -1,444 +1,146 @@
 ---
 title: Quick Start Guide
+sidebar_label: Quick Start
 sidebar_position: 1
-description: From an empty install to a sent message and a webhook, one step at a time
+description: Install EmailEngine with Docker Compose, connect a test mailbox, send a message through the API and receive it back as a webhook.
 ---
 
 # Quick Start Guide
 
-This guide installs EmailEngine, starts a trial license, connects an email account to it, sends a message, and shows the webhooks that arrive. Every command runs against a local instance.
+This guide takes an empty machine to a message sent and received through the EmailEngine API. It runs EmailEngine locally and uses a throwaway test mailbox, so nothing reaches a real recipient.
+
+You need Docker with Compose v2, `curl`, `openssl` and `jq`. The commands are for a Unix shell; on Windows, run them in WSL. To install EmailEngine without Docker, follow [Installation](/docs/installation) and continue from [step 2](#step-2-start-the-trial).
 
 ## Step 1: Install EmailEngine
 
-### Option A: Download Binary (Linux x64)
-
-The tarball holds the Linux x64 binary. For macOS and Windows, see [Installation](/docs/installation).
+In a new directory, download the official Compose file, generate the secret that encrypts stored credentials, and start EmailEngine together with Redis:
 
 ```bash
-# Download latest release
-wget https://go.emailengine.app/emailengine.tar.gz
-tar xzf emailengine.tar.gz
-chmod +x emailengine
-
-# Start EmailEngine (default Redis database is 8)
-./emailengine --dbs.redis="redis://127.0.0.1:6379/8"
+curl -LO https://go.emailengine.app/docker-compose.yml
+echo "EENGINE_SECRET=$(openssl rand -hex 32)" > .env
+docker compose up -d
 ```
 
-### Option B: Using Docker
+EmailEngine is up when the health check answers `{"success":true}`:
 
 ```bash
-# Pull the latest version
-docker pull postalsys/emailengine:v2
-
-# Run EmailEngine
-docker run --name emailengine -p 3000:3000 \
-  --add-host=host.docker.internal:host-gateway \
-  --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
-  postalsys/emailengine:v2
+curl http://localhost:3000/health
 ```
 
-`host.docker.internal` is the Docker host as seen from the container, where Redis is expected to listen. Docker Desktop defines the name on its own; on Linux the `--add-host` line defines it, and Redis on the host has to accept connections from the Docker bridge network rather than only from `127.0.0.1`.
+Keep the `.env` file. Credentials encrypted with one secret cannot be read with another.
 
-EmailEngine will start on **http://localhost:3000**
+## Step 2: Start the trial
 
-:::warning[Production Security]
-For production deployments, you **must** configure `EENGINE_SECRET` to encrypt stored credentials. Without this setting, account passwords and OAuth tokens are stored unencrypted in Redis.
+EmailEngine needs a license. Without one, it stops syncing accounts within minutes of starting, and the API refuses requests with HTTP 403 and the code `LicenseRequired`.
 
-Generate the secret once, store it permanently, and pass the same value to EmailEngine on every start:
+1. Open **http://localhost:3000** in a browser
+2. Click **Start a 14-day trial** on the **License key missing** card. No account or credit card is needed
+
+![EmailEngine dashboard with the License key missing card, which holds the trial button](/img/screenshots/license-trial-button.png)
+_The dashboard of an instance without a license. **Start a 14-day trial** activates the trial in place_
+
+A new instance has no admin password, so the dashboard opens without a login. The Compose file publishes the port on `127.0.0.1` only. Click **Enable authentication** on the **Authentication not enabled** card to set a password before making the instance reachable from anywhere else.
+
+## Step 3: Create an access token
+
+API requests are authenticated with an access token. Issue one from the command line and keep it in a shell variable:
 
 ```bash
-# Generate the secret once and persist it
-echo "EENGINE_SECRET=$(openssl rand -hex 32)" >> .env
+export EMAILENGINE_TOKEN=$(docker compose exec -T emailengine \
+  node /emailengine/bin/emailengine.js tokens issue -d "Quick start" -s "api")
 
-# Pass the persisted value to the container on every start
-docker run -p 3000:3000 \
-  --add-host=host.docker.internal:host-gateway \
-  --env-file .env \
-  --env EENGINE_REDIS="redis://host.docker.internal:6379/8" \
-  postalsys/emailengine:v2
+echo "$EMAILENGINE_TOKEN"
 ```
 
-See [Credential Security](/docs/support/security-faq) for details on how EmailEngine protects your data.
-:::
+Without Docker, run `emailengine tokens issue` with the same options and add `--dbs.redis` with the Redis URL EmailEngine uses.
 
-## Step 2: Access the Web Interface
+This token reaches every account and every API endpoint. [Access Tokens](/docs/api-reference/access-tokens) describes creating one in the admin interface, and limiting a token to one account or to some operations.
 
-1. Open **http://localhost:3000** in a browser. A fresh instance has no admin password, so the dashboard opens without a login and shows an "Authentication not enabled" card
-2. Click **Enable authentication** on that card and set a password. From then on the admin interface asks for it
-3. Click **Start a 14-day trial** on the **License key missing** card. The trial needs no account and has no limits
+## Step 4: Connect a mailbox
 
-Until a password is set, the admin interface refuses to issue access tokens, which is what the next step needs. Without a license, the API answers every request except the license endpoints with HTTP 403 and the code `LicenseRequired` (since v2.92.0), and accounts do not sync.
+[Ethereal](https://ethereal.email) is a free test mail service. It never delivers mail: a message sent from an Ethereal account lands in the same account's inbox, which makes one mailbox enough to test both directions.
 
-:::info[After the trial]
-For development and testing beyond the 14 days, the free Developer plan runs up to 5 email accounts on one server: the dashboard and the **License** page offer it as **Get a free developer license**. For production, Starter and Business are paid plans. [Licensing](/docs/licensing) compares them, and describes registering a key from the License page, `EENGINE_PREPARED_LICENSE` or the API.
-:::
-
-![EmailEngine Web Interface](/img/screenshots/01-dashboard-main.png)
-_EmailEngine dashboard showing system statistics and account overview_
-
-## Step 3: Generate an API Access Token
-
-You need an access token to authenticate API requests.
-
-### Via CLI (Recommended):
-
-Use the EmailEngine CLI to generate a full-access token:
+Open [ethereal.email/create](https://ethereal.email/create), click **Create Ethereal Account**, and copy the username and the password it shows:
 
 ```bash
-emailengine tokens issue -d "Development" -s "*" --dbs.redis="redis://127.0.0.1:6379/8"
-8bf639ec7c051c3963498c6757b6813bd331afeb677886d4473190fae66c9fab
+export MAILBOX_USER="your-username@ethereal.email"
+export MAILBOX_PASS="your-password"
 ```
 
-Save your token as an environment variable:
+Register the mailbox under the account ID `example`:
 
 ```bash
-export EMAILENGINE_TOKEN="8bf639ec7c051c3963498c6757b6813bd331afeb677886d4473190fae66c9fab"
-```
-
-The CLI writes the token straight into Redis, so `--dbs.redis` must name the same database EmailEngine runs on. With the binary from Option A, run it as `./emailengine` from the directory you extracted it to; in the Docker container from Option B, run `docker exec emailengine node /emailengine/bin/emailengine.js tokens issue -d "Development" -s "*"` (the container already has `EENGINE_REDIS` set). A `*` token reaches every account and every endpoint, including settings, which is what the rest of this guide needs.
-
-### Via Web Interface:
-
-1. Open **Integrations** > **Access Tokens** in the sidebar
-2. Click **Create access token**
-3. Provide a description (for example, "Development")
-4. Tick **All scopes**
-5. Click **Create access token**
-6. Copy the token immediately: it is shown only once
-
-:::info[What the API can mint]
-The [Create Access Token API](/docs/api/post-v-1-tokens) needs either an `account`, which binds the token to that one mailbox, or a `permissions` record naming what the token may do. It will not mint an unrestricted token, so the CLI and the admin interface remain the way to get one. See [Access Tokens](/docs/api-reference/access-tokens).
-:::
-
-## Step 4: Add Your First Email Account
-
-EmailEngine supports multiple account types. Choose the method that fits your needs:
-
-### Option A: Hosted Authentication Form (Recommended)
-
-EmailEngine serves a hosted authentication form that collects the account's credentials or runs the OAuth2 flow, then registers the account.
-
-**Benefits:**
-
-- No need to obtain OAuth2 tokens manually
-- EmailEngine manages token refresh automatically
-- Works with Gmail, Outlook, and other OAuth2 providers
-- User-friendly authentication experience
-
-**How to use:**
-
-1. Your application generates an authentication form URL via the API:
-
-   ```bash
-   curl -XPOST "http://localhost:3000/v1/authentication/form" \
-     -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "account": "user123",
-       "redirectUrl": "https://your-app.com/callback"
-     }'
-   ```
-
-2. Redirect the user's browser to the generated form URL
-
-3. User chooses authentication method:
-
-   ![Account type selection page with OAuth2 and IMAP options](/img/screenshots/03-account-type-selection.png)
-   _Account type selection page showing OAuth2 provider buttons and standard IMAP option_
-
-   - **OAuth2 Provider** (Gmail/Outlook): Clicks provider button, follows OAuth2 flow
-   - **IMAP/SMTP**: Enters the address and password. EmailEngine discovers and verifies the server settings and, since v2.81.0, asks for them only when discovery fails (send `skipServerSettings: false` in the form request to always show that step)
-
-4. After authentication, user is redirected back to your `redirectUrl`
-
-5. EmailEngine handles token management and maintains the connection automatically
-
-:::info[OAuth2 Setup Required]
-OAuth2 provider buttons (Gmail, Outlook) only appear if OAuth2 apps are configured in EmailEngine. Set these up via **Integrations > OAuth2 Apps** in the web interface, or use the [OAuth2 Apps API](/docs/api/post-v-1-oauth-2). See [Gmail OAuth2 Setup](/docs/accounts/gmail/gmail-imap) and [Outlook OAuth2 Setup](/docs/accounts/microsoft-365/outlook-365) for detailed configuration guides.
-:::
-
-:::tip[Admin Testing]
-For testing during development, admins can use the web interface: open **Accounts** and click **Add account**. The dialog that opens leads to the same authentication form.
-:::
-
-![Accounts List](/img/screenshots/02-accounts-list.png)
-_Accounts page showing an empty account list with the "Add account" button_
-
-![Add Account Form](/img/screenshots/04-account-add-form.png)
-_Auto-detected IMAP/SMTP configuration showing server settings, ports, and TLS options_
-
-**When to use the hosted form:**
-
-- Quick account setup during development
-- End-user account authentication in your application
-- When you don't need programmatic control over OAuth2 tokens
-
-:::tip[Using in Your Application]
-You can redirect users to the hosted authentication form from your application. The form will redirect users to the OAuth2 provider's permission page (which must open in a main window, not an iframe due to security restrictions). After authentication, users are redirected back to your application. See the [Authentication Form API](/docs/api/post-v-1-authentication-form) for details.
-:::
-
-### Option B: API with OAuth2 Tokens (Advanced)
-
-For programmatic control or special requirements, register accounts directly via API with OAuth2 tokens you've obtained.
-
-**When to use direct API:**
-
-- Automated account provisioning
-- Service account authentication
-- Custom OAuth2 flows
-- When you need to manage tokens yourself
-
-**Gmail Example:**
-
-**Prerequisites:** You need to set up OAuth2 credentials in Google Cloud Console. [See detailed guide →](/docs/accounts/gmail/gmail-imap)
-
-```bash
-curl -XPOST "http://localhost:3000/v1/account" \
+curl -X POST "http://localhost:3000/v1/account" \
   -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{
-    "account": "my-gmail",
-    "name": "Your Name",
-    "email": "you@gmail.com",
-    "oauth2": {
-      "provider": "AAABlf_0iLgAAAAQ",
-      "refreshToken": "1//0gExampleRefreshTokenFromGoogle",
-      "auth": {
-        "user": "you@gmail.com"
-      }
-    }
-  }'
+  -d @- <<EOF
+{
+  "account": "example",
+  "name": "Example User",
+  "email": "${MAILBOX_USER}",
+  "imap": {
+    "host": "imap.ethereal.email",
+    "port": 993,
+    "secure": true,
+    "auth": { "user": "${MAILBOX_USER}", "pass": "${MAILBOX_PASS}" }
+  },
+  "smtp": {
+    "host": "smtp.ethereal.email",
+    "port": 587,
+    "secure": false,
+    "auth": { "user": "${MAILBOX_USER}", "pass": "${MAILBOX_PASS}" }
+  }
+}
+EOF
 ```
-
-:::info[Provider ID]
-The `provider` value should be your OAuth2 application ID from EmailEngine, which is a base64url encoded string like `AAABlf_0iLgAAAAQ`. Find this in **Integrations > OAuth2 Apps**.
-:::
-
-**Outlook Example:**
-
-**Prerequisites:** You need to register an app in Azure AD. [See detailed guide →](/docs/accounts/microsoft-365/outlook-365)
-
-```bash
-curl -XPOST "http://localhost:3000/v1/account" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "my-outlook",
-    "name": "Your Name",
-    "email": "you@outlook.com",
-    "oauth2": {
-      "provider": "AAABlf_0iLgAAAAQ",
-      "refreshToken": "M.C546_ExampleRefreshTokenFromMicrosoft",
-      "auth": {
-        "user": "you@outlook.com"
-      }
-    }
-  }'
-```
-
-### Option C: Generic IMAP/SMTP (Any provider)
-
-This works with any email provider that supports IMAP and SMTP:
-
-```bash
-curl -XPOST "http://localhost:3000/v1/account" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "my-account",
-    "name": "Your Name",
-    "email": "you@example.com",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "you@example.com",
-        "pass": "your-password"
-      }
-    },
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 465,
-      "secure": true,
-      "auth": {
-        "user": "you@example.com",
-        "pass": "your-password"
-      }
-    }
-  }'
-```
-
-### Common Provider Settings
-
-| Provider    | IMAP Host             | IMAP Port | SMTP Host           | SMTP Port |
-| ----------- | --------------------- | --------- | ------------------- | --------- |
-| Gmail       | imap.gmail.com        | 993       | smtp.gmail.com      | 465       |
-| Outlook.com | outlook.office365.com | 993       | smtp.office365.com  | 587       |
-| Yahoo       | imap.mail.yahoo.com   | 993       | smtp.mail.yahoo.com | 465       |
-| Fastmail    | imap.fastmail.com     | 993       | smtp.fastmail.com   | 465       |
-
-**Response:**
 
 ```json
 {
-  "account": "my-account",
+  "account": "example",
   "state": "new"
 }
 ```
 
-### Provider-Specific Notes
-
-#### Gmail
-
-- **Account passwords do not work:** Google no longer accepts the account password over IMAP. Either enable 2-step verification and generate an app password, or use OAuth2
-- **OAuth2 refreshes itself:** EmailEngine renews the access token from the refresh token, so nothing expires on your side
-- **OAuth2 verification:** A Google Cloud OAuth2 app used by accounts outside your own organization has to pass Google's verification
-- [Complete Gmail setup →](/docs/accounts/gmail/gmail-imap)
-
-#### Outlook/Microsoft 365
-
-- **OAuth2:** Microsoft has retired basic authentication for Exchange Online, so an app registration in Microsoft Entra is needed
-- **Permissions:** The registration needs the IMAP and SMTP permissions, or the Graph API permissions when using the Graph backend
-- [Complete Outlook setup →](/docs/accounts/microsoft-365/outlook-365)
-
-#### Yahoo Mail
-
-- **App password required:** Generate one in the Yahoo account security settings, then use it with the IMAP/SMTP settings in the table above
-
-#### ProtonMail
-
-- **Bridge required:** Proton Mail exposes IMAP and SMTP only through the Proton Mail Bridge application, which listens on localhost with its own ports and credentials. EmailEngine connects to the Bridge, not to Proton's servers
-
-## Step 5: Wait for Initial Sync
-
-EmailEngine performs an initial sync of your mailbox before it's ready to use.
-
-### Option A: Using Webhooks (Recommended)
-
-Once the account completes its initial sync, EmailEngine automatically sends an `accountInitialized` webhook event:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "event": "accountInitialized",
-  "account": "my-account",
-  "date": "2025-01-15T10:23:45.678Z",
-  "data": {
-    "initialized": true
-  }
-}
-```
-
-**Benefits:**
-
-- No polling required
-- It is sent once, the first time the account reaches the `connected` state
-
-### Option B: Polling Account Status
-
-Alternatively, poll the [get account API](/docs/api/get-v-1-account-account) until `state` shows `"connected"`:
+EmailEngine now connects and indexes the mailbox. Repeat this request until `state` is `connected`:
 
 ```bash
-# Check account status
-curl "http://localhost:3000/v1/account/my-account" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}"
+curl -s "http://localhost:3000/v1/account/example" \
+  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" | jq '{state, lastError}'
 ```
-
-**Response when ready:**
 
 ```json
 {
-  "account": "my-account",
-  "name": "Your Name",
-  "email": "you@example.com",
   "state": "connected",
   "lastError": null
 }
 ```
 
-Key fields to check:
+An empty mailbox takes a few seconds, a large one longer. If the state is `authenticationError` or `connectError`, `lastError` says why; see [Account troubleshooting](/docs/accounts/troubleshooting).
 
-- `state`: `"connected"` is the healthy steady state. `"init"`, `"connecting"` and `"syncing"` mean it is still on its way there; `"authenticationError"` and `"connectError"` mean it is not going to get there without your help. [Account States](/docs/accounts/managing-accounts#account-states) describes all nine
-- `lastError`: `null` when the last connection attempt succeeded
-- `authFailureDisabledAt` (since v2.79.4): normally `null`. When it carries a timestamp, EmailEngine switched syncing off after repeated authentication failures, and the state reads `"unset"` until working credentials are supplied
+:::tip[Using your own mailbox]
+Gmail, Yahoo, iCloud and Fastmail accept an app password in place of the account password. The quick reference lists the [Gmail and Yahoo server settings](/docs/reference/quick-reference#imapsmtp-server-settings). Microsoft 365 and Outlook.com accept OAuth2 only, see [Outlook and Microsoft 365](/docs/accounts/microsoft-365/outlook-365).
 
-### Initial Sync Duration
+Instead of calling the API, you can click **Add account** on the dashboard. The form it opens looks up the server settings from the email address, and it is the same [hosted authentication form](/docs/accounts/hosted-authentication) your own users can be sent to.
+:::
 
-Sync time depends on:
+## Step 5: Set up a webhook
 
-- **Number of mailbox folders** - More folders take longer to scan
-- **Number of messages** - Each message needs to be indexed
-- **Indexer type** - `imapIndexer` on the account, or the global setting, chooses between `full` (detects new, changed and deleted messages) and `fast` (detects new messages only)
-
-## Step 6: Send Your First Email
-
-Once the account is connected, send a test email using the [submit API](/docs/api/post-v-1-account-account-submit):
+EmailEngine reports events by posting them to a URL of yours. For a test receiver, open [webhook.site](https://webhook.site), which gives you a unique URL and shows what is posted to it:
 
 ```bash
-curl -XPOST "http://localhost:3000/v1/account/my-account/submit" \
+export WEBHOOK_URL="https://webhook.site/your-unique-id"
+
+curl -X POST "http://localhost:3000/v1/settings" \
   -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{
-    "to": [{
-      "name": "Test Recipient",
-      "address": "recipient@example.com"
-    }],
-    "subject": "Test email from EmailEngine",
-    "text": "Hello! This is my first email sent through EmailEngine.",
-    "html": "<p>Hello! This is my first email sent through <strong>EmailEngine</strong>.</p>"
-  }'
-```
-
-**Response:**
-
-```json
+  -d @- <<EOF
 {
-  "response": "Queued for delivery",
-  "messageId": "<unique-id@example.com>",
-  "sendAt": "2025-01-15T10:25:30.123Z",
-  "queueId": "abc123def456"
+  "webhooks": "${WEBHOOK_URL}",
+  "webhooksEnabled": true,
+  "webhookEvents": ["messageSent", "messageNew"]
 }
+EOF
 ```
-
-The email is now queued for delivery. EmailEngine will:
-
-1. Submit it to the SMTP server
-2. Retry automatically if delivery fails
-3. Send webhooks for delivery status
-
-## Step 7: Set Up Webhooks
-
-Webhooks notify your application about email events as they happen.
-
-### Configure Webhook URL
-
-#### Via Web Interface:
-
-1. Go to **Configuration** > **Webhooks**
-2. Turn on **Send webhooks** and enter the **Webhook URL** (for example, `https://your-app.com/webhooks`)
-3. Select the events you want to receive, or tick **All events**
-4. Save the settings
-
-![Webhooks Configuration](/img/screenshots/05-webhooks-config.png)
-_Webhooks configuration page in EmailEngine settings_
-
-#### Via API:
-
-Use the [update settings API](/docs/api/post-v-1-settings). Three settings are involved: the URL, the enable switch, and `webhookEvents`, which is an allowlist with no default. Leaving it unset delivers nothing; `["*"]` delivers every event:
-
-```bash
-curl -XPOST "http://localhost:3000/v1/settings" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "webhooks": "https://your-app.com/webhooks",
-    "webhooksEnabled": true,
-    "webhookEvents": ["*"]
-  }'
-```
-
-The response lists the keys that changed:
 
 ```json
 {
@@ -446,123 +148,109 @@ The response lists the keys that changed:
 }
 ```
 
-### Test Webhooks with Webhook.site
+`webhookEvents` lists the events to send and has no default: when it is not set, nothing is sent. `["*"]` selects every event. The same settings are on the **Configuration** > **Webhooks** page of the admin interface.
 
-For testing, use [webhook.site](https://webhook.site) to see webhook payloads:
+## Step 6: Send and receive a message
 
-1. Go to https://webhook.site - you'll get a unique URL
-2. Copy the URL (e.g., `https://webhook.site/abc-123-def`)
-3. Set it as your webhook URL in EmailEngine
-4. Send a test email (Step 6)
-5. Check webhook.site to see the delivery notifications
+Send a message from the mailbox to itself:
 
-### What Arrives
-
-After the test email from Step 6, a [messageSent](/docs/webhooks/messagesent) event reaches the endpoint once the SMTP server accepts the message, and a [messageNew](/docs/webhooks/messagenew) arrives for each message that lands in a watched folder from then on. Every payload has the same envelope, with the event-specific fields under `data`:
+```bash
+curl -X POST "http://localhost:3000/v1/account/example/submit" \
+  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d @- <<EOF
+{
+  "to": [{ "address": "${MAILBOX_USER}" }],
+  "subject": "Hello from EmailEngine",
+  "text": "This message was sent through the EmailEngine API."
+}
+EOF
+```
 
 ```json
 {
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "my-account",
-  "date": "2025-01-15T10:25:31.000Z",
-  "event": "messageSent",
+  "response": "Queued for delivery",
+  "messageId": "<07824eb6-6481-ea42-8690-db5f511c2e58@ethereal.email>",
+  "sendAt": "2026-12-28T09:25:52.987Z",
+  "queueId": "1a2bbf878db484386b8"
+}
+```
+
+The message is queued, delivered in the background, and retried if the SMTP server refuses it temporarily. Two webhooks follow within seconds:
+
+- [`messageSent`](/docs/webhooks/messagesent), when the SMTP server has accepted the message
+- [`messageNew`](/docs/webhooks/messagenew), when the message has arrived in the inbox
+
+The `messageNew` payload, shortened:
+
+```json
+{
+  "account": "example",
+  "date": "2026-12-28T09:25:54.554Z",
+  "path": "INBOX",
+  "event": "messageNew",
   "data": {
-    "messageId": "<unique-id@example.com>",
-    "queueId": "abc123def456",
-    "response": "250 2.0.0 OK: queued as A1B2C3",
-    "envelope": {
-      "from": "you@example.com",
-      "to": ["recipient@example.com"]
-    },
-    "networkRouting": null
+    "id": "AAAAAQAAAAE",
+    "uid": 1,
+    "date": "2026-12-28T09:25:52.000Z",
+    "unseen": true,
+    "subject": "Hello from EmailEngine",
+    "from": { "name": "Example User", "address": "your-username@ethereal.email" },
+    "messageId": "<07824eb6-6481-ea42-8690-db5f511c2e58@ethereal.email>"
   }
 }
 ```
 
-A delivery that fails produces [messageDeliveryError](/docs/webhooks/messagedeliveryerror) for each attempt, and [messageFailed](/docs/webhooks/messagefailed) once the retries are exhausted. [Webhook events](/docs/reference/webhook-events) lists every event with its payload.
+## Step 7: Read the message
 
-## Step 8: List Incoming Messages
-
-Retrieve messages from the mailbox using the [list messages API](/docs/api/get-v-1-account-account-messages):
+`data.id` identifies the message in API requests. List the inbox to get the same ID without a webhook:
 
 ```bash
-curl "http://localhost:3000/v1/account/my-account/messages?path=INBOX&pageSize=10" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}"
-```
+export MESSAGE_ID=$(curl -s "http://localhost:3000/v1/account/example/messages?path=INBOX" \
+  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" | jq -r '.messages[0].id')
 
-**Response:**
+curl -s "http://localhost:3000/v1/account/example/message/${MESSAGE_ID}?textType=*" \
+  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" | jq '{id, subject, text}'
+```
 
 ```json
 {
-  "total": 1234,
-  "page": 0,
-  "pages": 124,
-  "messages": [
-    {
-      "id": "AAAAAQAACnA",
-      "uid": 1234,
-      "subject": "Meeting tomorrow",
-      "from": {
-        "name": "John Doe",
-        "address": "john@example.com"
-      },
-      "date": "2025-01-15T10:30:00.000Z",
-      "flags": ["\\Seen"]
-    }
-  ]
+  "id": "AAAAAQAAAAE",
+  "subject": "Hello from EmailEngine",
+  "text": {
+    "id": "AAAAAQAAAAGTkaExkJA",
+    "encodedSize": { "plain": 52 },
+    "plain": "This message was sent through the EmailEngine API.\n",
+    "hasMore": false
+  }
 }
 ```
 
-## Step 9: Read a Specific Message
+The body is only included when `textType` asks for it, because it is read from the mail server at that moment.
 
-Read a message with the [get message API](/docs/api/get-v-1-account-account-message-message). Body content is left out unless `textType` asks for it, because fetching it costs a round trip to the mail server:
+## Clean up
 
-```bash
-curl "http://localhost:3000/v1/account/my-account/message/AAAAAQAACnA?textType=*" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}"
-```
-
-## Step 10: Search Messages
-
-Search for messages matching specific criteria using the [search messages API](/docs/api/post-v-1-account-account-search):
+`docker compose down` stops EmailEngine and keeps its data for the next `docker compose up -d`. To delete the data as well, including the accounts, the token and the trial license, run:
 
 ```bash
-curl -XPOST "http://localhost:3000/v1/account/my-account/search?path=INBOX" \
-  -H "Authorization: Bearer ${EMAILENGINE_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "search": {
-      "from": "john@example.com",
-      "subject": "meeting"
-    }
-  }'
+docker compose down -v
 ```
 
 ## Next Steps
 
-### Set Up OAuth2
-
-- **[Gmail OAuth2 Setup](/docs/accounts/gmail/gmail-imap)** - Complete guide with screenshots
-- **[Outlook OAuth2 Setup](/docs/accounts/microsoft-365/outlook-365)** - Azure AD configuration
-- **[OAuth2 Token Management](/docs/accounts/oauth2-token-management)** - Use tokens for other APIs
-
-### Production Deployment
-
-- **[Docker Installation](/docs/installation/docker)** - Production Docker setup
-- **[Environment Variables](/docs/configuration/environment-variables)** - Configuration Reference
-- **[Performance Tuning](/docs/advanced/performance-tuning)** - Optimize for high volume
-- **[Security Best Practices](/docs/deployment/security)** - Secure your deployment
-
-### Integration Examples
-
-- **[CRM Integration](/docs/integrations/crm)** - Complete architecture guide
-- **[AI/ChatGPT Integration](/docs/receiving/ai-processing)** - Email summaries and analysis
-- **[PHP Integration](/docs/integrations/php)** - Using the PHP library
+| To | Read |
+| --- | --- |
+| Connect Gmail and Microsoft 365 accounts with OAuth2 | [Gmail](/docs/accounts/gmail/gmail-imap), [Outlook and Microsoft 365](/docs/accounts/microsoft-365/outlook-365) |
+| Let your users connect their own accounts | [Hosted authentication](/docs/accounts/hosted-authentication) |
+| Reply, attach files, schedule and use templates | [Sending emails](/docs/sending/basic-sending) |
+| Search, move, flag and delete messages | [Searching](/docs/receiving/searching), [Message operations](/docs/receiving/message-operations) |
+| Handle webhooks in your application | [Webhooks overview](/docs/webhooks/overview) |
+| Keep using EmailEngine after the trial | [Licensing](/docs/licensing) |
+| Run EmailEngine in production | [Security](/docs/deployment/security), [Docker](/docs/installation/docker), [Environment variables](/docs/configuration/environment-variables) |
 
 ## See Also
 
-- [Managing accounts](/docs/accounts/managing-accounts) - The full account lifecycle beyond the first one
-- [Webhooks overview](/docs/webhooks/overview) - Every event, and how delivery and retries work
-- [API Reference](/docs/api-reference) - Authentication, conventions, and error handling
-- [Troubleshooting](/docs/troubleshooting) - What to check when an account will not connect
-- [Support](/docs/support) - Support channels and what a subscription covers
+- [Introduction](/docs/getting-started/introduction) - What EmailEngine is, and how its parts fit together
+- [API Reference](/docs/api-reference) - Authentication, conventions and error handling
+- [Managing accounts](/docs/accounts/managing-accounts) - Account states and the full account lifecycle
+- [Troubleshooting](/docs/troubleshooting) - What to check when a step here does not work

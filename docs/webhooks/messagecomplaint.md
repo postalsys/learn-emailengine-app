@@ -6,7 +6,7 @@ description: "Webhook event triggered when an FBL (Feedback Loop) complaint is d
 
 # messageComplaint
 
-The `messageComplaint` webhook event is triggered when EmailEngine detects a feedback loop (FBL) complaint in a monitored mailbox. This event helps you identify when recipients have marked your emails as spam or unwanted, allowing you to maintain sender reputation and comply with email best practices.
+The `messageComplaint` webhook event is triggered when EmailEngine detects a feedback loop (FBL) complaint in a monitored mailbox. It names the recipients who marked a message as spam, so that you can stop sending to them.
 
 ## When This Event is Triggered
 
@@ -23,7 +23,7 @@ The original message counts as embedded when the report carries a `message/rfc82
 
 Messages in other folders are not checked.
 
-The complaint message itself also produces a [`messageNew`](/docs/webhooks/messagenew) event, sent before this one, with `isComplaint: true` and `relatedMessageId` set to the Message-ID of the reported message when the report included it. On IMAP accounts neither event is sent for messages dated before the account's `notifyFrom`.
+The complaint message itself also produces a [`messageNew`](/docs/webhooks/messagenew) event, sent before this one, with `isComplaint: true` and `relatedMessageId` set to the Message-ID of the reported message when the report included it. On IMAP accounts neither event is sent for messages received before the account's `notifyFrom`.
 
 ## Payload Schema
 
@@ -90,10 +90,10 @@ When the report embeds the reported message (`message/rfc822`, `message/rfc822-h
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T07:06:11.697Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "messageComplaint",
   "data": {
-    "complaintMessage": "AAAAAQAABzE",
+    "complaintMessage": "AAAADAAABzE",
     "arf": {
       "source": "Hotmail",
       "feedbackType": "abuse",
@@ -101,14 +101,14 @@ When the report embeds the reported message (`message/rfc822`, `message/rfc822-h
       "originalMailFrom": "sender@example.com",
       "originalRcptTo": ["recipient@hotmail.com"],
       "sourceIp": "203.0.113.42",
-      "arrivalDate": "2025-10-17T07:06:35.021Z"
+      "arrivalDate": "2026-12-15T10:23:51.000Z"
     },
     "headers": {
       "messageId": "<57f34982-43cc-6534-40f9-0f72f1c8a158@example.com>",
       "from": "sender@example.com",
       "to": ["recipient@hotmail.com"],
       "subject": "Your weekly newsletter",
-      "date": "2025-10-17T07:06:34.000Z"
+      "date": "2026-12-15T09:01:34.000Z"
     }
   }
 }
@@ -118,33 +118,14 @@ When the report embeds the reported message (`message/rfc822`, `message/rfc822-h
 
 EmailEngine parses Abuse Reporting Format (ARF) messages according to RFC 5965 and the Microsoft JMRP variant.
 
-### Parsed Content Types
-
-EmailEngine examines message attachments for these content types:
-
-| Content-Type | Purpose |
-|--------------|---------|
-| `message/feedback-report` | Standard ARF feedback report with structured fields |
-| `message/rfc822` | Complete original message; only its headers are read |
-| `message/rfc822-headers` | Original message headers only |
-| `text/rfc822-headers` | Original message headers (alternate type) |
-| `text/rfc822-header` | Original message headers (singular form) |
-
-Every one of these parts is downloaded and read. Before v2.81.2 only the first three were, so a report that put the original headers in a `text/rfc822-headers` or `text/rfc822-header` part had no `headers` object and produced the event only when the feedback report itself named a recipient.
+The parts it reads are `message/feedback-report`, which carries the structured fields, and the original message or its headers in a `message/rfc822`, `message/rfc822-headers`, `text/rfc822-headers` or `text/rfc822-header` part. Before v2.81.2 the two `text/` types were not read, so a report that put the original headers there had no `headers` object and produced the event only when the feedback report itself named a recipient.
 
 ### Extracted Original Message Headers
 
-From the embedded original message, EmailEngine reads:
+The headers of the embedded original message fill `headers` as listed [above](#headers-object-structure). These ones fill gaps in `arf`:
 
 | Header | Webhook Field | Description |
 |--------|---------------|-------------|
-| `Message-ID` | `headers.messageId` | Message-ID of the reported message |
-| `From` | `headers.from` | Sender address |
-| `To` | `headers.to` | Recipient addresses (array) |
-| `CC` | `headers.cc` | CC addresses (array) |
-| `BCC` | `headers.bcc` | BCC addresses (array) |
-| `Subject` | `headers.subject` | Subject line (MIME decoded) |
-| `Date` | `headers.date` | Message date (ISO 8601) |
 | `Return-Path` | `arf.originalMailFrom` | Envelope sender, JMRP reports only, when the report has no `Original-Mail-From` |
 | `X-HmXmrOriginalRecipient` | `arf.originalRcptTo` | Original recipient (Hotmail), appended to the list |
 | `X-Sender-IP` | `arf.sourceIp` | Sender IP (Microsoft), when the report has no `Source-IP` |
@@ -273,15 +254,7 @@ EmailEngine recognizes the `staff@hotmail.com` sender and reports:
 
 Not every report carries the full ARF field set. EmailEngine extracts whatever is present, so `arf.source`, `arf.feedbackType`, `arf.originalMailFrom` and the `headers` object can each be absent; only a complaining recipient is guaranteed, because a report without one produces no event.
 
-## Understanding FBL Complaints
-
-Recipients mark emails as spam for various reasons:
-
-- **Unwanted emails** - User no longer wants to receive messages
-- **Forgotten subscription** - User doesn't remember signing up
-- **Difficult unsubscribe** - Easier to click "spam" than find unsubscribe link
-- **Misleading content** - Email doesn't match user expectations
-- **Excessive frequency** - Too many emails sent too often
+## Receiving Complaints
 
 Mailbox providers deliver these reports through feedback loop programs that a sender enrolls in, such as Microsoft's Junk Mail Reporting Program (JMRP) for Outlook.com and Hotmail. The reports arrive at the address registered with the program, so that mailbox has to be one EmailEngine monitors.
 

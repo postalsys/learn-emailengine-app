@@ -67,7 +67,7 @@ A message that the server did return on one of the retries produces a normal `me
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:44:14.660Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "INBOX",
   "specialUse": "\\Inbox",
   "event": "messageMissing",
@@ -86,7 +86,7 @@ A message that the server did return on one of the retries produces a normal `me
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user",
-  "date": "2025-10-17T08:15:22.123Z",
+  "date": "2026-12-15T08:15:22.123Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageMissing",
@@ -102,7 +102,7 @@ A message that the server did return on one of the retries produces a normal `me
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user",
-  "date": "2025-10-17T09:30:45.789Z",
+  "date": "2026-12-15T09:30:45.789Z",
   "path": "\\All",
   "specialUse": "\\All",
   "event": "messageMissing",
@@ -155,29 +155,13 @@ async function retryFetchMessage(job) {
 
 ## Important Considerations
 
-### This Event is Not Always an Error
+### Not Always an Error
 
-A `messageMissing` event does not necessarily indicate a problem. It also occurs when:
+The event also occurs when a user, a server-side rule or a spam filter deletes or moves a message right after it arrives, and on clustered servers whose listing briefly runs ahead of the message store. A single event needs no action; a steady stream from one account points at its server.
 
-- A user deletes a message right after it arrives
-- A server-side rule or spam filter moves or deletes the message before EmailEngine fetches it
-- The IMAP server's listing runs ahead of its message store, which some clustered servers do briefly
-
-Consider the frequency of these events when deciding how to handle them.
-
-### Correlation with Other Events
+### Correlation with messageDeleted
 
 On IMAP accounts the UID was added to EmailEngine's index before the fetch was attempted, so under the full [indexer](/docs/accounts/imap-indexers) the server's later expunge of it produces a [`messageDeleted`](/docs/webhooks/messagedeleted) event carrying the same `id` and `uid`. Track the `id` to correlate the two.
-
-## Comparing to messageDeleted
-
-| Aspect | messageMissing | messageDeleted |
-|--------|----------------|----------------|
-| **Trigger** | A new message could not be fetched | A tracked message was removed |
-| **Content accessed** | Never successfully fetched | Was fetched at least once |
-| **Common cause** | Timing, filters, server problems | User action, filter rules, API deletion |
-| **Includes retry stats** | Yes (IMAP only) | No |
-| **Indicates error** | Potentially | No |
 
 ## Related Events
 

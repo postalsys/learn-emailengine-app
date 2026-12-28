@@ -59,31 +59,13 @@ The event carries no recipient reference. Record the Message-ID when you submit 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:56:27.882Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "trackClick",
   "data": {
     "messageId": "<0ee381d9-581a-2a57-6038-15e64c76f108@example.com>",
     "url": "https://example.com/product-page",
     "remoteAddress": "203.0.113.42",
-    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/106.0.0.0 Safari/537.36"
-  }
-}
-```
-
-### Without a User-Agent
-
-Some clients follow the link without a `User-Agent` header, and then the field is omitted:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "marketing",
-  "date": "2025-10-17T14:32:15.000Z",
-  "event": "trackClick",
-  "data": {
-    "messageId": "<campaign-2025-q4-001@marketing.example.com>",
-    "url": "https://shop.example.com/promo?code=SAVE20",
-    "remoteAddress": "198.51.100.7"
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
   }
 }
 ```
@@ -137,12 +119,12 @@ In the admin interface the same switch is **Track link clicks** in the **Email t
 EmailEngine resolves click tracking for each message in this order, taking the first value that is a boolean:
 
 1. `trackClicks` on the submission
-2. The `trackClicks` setting
-3. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
+2. `trackingEnabled` on the submission, or the `X-EE-Tracking-Enabled` header for an SMTP submission. This covers both opens and clicks
+3. The `trackClicks` setting
 4. The `trackSentMessages` setting, which covers both opens and clicks. It is deprecated in favor of `trackOpens` and `trackClicks`
 5. Off
 
-Once the `trackClicks` setting has been saved, as `true` or `false`, it decides for every submission that does not set `trackClicks` itself, and `trackingEnabled` or `X-EE-Tracking-Enabled` no longer changes click tracking.
+What the message itself says always wins over the instance-wide settings.
 
 ## Handling the Event
 

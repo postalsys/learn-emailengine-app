@@ -6,7 +6,7 @@ description: Quick reference cards for EmailEngine API endpoints, webhook events
 
 # Quick Reference
 
-Quick lookup tables for common EmailEngine configuration and API usage.
+Lookup tables for webhook events, API endpoints, environment variables, statuses and mail server settings. Each section links to the page with the details.
 
 ## Webhook Events Summary
 
@@ -16,12 +16,12 @@ Quick lookup tables for common EmailEngine configuration and API usage.
 | `messageDeleted` | Email deleted | A message previously seen in a folder is no longer there (deleted or moved) |
 | `messageUpdated` | Email flags changed | Read/unread, flagged, labels modified |
 | `messageSent` | Email accepted | A queued email is accepted by the outgoing mail server |
-| `messageFailed` | Email send failed | Delivery error after retries |
+| `messageFailed` | Email send failed | Every delivery attempt failed, or the server rejected the email permanently |
 | `messageBounce` | Bounce notification | Bounce report received |
-| `messageDeliveryError` | Delivery issue | SMTP error during send |
+| `messageDeliveryError` | Delivery attempt failed | The mail server or provider refused one attempt, retried or not |
 | `messageComplaint` | Spam complaint | Abuse report (ARF) received |
-| `messageMissing` | Message not found | Message disappeared from server |
-| `accountAdded` | Account registered | New account created via API |
+| `messageMissing` | Message not found | A new message was reported but could not be fetched |
+| `accountAdded` | Account registered | A new account ID is registered, over the API, the hosted form or the admin interface |
 | `accountDeleted` | Account removed | Account deleted from EmailEngine |
 | `accountInitialized` | Account ready | Account fully initialized and synced |
 | `authenticationError` | Auth failed | Invalid credentials or expired token |
@@ -70,11 +70,13 @@ The calendar, contacts and tasks events exist since v2.93.0, while that feature 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/v1/account/{account}/messages` | List messages |
-| `GET` | `/v1/account/{account}/message/{message}` | Get message details |
+| `GET` | `/v1/account/{account}/message/{message}` | Get message details, and the body with `textType` (`plain`, `html`, `*` or `markdown`) |
+| `GET` | `/v1/account/{account}/text/{text}` | Get the body of a message on its own |
 | `GET` | `/v1/account/{account}/message/{message}/source` | Get raw email |
 | `DELETE` | `/v1/account/{account}/message/{message}` | Delete message |
 | `PUT` | `/v1/account/{account}/message/{message}` | Update flags and labels |
 | `PUT` | `/v1/account/{account}/message/{message}/move` | Move message |
+| `POST` | `/v1/account/{account}/message` | Upload a message or store a draft |
 | `POST` | `/v1/account/{account}/search` | Search messages |
 | `GET` | `/v1/account/{account}/thread/{thread}` | Get a whole conversation |
 | `GET` | `/v1/account/{account}/message/{message}/invitations` | Read the meeting invitations a message carries |
@@ -141,6 +143,22 @@ Since v2.93.0, for accounts that have them (Microsoft 365, Google, and IMAP acco
 | `POST` | `/v1/account/{account}/tasklist/{taskList}/task` | Create a task |
 | `GET`, `PUT`, `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get, change or delete a task |
 
+### Settings, Webhooks and Monitoring
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET`, `POST` | `/v1/settings` | Read or change instance settings |
+| `PUT` | `/v1/webhooks/target` | Set the global webhook target (since v2.99.0) |
+| `POST` | `/v1/webhooks/test` | Send a test event to the global target or a webhook route |
+| `GET` | `/v1/webhooks/queued` | List deliveries that have not been made yet (since v2.99.0) |
+| `GET` | `/v1/webhooks/failed` | List deliveries that failed for good |
+| `POST` | `/v1/webhooks/failed/{delivery}/retry` | Send a failed delivery again |
+| `GET` | `/v1/instance/health` | What needs attention on the instance (since v2.99.0) |
+| `GET` | `/v1/stats` | Version, license, account and queue counters |
+| `GET` | `/v1/logs/{account}` | Stored log of one account |
+
+See [Webhooks API](/docs/api-reference/webhooks-api) and [Monitoring](/docs/advanced/monitoring). The [full reference](/docs/api/emailengine-api) lists every endpoint.
+
 ### MCP (AI Agents)
 
 | Method | Endpoint | Description |
@@ -175,7 +193,7 @@ Since v2.93.0, for accounts that have them (Microsoft 365, Google, and IMAP acco
 |----------|---------|-------------|
 | `EENGINE_DISABLE_SETUP_WARNINGS` | `false` | Disable admin password warnings |
 | `EENGINE_REQUIRE_API_AUTH` | `true` | Require API authentication |
-| `EENGINE_LOG_RAW` | `false` | Log the IMAP conversation byte for byte, message content included, and unmask the OAuth2 token exchange. IMAP login frames stay hidden. Debug only |
+| `EENGINE_LOG_RAW` | `false` | Log the IMAP conversation byte for byte, message content included. Credentials stay masked. Debug only |
 | `EENGINE_MCP_ENABLED` | `true` | Register the [MCP endpoint](/docs/mcp) routes (the `mcpEnabled` setting is the on switch) |
 | `EENGINE_CALENDAR_CONTACTS_ENABLED` | `true` | Register the calendar, contacts and tasks routes, fields, webhook events and MCP tools. `false` leaves the feature out |
 
@@ -194,7 +212,7 @@ OAuth2 applications and webhooks are configured via the [Settings API](/docs/api
 
 See [Environment Variables](/docs/configuration/environment-variables) for complete list.
 
-## Common Error Codes
+## Statuses
 
 ### HTTP Status Codes
 
@@ -202,15 +220,19 @@ See [Environment Variables](/docs/configuration/environment-variables) for compl
 |------|---------|--------------|
 | `200` | Success | Request completed |
 | `400` | Bad Request | Invalid parameters (`fields` names them), or an OAuth2 user already bound to another account (`AccountAlreadyExists`) |
-| `401` | Unauthorized | Missing/invalid token |
+| `401` | Unauthorized | Missing, unknown or expired token |
 | `403` | Forbidden | The token's scope, account binding, `permissions` record, address allowlist or referrer allowlist refused the request, or the instance has no valid license (`LicenseRequired`) |
 | `404` | Not Found | Account, message, folder, calendar, event, contact or task does not exist, or the account has no SMTP configuration (`SMTPUnavailable`) |
 | `409` | Conflict | The entity is not in a state that allows the action, for example retrying a queued message that has not failed (`NotFailed`) |
+| `413` | Payload Too Large | The request body or the message exceeds a size limit |
 | `422` | Unprocessable Entity | The request is valid but the account cannot satisfy it, such as a label search on a non-Gmail mailbox |
 | `429` | Too Many Requests | Rate limited. The body carries `ttl` seconds |
 | `500` | Server Error | Internal error |
+| `502` | Bad Gateway | The mail server or provider gave an unusable answer |
 | `503` | Service Unavailable | The account is not connected: still initializing, failing authentication, unreachable, or not syncing (the body carries `state` and a `code`) |
 | `504` | Gateway Timeout | A worker thread did not answer within `EENGINE_TIMEOUT` (`Timeout`) |
+
+See [Error Codes](/docs/api-reference/error-codes) for the `code` values.
 
 ### Account Connection States
 
@@ -303,16 +325,16 @@ Folder names are the server's own and vary; the right-hand columns are the names
 
 ```bash
 # Start with Docker Compose
-docker-compose up -d
+docker compose up -d
 
 # View logs
-docker-compose logs -f emailengine
+docker compose logs -f emailengine
 
 # Stop services
-docker-compose down
+docker compose down
 
 # Update to latest
-docker-compose pull && docker-compose up -d
+docker compose pull && docker compose up -d
 
 # Check health
 curl https://emailengine.example.com/health
@@ -322,11 +344,11 @@ curl https://emailengine.example.com/health
 
 ```bash
 # Using Bearer token
-curl -H "Authorization: Bearer YOUR_TOKEN" \
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   https://emailengine.example.com/v1/accounts
 
 # Using query parameter
-curl "https://emailengine.example.com/v1/accounts?access_token=YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/accounts?access_token=YOUR_ACCESS_TOKEN"
 ```
 
 ## Common API Examples

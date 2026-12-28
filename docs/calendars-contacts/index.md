@@ -98,6 +98,10 @@ The settings that pace sync (`calendarSyncInterval`, `contactSyncInterval`, `pim
 
 ## Checking an account's status
 
+The account page in the admin interface has a card with the state of each feature, and a **Browse** link to read its data:
+
+![The Calendars, contacts and tasks card of an account page, with sync, access and the last sync of each feature](/img/screenshots/pim-account-card.png)
+
 `GET /v1/account/{account}/calendar-contacts` reports, per feature, which backend serves the account, what access its authorization carries, whether sync is on, and how the last sync round went:
 
 ```bash
@@ -141,7 +145,7 @@ curl "https://emailengine.example.com/v1/account/example/calendar-contacts" \
 | `collections` | How many calendars, address books or task lists the last successful round synced |
 | `error`, `code` | Message and code of the last failure, with `state` `error` or `stopped` |
 
-A request refused with a 403 for missing access can be checked against `access`. The account's page in the admin interface shows the same information in its **Calendars, contacts and tasks** card, with a **Browse** link per feature.
+A request refused with a 403 for missing access can be checked against `access`.
 
 ## Access and OAuth2 scopes
 
@@ -149,7 +153,7 @@ Access is decided per feature:
 
 - **OAuth2 accounts** (Gmail API, Microsoft Graph, and IMAP accounts signed in through OAuth2) have the access the scopes they granted at sign-in carry. A read-only scope gives `read`, a read-write scope gives `write`.
 - **Service accounts and client credentials** (Google service accounts with domain-wide delegation, Microsoft Graph applications using client credentials) have the access their OAuth2 application record names, since the grant is made by an administrator, not by the user.
-- **CalDAV and CardDAV accounts** have `write` access, unless the account's DAV settings switch DAV off (`dav.disabled`), which makes it `none`.
+- **CalDAV and CardDAV accounts** have `write` access, unless the account's DAV settings switch DAV off (`dav.disabled`), which makes it `none`. `write` does not mean that a server was found: that shows in `state` with sync on, or as the error of a request.
 
 A request without the access it needs fails with a 403: `CalendarAccessMissing`, `ContactsAccessMissing` or `TasksAccessMissing` when the authorization has none, `ReadOnlyAccess` when it has read access and the request changes something.
 
@@ -157,16 +161,16 @@ A request without the access it needs fails with a 403: `CalendarAccessMissing`,
 
 An OAuth2 application asks for calendar, contacts and tasks access only when you choose it. Each feature is a three-way choice on the application, stored as `calendarAccess`, `contactsAccess` and `tasksAccess`, each `none`, `read` or `write`. An application created before v2.93.0, or one where nothing was chosen, has `none` for all three, so existing applications keep exactly the scopes they had.
 
-| Feature | Level | Google scope | Microsoft Graph permission |
+| Feature | Level | Google scope | Microsoft Graph |
 |---------|-------|--------------|----------------------------|
-| Calendar | read | `https://www.googleapis.com/auth/calendar.readonly` | `Calendars.Read` |
-| Calendar | write | `https://www.googleapis.com/auth/calendar` | `Calendars.ReadWrite` |
-| Contacts | read | `https://www.googleapis.com/auth/contacts.readonly` | `Contacts.Read` |
-| Contacts | write | `https://www.googleapis.com/auth/contacts` | `Contacts.ReadWrite` |
-| Tasks | read | `https://www.googleapis.com/auth/tasks.readonly` | `Tasks.Read` |
-| Tasks | write | `https://www.googleapis.com/auth/tasks` | `Tasks.ReadWrite` |
+| Calendar | read | `calendar.readonly` | `Calendars.Read` |
+| Calendar | write | `calendar` | `Calendars.ReadWrite` |
+| Contacts | read | `contacts.readonly` | `Contacts.Read` |
+| Contacts | write | `contacts` | `Contacts.ReadWrite` |
+| Tasks | read | `tasks.readonly` | `Tasks.Read` |
+| Tasks | write | `tasks` | `Tasks.ReadWrite` |
 
-Microsoft permissions are requested on the Graph resource of the application's cloud (`https://graph.microsoft.com` for the global cloud). Only the user's own data is requested: no shared-calendar scopes, no other users' contacts, no directory.
+The Google scopes are under `https://www.googleapis.com/auth/`. Microsoft permissions are requested on the Graph resource of the application's cloud (`https://graph.microsoft.com` for the global cloud). Only the user's own data is requested: no shared-calendar scopes, no other users' contacts, no directory.
 
 In the admin interface the choice is in the **Access** card of the OAuth2 application's page, one row each for calendars, contacts and tasks, with the exact scopes each level requests beside it:
 
@@ -217,4 +221,3 @@ Provider differences of single operations are listed on the pages that describe 
 - [Tasks](/docs/calendars-contacts/tasks) - task lists, due dates, priorities and completion
 - [Calendar, Contact and Task Webhooks](/docs/calendars-contacts/webhooks) - every event, its payload, and how sync works
 - [CalDAV and CardDAV Accounts](/docs/calendars-contacts/caldav-carddav) - discovery, DAV settings, app passwords and the hosted form
-- [OAuth2 Configuration](/docs/accounts/oauth2-setup) - setting up the applications OAuth2 accounts sign in through

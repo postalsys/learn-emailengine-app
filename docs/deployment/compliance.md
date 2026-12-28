@@ -1,151 +1,123 @@
 ---
 title: Compliance and Data Handling
 sidebar_position: 10
-description: Data storage practices, GDPR compliance, and Google OAuth verification guidance
+description: What EmailEngine stores and for how long, what it sends out, how to answer GDPR requests, and what to say in Google OAuth verification and vendor reviews
 ---
 
 # Compliance and Data Handling
 
-This page documents what data EmailEngine stores, how it handles sensitive information, and guidance for compliance requirements including GDPR and Google OAuth verification.
+EmailEngine is self-hosted. It stores its data in your Redis database, and its developers have no access to your instance. This page lists what is stored, what leaves the instance, and how to answer the questions that privacy laws, Google's OAuth verification, and vendor reviews ask.
 
 ## Data Storage Overview
 
 ### What EmailEngine Stores
 
-EmailEngine stores the following data in [Redis](/docs/configuration/redis):
+Everything is in [Redis](/docs/configuration/redis), except for export files:
 
-| Data Category | Examples | Encrypted* | Retention |
-|--------------|----------|-----------|-----------|
-| **Account credentials** | IMAP/SMTP passwords, OAuth tokens | Yes | Until account deleted |
-| **Account metadata** | Email address, account ID, connection state | No | Until account deleted |
-| **Message index** | Message UIDs, flags, email IDs, labels, folder structure | No | Until account deleted or [flushed](/docs/api/put-v-1-account-account-flush) |
-| **OAuth2 applications** | Client IDs, client secrets, service account keys | Secrets and keys yes, client IDs no | Until removed |
-| **Application settings** | Webhook URLs, [API tokens](/docs/api-reference/access-tokens) | No | Persistent |
-| **Queue jobs** | Pending emails, webhook deliveries | No | Until delivered; jobs that failed every attempt are kept for 7 days, at least the newest 500 per queue, and the raw content of the newest 100 failed messages (up to 100MB in total) is kept so they can be retried |
-| **Calendar, contact and task index** | Item IDs and versions, used to detect changes | No | Until account deleted. Item content is read from the provider and not stored; see [Calendars, contacts and tasks](/docs/calendars-contacts) |
-| **Logs** | Connection events, errors | No | [Configurable](/docs/advanced/logging) (off by default; 10,000 entries per account when enabled) |
+| Data | Examples | Encrypted* | Kept |
+|------|----------|------------|------|
+| Account credentials | IMAP, SMTP, CalDAV and CardDAV passwords, OAuth2 tokens | Yes | Until the account is deleted |
+| Account details | Account ID, name, email address, server settings, connection state | No | Until the account is deleted |
+| Message index | UIDs, flags, labels, and IDs of messages, folder names | No | Until the account is deleted or [flushed](/docs/api/put-v-1-account-account-flush) |
+| Calendar, contact and task index | IDs and versions of items, to detect changes | No | Until the account is deleted |
+| Messages being sent | The complete message | No | Until it is sent. See [Queues](#queues) for failed ones |
+| Webhooks being delivered | The payload, with message text if you turned that on | No | Until it is delivered. See [Queues](#queues) for failed ones |
+| Exports | Complete messages, in a file on disk | Yes | 24 hours by default, see [Exporting](/docs/receiving/exporting) |
+| Suppression lists | Addresses that unsubscribed or that you added | No | Until removed |
+| Templates | Subject and content | No | Until deleted |
+| OAuth2 applications, gateways, webhook routes | Client secrets, passwords, target URLs | Secrets, passwords and URLs yes, names and client IDs no | Until deleted |
+| Settings | Options and credentials of the instance | Credentials yes, the rest no | Permanently |
+| Access tokens | SHA-256 hash of the token, description, last use | Hashed | Until deleted or expired |
+| Account logs | Protocol log with folder names and message subjects. [Off by default](/docs/advanced/logging#per-account-logs) | No | The newest 10,000 entries per account by default |
 
-\* Encryption requires [`EENGINE_SECRET`](/docs/deployment/encryption) to be configured. Without it, all data is stored in cleartext.
+\* With [`EENGINE_SECRET`](/docs/deployment/encryption) set. Without it, everything except access tokens is stored in cleartext.
 
-Queue job entries are the one place message-derived data can linger. A completed job is removed as soon as it finishes unless the **Completed job history limit** setting (**Configuration** > **General**) keeps a bounded number for debugging. Failed jobs are kept by default, at least the newest 500 per queue for 7 days, and a failed webhook entry carries the payload it tried to deliver. A failed outgoing message also keeps its raw content, for the newest 100 failed messages and up to 100MB in total, so it can be retried from the queue browser. On a deployment with strict retention rules, lower these on **Configuration** > **General** (**Failed job limit**, **Failed job retention (days)**, **Retryable failed messages**, **Retryable message content (MB)**; the `queueKeepFailed`, `queueKeepFailedAge`, `queueKeepFailedContent` and `queueKeepFailedContentSize` settings) or pin them with `EENGINE_QUEUE_KEEP_FAILED`, `EENGINE_QUEUE_KEEP_FAILED_AGE`, `EENGINE_QUEUE_KEEP_FAILED_CONTENT` and `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE`, which take precedence over the settings. `0` retryable messages keeps no content. See [Queue Management](/docs/advanced/queue-management).
+### What EmailEngine Does Not Store
 
-API access tokens are a special case: they are never stored in recoverable form. Only a SHA-256 hash of each token is kept, so a token cannot be read back after it is created (whether or not `EENGINE_SECRET` is set).
+Message bodies, attachments, and the content of calendars and contacts are not stored. EmailEngine reads them from the mail server or the provider when you request them, or when it builds a webhook, and passes them on. The exceptions are the queues and exports in the table above. There is no archive of processed messages.
 
-### What EmailEngine Does NOT Store
+Up to v2.81, the optional Document Store kept a copy of all messages in Elasticsearch. It was removed in v2.82.0.
 
-- **Email content** - Message bodies are fetched on-demand from the mail server and not cached
-- **Attachments** - Retrieved directly from mail server when requested
-- **Email headers** - Only specific headers included in webhooks (configurable)
-- **Historical message content** - No email archive or backup functionality
-- **User browsing data** - No cookies or tracking outside admin interface session
+### Queues
 
-:::note[AI processing]
-The list above reflects EmailEngine's default behavior. One optional feature changes what leaves the instance, and it is not enabled unless you configure it:
+A job that succeeded is deleted at once. A job that failed every attempt is kept, so that you can look into it and retry it:
 
-- **AI processing** (disabled by default) sends message content - subject and body - to your configured LLM provider (OpenAI by default) to generate summaries.
+- Failed webhooks, with the payload, for 7 days, and at least the newest 500
+- Failed outgoing messages, in the same way. The newest 100 keep the complete message, up to 100 MB in total
 
-Releases before v2.82.0 also offered the Document Store, an Elasticsearch-backed index that persisted full message bodies, all headers, attachment content, text previews and AI output. It was removed in EmailEngine v2.82.0.
-:::
+To keep less, change these fields under **Configuration** > **General**, or set the environment variable, which takes precedence:
+
+| Field | Environment variable |
+|-------|----------------------|
+| **Completed job history limit** | - |
+| **Failed job limit** | `EENGINE_QUEUE_KEEP_FAILED` |
+| **Failed job retention (days)** | `EENGINE_QUEUE_KEEP_FAILED_AGE` |
+| **Retryable failed messages** | `EENGINE_QUEUE_KEEP_FAILED_CONTENT` |
+| **Retryable message content (MB)** | `EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE` |
+
+`0` retryable messages keeps no message content. See [Queue Management](/docs/advanced/queue-management).
+
+## What Leaves the Instance
 
 ### No Developer Access
 
-EmailEngine is fully self-hosted. EmailEngine developers have no access to your instance, data, or credentials. There is no remote management or backdoor access.
+The EmailEngine developers cannot reach your instance, your data, or your credentials. There is no remote management. EmailEngine makes these requests to services of the developers and to GitHub:
 
-**Outbound connections:** EmailEngine makes limited outbound requests for operational purposes:
+| Destination | Content | How to turn it off |
+|-------------|---------|--------------------|
+| `postalsys.com` | License check: license key, version, server ID, and an anonymized usage report | `EENGINE_BEACON_DISABLED=true` removes the usage report, except with a Developer plan or Starter key |
+| `sentry.emailengine.dev` | Error reports, see below | Turn off error reporting, or send the reports to your own server |
+| `api.github.com` | A request for the latest version. No data about the instance | `EENGINE_UPDATE_CHECK_DISABLED=true` (since v2.76.0) |
 
-- `postalsys.com` - License validation for subscription licenses, including the Developer plan and Starter keys. The validation request, at most daily, sends your license key, a stable instance ID, and an anonymized feature beacon (described below). An active trial checks in once a day with the beacon only (since v2.94.0). In v2.94.0 and v2.95.x an instance with no license or a trial also asked which plans it was offered when an admin opened the License page, at most once a day; since v2.96.0 it makes no such request. Perpetual licenses are verified offline and never make a request. See [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home).
-- `api.github.com` - Version update checks (optional, for admin dashboard notifications). Nothing is sent beyond a standard User-Agent header. Disable with `EENGINE_UPDATE_CHECK_DISABLED=true` (since EmailEngine v2.76.0).
-- `sentry.emailengine.dev` - Error reports, only while the `sentryEnabled` setting is on (described below). Reports go to this instance, run by the EmailEngine developers, unless `sentryDsn` or the `SENTRY_DSN` environment variable names your own Sentry server.
+None of them contains email content or credentials.
 
-None of these requests includes email content, message headers, or credentials. See [Outbound Connection Whitelist](/docs/deployment/security#outbound-connection-whitelist) for the complete list of external domains, including those used by optional features such as OAuth2 providers, AI processing, and account autodiscovery.
+**The usage report** says which features are switched on, which mail providers are in use, rough size ranges instead of counts, and facts such as the Node.js version. How often it is sent, and with which license, is under [What a Licensed Instance Sends Home](/docs/licensing#what-a-licensed-instance-sends-home).
 
-**Error reporting (Sentry):** Off by default, with one exception: activating a trial license switches `sentryEnabled` on (since EmailEngine v2.79.0), so that failures on evaluation instances reach the developers. The trial default lasts only while you have never set `sentryEnabled` yourself; activating a full license or removing the license switches it back off, and any explicit write to the setting (the **Configuration** > **Logging** page, `POST /v1/settings`, or `EENGINE_SETTINGS`) makes your choice permanent. A report carries the exception message and stack trace, the EmailEngine version and worker name, the instance ID and license key, the ID of the account the error concerned when there is one, and a few fields of context such as the log message and the mailbox path involved. It does not carry message content or credentials. To keep reports in-house, set `sentryDsn` to your own server; setting the `SENTRY_DSN` environment variable pins that choice and makes the runtime settings irrelevant. A [Developer plan](/docs/licensing#limited-licenses-developer-plan-and-starter) key requires error reports and overrides all of this: reports go to the developers' Sentry, with email addresses and message content removed, whatever the settings and `SENTRY_DSN` say.
+**Error reports** are off by default, except on a trial license, which turns them on (since v2.79.0). A report contains the error message and stack trace, the version, the instance ID and license key, and, if known, the account ID and folder the error concerned. Any choice you make under **Configuration** > **Logging** overrides the trial default, and `SENTRY_DSN` sends the reports to a server of your own. Only a [Developer plan](/docs/licensing#developer-plan) key always reports to the developers, with email addresses and message content removed. See [Error Reporting](/docs/advanced/logging#error-reporting-sentry).
 
-**Anonymized feature beacon:** The license validation request includes a compact, anonymized snapshot of how the instance is configured - which features are enabled (for example webhooks, OAuth2 providers, or AI processing), coarse magnitude tiers (buckets, not exact counts) for accounts and other entities, the list of mail providers in use, and runtime context such as the Node.js version and CPU architecture. It never includes email content, email addresses, URLs, credentials, or other personal data. Set `EENGINE_BEACON_DISABLED=true` to disable it, which also stops a trial's daily check-in (and, in v2.94.0 and v2.95.x, the plan offers request). Developer plan and Starter keys require the beacon and ignore the variable.
-
-### Data Flow
+### Services You Connect
 
 ```mermaid
 flowchart LR
-    subgraph Your Infrastructure
+    subgraph Your infrastructure
+        App[Your application]
         EE[EmailEngine]
         Redis[(Redis)]
     end
+    Mail[Mail servers and<br/>provider APIs]
+    AI[AI provider<br/>only if turned on]
 
-    subgraph External
-        IMAP[Mail Server<br/>IMAP/SMTP]
-        Webhook[Your Webhook<br/>Endpoint]
-    end
-
-    IMAP <-->|Credentials stored| EE
-    EE <-->|All data| Redis
-    EE -->|Event notifications| Webhook
+    Mail <-->|Messages, on request| EE
+    EE <-->|Index, credentials, queues| Redis
+    EE -->|Webhooks and<br/>API responses| App
+    EE -.->|Message text| AI
 ```
 
-1. **Credentials** flow from user to EmailEngine to Redis (encrypted)
-2. **Email content** flows from mail server through EmailEngine to your application (not stored)
-3. **[Webhook](/docs/webhooks/overview) payloads** contain metadata and optionally message content (sent to your endpoint)
+- **Webhooks** go to the address you set. By default they carry details such as the sender, recipients, and subject of a message, but not its text; see [Webhooks](/docs/webhooks/overview)
+- **[AI processing](/docs/receiving/ai-processing#privacy-and-compliance)**, off by default, sends the sender, subject, headers, and text of messages to the provider you configure, which is OpenAI unless you change it
 
-## Encryption
-
-EmailEngine supports **AES-256-GCM** field-level encryption for all sensitive data.
-
-**Encrypted when [`EENGINE_SECRET`](/docs/deployment/encryption) is set:**
-- IMAP/SMTP passwords, and the CalDAV/CardDAV password of an account
-- OAuth access and refresh tokens
-- OAuth2 application client secrets and service account keys
-- Secrets held in settings, such as the SMTP server password and the OpenAI API key
-
-**Not encrypted:**
-- Account IDs and email addresses
-- Message UIDs and folder names
-- Application settings (URLs, toggles, webhook routing rules)
-
-See [Secret Encryption](/docs/deployment/encryption) for setup instructions.
+[Outbound Connection Whitelist](/docs/deployment/security#outbound-connection-whitelist) lists every host EmailEngine connects to.
 
 ## GDPR Compliance
 
-EmailEngine provides API endpoints to support GDPR data subject rights:
+### Access and Portability
 
-### Right to Access (Data Export)
-
-Retrieve all stored data for an account:
+[Get account](/docs/api/get-v-1-account-account) returns the details and settings of an account:
 
 ```bash
-# Get account information
-curl -X GET "https://emailengine.example.com/v1/account/user123" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/account/user123" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-See [Get Account](/docs/api/get-v-1-account-account) API reference. The response includes all stored account data, connection state, and settings.
+Credentials are left out of the response. The messages themselves are in the mailbox of the person, not in EmailEngine; an [export](/docs/receiving/exporting) collects them in a file.
 
-### Right to Erasure (Deletion)
+### Rectification
 
-Delete an account and all associated data:
-
-```bash
-curl -X DELETE "https://emailengine.example.com/v1/account/user123" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-See [Delete Account](/docs/api/delete-v-1-account-account) API reference. This removes:
-- Account credentials
-- OAuth tokens
-- Message index
-- Connection state
-- Queue jobs for this account
-
-:::note
-Deletion removes data from EmailEngine only. Emails remain on the mail server.
-:::
-
-### Right to Rectification
-
-Update account information:
+[Update account](/docs/api/put-v-1-account-account) changes the stored details:
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/user123" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Updated Name",
@@ -153,124 +125,88 @@ curl -X PUT "https://emailengine.example.com/v1/account/user123" \
   }'
 ```
 
-See [Update Account](/docs/api/put-v-1-account-account) API reference.
+### Erasure
 
-### Data Portability
+[Delete account](/docs/api/delete-v-1-account-account) removes an account from EmailEngine. `revoke=required` also withdraws the OAuth2 grant at Google or Mail.ru first; see [Revoking the OAuth2 Grant](/docs/accounts/managing-accounts#revoking-the-oauth2-grant):
 
-Account data can be exported via the API and imported to another EmailEngine instance using the same account creation endpoints.
+```bash
+curl -X DELETE "https://emailengine.example.com/v1/account/user123?revoke=required" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+This deletes the credentials, the account details, the message index, queued messages, account logs, templates, exports, and the access tokens of the account. Not deleted are:
+
+- Webhook deliveries that already failed for good. They expire after 7 days by default; see [Queues](#queues)
+- Addresses on [suppression lists](/docs/sending/deliverability/suppression-lists), which belong to the instance
+- Backups of Redis, and copies of the application log
+- The messages in the mailbox, which EmailEngine does not touch
 
 ## Google OAuth Verification
 
-If your application uses Gmail OAuth and will be used by external users (not just within your Google Workspace organization), you need Google verification.
+Google reviews applications that access Gmail before people outside your organization can use them without a warning. Which review applies depends on the application:
 
-### When Verification is Required
+| Application | Verification |
+|-------------|--------------|
+| Internal, used only in your own Google Workspace | Not needed |
+| External, in testing | Not needed, but limited to 100 test users, whose sign-in expires after 7 days |
+| External, in production, with sensitive scopes such as `gmail.send` | Needed |
+| External, in production, with restricted scopes such as `gmail.readonly`, `gmail.modify` or `https://mail.google.com/` | Needed, with a yearly security assessment by a third party |
 
-| Scenario | Verification Required |
-|----------|----------------------|
-| Internal app (same Google Workspace domain) | No |
-| External app, under 100 users | Limited (unverified warning shown) |
-| External app, over 100 users | Yes |
-| Using restricted scopes (gmail.modify, mail.google.com) | Yes, with security assessment |
+[Gmail API Scopes](/docs/accounts/gmail/gmail-api-scopes) explains the scopes. Request only the ones you need, because broader ones are harder to justify. IMAP and SMTP access always needs the restricted `https://mail.google.com/`.
 
-### Data Handling Documentation
+### Answers About Data Handling
 
-Google requires documentation of your data handling practices. Key points for EmailEngine deployments:
+For the questionnaire, these statements describe an EmailEngine deployment. Add your own purpose, hosting location, and any storage in your own application:
 
-**What data is accessed:**
-- Email metadata (subject, sender, recipients, dates)
-- Email content (when fetched via API or webhooks)
-- Folder/label structure
-
-**How data is used:**
-- Document your specific use case (CRM sync, support tickets, automation, etc.)
-
-**Where data is stored:**
-- Self-hosted Redis instance (specify your hosting location)
-- Credentials encrypted with AES-256-GCM
-
-**Data retention:**
-- Credentials: Until account deleted
-- Email content: Not stored (fetched on demand)
-- Logs: Configurable retention
-
-**Who has access:**
-- Only your application via API tokens
-- No third-party access
-- No EmailEngine developer access (self-hosted)
+| Question | Answer |
+|----------|--------|
+| Which data is accessed? | Messages with headers and attachments, labels, and, if turned on, calendars and contacts |
+| Where is it stored? | On your own infrastructure. EmailEngine keeps an index of message IDs and flags, not the messages |
+| Is it encrypted? | Credentials with AES-256-GCM. Connections to Google use TLS |
+| How long is it kept? | Credentials and index until the account is deleted. Message content only in the [queues and exports](#what-emailengine-stores) |
+| Who has access? | Your application, with access tokens. EmailEngine's developers have none |
+| Is it shared with third parties? | Not by EmailEngine, unless you turn on AI processing |
 
 ### Security Assessment
 
-For restricted scopes, Google requires an independent third-party security assessment. Prepare by:
+The assessment covers your whole application. For the EmailEngine part, follow the [security checklist](/docs/deployment/security#security-checklist). The points that assessors ask about most are encryption of credentials, authentication of the admin interface, network access to Redis, and audit logs.
 
-1. **Enable encryption** - Set [`EENGINE_SECRET`](/docs/deployment/encryption) for all credential encryption
-2. **Secure Redis** - [Authentication, network isolation](/docs/configuration/redis), TLS if remote
-3. **Use HTTPS** - TLS for all API and webhook traffic
-4. **Implement access controls** - [API tokens](/docs/api-reference/access-tokens), an [admin password with a second factor](/docs/deployment/admin-authentication), [IP restrictions](/docs/deployment/security#admin-interface-access-control)
-5. **Enable logging** - For audit trail
+## Certifications and Audits {#compliance-certifications}
 
-See [Security Best Practices](/docs/deployment/security) for detailed configuration.
+Certifications such as SOC 2, ISO 27001 or HIPAA apply to **your deployment**, not to EmailEngine. This is what it contributes:
 
-### Scope Justification
-
-Document why your application needs each OAuth scope:
-
-| Scope | Use Case Example |
-|-------|-----------------|
-| `gmail.readonly` | Read emails for CRM integration, support ticket creation |
-| `gmail.modify` | Mark emails as read, apply labels, move messages |
-| `gmail.send` | Send emails on behalf of user |
-| `mail.google.com` | Full mailbox access; this is the scope IMAP and SMTP with OAuth2 require |
-
-:::tip[Minimize Scopes]
-Request only the scopes your application needs. Broader scopes require more justification and stricter security review.
-:::
-
-## Compliance Certifications
-
-Since EmailEngine is self-hosted software, compliance certifications (SOC 2, ISO 27001, HIPAA) apply to **your deployment**, not to EmailEngine itself.
-
-### Your Responsibilities
-
-| Requirement | How EmailEngine Helps |
-|-------------|----------------------|
-| Encryption at rest | AES-256-GCM field encryption |
-| Encryption in transit | TLS support for all connections |
-| FIPS 140 | Only FIPS-approved algorithms, through the host's validated OpenSSL module on npm and source installations; see [FIPS Mode](/docs/deployment/fips-mode) |
-| Access control | API tokens, admin authentication, IP restrictions |
-| Audit logging | Structured JSON logs, configurable retention |
-| Data deletion | API endpoints for complete account removal |
-| Data residency | Self-hosted in your chosen location |
+| Requirement | In EmailEngine |
+|-------------|----------------|
+| Encryption at rest | AES-256-GCM for [credentials](/docs/deployment/encryption). Encrypt the disk of the Redis server to cover the rest |
+| Encryption in transit | TLS to mail servers, webhooks, and Redis, and [HTTPS](/docs/deployment/nginx-proxy) for the API |
+| FIPS 140 | Approved algorithms through the OpenSSL of the host, on source and npm installations; see [FIPS Mode](/docs/deployment/fips-mode) |
+| Access control | [Access tokens](/docs/api-reference/access-tokens) with permissions, [admin login](/docs/deployment/admin-authentication) with a second factor or SSO, address allowlists |
+| Deletion | [Delete account](#erasure) |
+| Data residency | Your own hosting |
 
 ### Audit Support
 
-For compliance audits, EmailEngine provides:
+- **Logins to the admin interface** are in the application log; see [Audit Logging](/docs/deployment/admin-authentication#audit-logging)
+- **API requests by access token** are recorded if you turn on **Access token audit log** under **Configuration** > **Security**; see [Audit Log](/docs/api-reference/access-tokens#audit-log). Without it, the **Access Tokens** page shows when and from where each token was last used
+- **Everything else** is in the application log, one JSON object per line, which you can [forward](/docs/advanced/logging#log-aggregation) to a SIEM
 
-- **Structured logs** - JSON format on stdout, compatible with SIEM systems
-- **Token usage records** - Each access token records when it was last used and from where, visible under **Integrations** > **Access Tokens** in the admin interface. With the **Access token audit log** setting (`tokenAuditLog`, **Configuration** > **Security**, off by default) each token also keeps a log of its requests; see [Audit Log](/docs/api-reference/access-tokens#audit-log)
-- **Per-account connection logs** - IMAP session logs, when enabled for an account
-- **Account activity** - Connection states and sync state, via the API and the admin interface
-- **Dependency inventory** - An SPDX software bill of materials for the running build
+### Software Bill of Materials
 
-Configure log retention and forwarding in [Logging](/docs/advanced/logging).
+EmailEngine carries an SPDX bill of materials that names every package in the release and its version. Get it in one of these ways:
 
-The bill of materials names every package the instance runs and the version of each, which is what a vulnerability review asks for. It is generated at build time, so it describes the release, not a live scan. Two routes serve the same file:
+- **In the admin interface**, open **License and terms** in the footer and click **Software Bill of Materials (SBOM)** (since v2.79.4)
+- **With an access token** that has the `api` scope and is neither bound to an account nor restricted:
 
-- **From the admin interface:** open the **Legal Information** page (linked from the footer of every admin page as "License and terms") and click **Software Bill of Materials (SBOM)**. This downloads `/admin/legal/sbom.json` with the admin session and honors the [`EENGINE_ADMIN_ACCESS_ADDRESSES`](/docs/deployment/security#admin-interface-access-control) allowlist like the rest of `/admin`. Added in EmailEngine v2.79.4.
-- **With an access token:** `GET /sbom.json`, outside the versioned API and outside the OpenAPI spec:
-
-```bash
-curl "https://emailengine.example.com/sbom.json" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -o sbom.json
-```
-
-The inventory is instance-wide rather than tied to an account, so this request needs an [access token](/docs/api-reference/access-tokens) with the full `api` scope. Account-bound and permission-restricted tokens are refused. The route has required a token since v2.79.2; earlier releases served it without authentication.
+  ```bash
+  curl "https://emailengine.example.com/sbom.json" \
+    -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+    -o sbom.json
+  ```
 
 ## See Also
 
-- [Security Best Practices](/docs/deployment/security) - Production security configuration
-- [Admin Authentication](/docs/deployment/admin-authentication) - Password, second factor, passkeys and SSO for the admin interface
-- [Secret Encryption](/docs/deployment/encryption) - Enable field-level encryption
-- [FIPS Mode](/docs/deployment/fips-mode) - Running on a host whose OpenSSL only allows FIPS-approved algorithms
-- [Gmail OAuth2 Setup](/docs/accounts/gmail/gmail-imap) - Configure Gmail access
-- [Managing Accounts](/docs/accounts/managing-accounts) - Account lifecycle management
+- [Security Best Practices](/docs/deployment/security) - Locking down a production instance
+- [Secret Encryption](/docs/deployment/encryption) - Which values are encrypted, and how to turn it on
+- [Admin Authentication](/docs/deployment/admin-authentication) - Second factor, passkeys, SSO, and the login audit log
+- [Google Cloud Setup](/docs/accounts/gmail/google-cloud-setup) - The OAuth consent screen and publishing status
+- [Security FAQ](/docs/support/security-faq) - Short answers for a vendor review

@@ -1,45 +1,12 @@
 ---
 title: OAuth2 Setup Guide
 sidebar_position: 7
-description: Understanding OAuth2 authentication and setting up OAuth2 applications with EmailEngine
+description: Register a Google, Microsoft or Mail.ru OAuth2 application in EmailEngine, choose its connection, scopes and redirect URL, and check that it works
 ---
 
 # OAuth2 Setup Guide
 
-This guide explains OAuth2 authentication concepts and how to set up OAuth2 applications with EmailEngine. For provider-specific instructions, see the dedicated guides for [Gmail](./gmail/gmail-imap), [Google Service Accounts](./gmail/google-service-accounts), [Outlook delegated access](./microsoft-365/outlook-365), [Outlook application access](./microsoft-365/outlook-client-credentials) and [Mail.ru](./mail-ru).
-
-## What is OAuth2?
-
-OAuth2 is an authorization framework that allows applications to access user data without requiring passwords. Instead of storing passwords, your application receives temporary access tokens that can be refreshed automatically.
-
-### What OAuth2 changes
-
-- EmailEngine stores tokens rather than the mailbox password, and the user can revoke them at the provider without changing that password
-- The application requests only the scopes it needs
-- Accounts with two-factor authentication work without app passwords
-- Users authenticate on the provider's own consent screen, and can review the grant there at any time
-
-## OAuth2 Flow Overview
-
-Understanding the OAuth2 flow helps troubleshoot issues:
-
-```mermaid
-flowchart TD
-    A[Your Application] -->|1. generates authentication URL| B[EmailEngine]
-    B -->|2. redirects user| C[Provider consent screen]
-    C -->|3. user approves| D[Provider redirects to EmailEngine]
-    D --> E[4. EmailEngine exchanges code for tokens]
-    E --> F[5. EmailEngine stores tokens and connects to mailbox]
-    F -->|6. redirects user to redirectUrl| G[Your Application]
-    F --- H[Ongoing: auto-refreshes tokens before expiry]
-```
-
-EmailEngine handles the token exchange and refresh. Your application:
-
-- Registers the OAuth2 application with the provider once
-- Directs users to the EmailEngine authentication URL
-
-EmailEngine does the rest: token exchange, storage, and refresh.
+With OAuth2 a user signs in at Google, Microsoft or Mail.ru and grants access, and EmailEngine receives tokens instead of a password. For this you register an OAuth2 application at the provider and add it to EmailEngine. This page covers the parts that are the same for every provider: the application types, the form in EmailEngine, scopes and redirect URLs. The provider's own steps are on the pages in the table below.
 
 ## Supported Providers in EmailEngine
 
@@ -52,6 +19,21 @@ EmailEngine does the rest: token exchange, storage, and refresh.
 | Mail.ru | IMAP and SMTP | Each user, on Mail.ru's consent screen | [Mail.ru](./mail-ru) |
 
 The provider pages list the endpoints and exact scopes EmailEngine requests, the account types each provider supports, and the provider-specific errors.
+
+## How the Sign-in Works
+
+```mermaid
+flowchart TD
+    A[Your Application] -->|1. generates authentication URL| B[EmailEngine]
+    B -->|2. redirects user| C[Provider consent screen]
+    C -->|3. user approves| D[Provider redirects to EmailEngine]
+    D --> E[4. EmailEngine exchanges code for tokens]
+    E --> F[5. EmailEngine stores tokens and connects to mailbox]
+    F -->|6. redirects user to redirectUrl| G[Your Application]
+    F --- H[Ongoing: auto-refreshes tokens before expiry]
+```
+
+Your application only sends the user to a link of the [hosted authentication form](/docs/accounts/hosted-authentication). EmailEngine exchanges the code for tokens, stores them, and renews them. The user can review and revoke the grant at the provider at any time. A service account or an Outlook (application) app has no such sign-in: an administrator grants the access once.
 
 ## Setting Up OAuth2 in EmailEngine
 
@@ -91,24 +73,22 @@ Whether a Gmail or Outlook app uses IMAP/SMTP or the provider API is not a separ
 **For EmailEngine:**
 
 - **Application name** - the name shown in the OAuth2 app list. The hosted authentication form shows the optional **Title in the form** above the app's sign-in button
-- **List in the hosted authentication form** - whether the app is offered on the hosted authentication form
+- **List in the hosted authentication form** - whether users can choose the app on the hosted authentication form. A link that [names the app](/docs/accounts/hosted-authentication#skipping-the-provider-choice) needs it too
 - **Connection** - IMAP and SMTP, or the provider API
 
 ### Configuration in EmailEngine
 
 Navigate to **Integrations** > **OAuth2 Apps** in the EmailEngine admin interface (`/admin/config/oauth`). The page has two tabs: **Applications**, and **Gmail subscriptions**, which lists the Cloud Pub/Sub apps with their Google Cloud project, topic and subscription status.
 
-![OAuth2 configuration page](/img/oauth2-setup/01-oauth2-config-empty.png)
-
 **Add New Application:**
 
 1. Click **Create OAuth2 app** and select the provider type (see the table above)
 
-![Create OAuth2 app dropdown menu](/img/oauth2-setup/02-oauth2-add-app-menu.png)
+![The Create OAuth2 app menu, listing Gmail, Gmail service accounts, Outlook (delegated), Outlook (application) and Mail.ru](/img/oauth2-setup/02-oauth2-add-app-menu.png)
 
 2. Fill in the application details:
 
-![Outlook OAuth2 form](/img/oauth2-setup/03-oauth2-outlook-form-empty.png)
+![The upper part of the form for an Outlook (delegated) app: the Application, Connection and Access cards](/img/oauth2-setup/03-oauth2-outlook-form-empty.png)
 
 The form is split into cards, top to bottom. Which cards appear depends on the provider and the connection chosen:
 
@@ -134,21 +114,19 @@ The form is split into cards, top to bottom. Which cards appear depends on the p
 - **Pub/Sub topic** (Cloud Pub/Sub only): optional **Topic name** and **Subscription name**; left empty, EmailEngine generates them. The service account needs the `Pub/Sub Admin` role in the project
 - **Sign-in** (apps with user sign-in only, not service accounts or Outlook (application)): **List in the hosted authentication form** (checked by default for a new app; stored as `enabled`), **Title in the form**, shown above the app's sign-in button while it is listed (`title`), and for Gmail **Accept only Google Workspace accounts** (`googleWorkspaceAccounts`)
 
-![Filled OAuth2 form](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
+![The lower part of the form, filled in: the Credentials and Sign-in cards](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
 
 3. Click **Register app** to save
 
-![OAuth2 app created](/img/oauth2-setup/05-oauth2-app-created.png)
+![The page of the new app, with its provider ID and the Edit app and Verify setup buttons](/img/oauth2-setup/05-oauth2-app-created.png)
 
-The application now appears in your OAuth2 configuration list:
+The page of the new app shows its **Provider ID**, which is the value to send as `provider` when you register accounts. The app is also listed on the **OAuth2 Apps** page:
 
-![OAuth2 configuration with app](/img/oauth2-setup/06-oauth2-config-with-app.png)
+![The OAuth2 Apps page listing the new app as Enabled](/img/oauth2-setup/06-oauth2-config-with-app.png)
 
 ### Credentials File Upload
 
-Google lets you download the client credentials as a JSON file; Microsoft credentials are copied from the portal by hand.
-
-**Google credentials file** (starts with `client_secret_`):
+Google lets you download the credentials of an OAuth client as a JSON file. Its name starts with `client_secret_`:
 
 ```json
 {
@@ -160,9 +138,9 @@ Google lets you download the client credentials as a JSON file; Microsoft creden
 }
 ```
 
-Microsoft credentials are copied from the app registration by hand: the Application (client) ID from its **Overview** page and the secret's **Value** from **Certificates & secrets**.
+The **Load from the client JSON file...** button in the Credentials card of the Gmail app form fills in the client ID, the client secret and the Google Cloud project ID from it. It reads the `web` key only, so the file has to come from a **Web application** client rather than a desktop one, and it warns when the redirect URL on the form is not among the file's `redirect_uris`.
 
-The **Load from the client JSON file...** button in the Credentials card of the Gmail app form fills in the client ID, the client secret and the Google Cloud project ID from this file. It reads the `web` key only, so the file has to come from a **Web application** client rather than a desktop one, and it warns when the redirect URL on the form is not among the file's `redirect_uris`.
+Microsoft has no such file. Copy the **Application (client) ID** from the **Overview** page of the app registration, and the **Value** of the secret from **Certificates & secrets**.
 
 ### Verifying the App Setup
 
@@ -268,7 +246,5 @@ Each of these has a page of its own; this list only says when to reach for it.
 - [Gmail OAuth2 over IMAP](/docs/accounts/gmail/gmail-imap) - The Google Cloud side, step by step
 - [Outlook delegated access](/docs/accounts/microsoft-365/outlook-365) - The Microsoft Entra side, step by step
 - [Outlook application access](/docs/accounts/microsoft-365/outlook-client-credentials) - Client credentials for every mailbox of a tenant
-- [Mail.ru](/docs/accounts/mail-ru) - The Mail.ru application and its user settings
-- [Gmail API scopes](/docs/accounts/gmail/gmail-api-scopes) - Which scope combination supports which feature
 - [OAuth2 token management](/docs/accounts/oauth2-token-management) - Using the stored tokens against other provider APIs
 - [Hosted authentication](/docs/accounts/hosted-authentication) - Sending users through the consent flow

@@ -23,15 +23,14 @@ The admin interface calls the feature **Suppression Lists** and the API calls it
 :::tip[The whole feature is one field]
 
 ```json
-{ "listId": "weekly-newsletter", "mailMerge": [{ "to": { "address": "subscriber@example.com" } }] }
+{
+  "listId": "weekly-newsletter",
+  "mailMerge": [{ "to": { "address": "subscriber@example.com" } }]
+}
 ```
-
-Everything on this page describes what that field turns on.
 :::
 
-## Division of labor
-
-Suppression lists cover the unsubscribe half of bulk sending. Your application still owns the list of subscribers.
+## What Your Application Still Does
 
 | EmailEngine handles | Your application handles |
 | --- | --- |
@@ -45,9 +44,9 @@ EmailEngine never stores your subscribers, only the addresses that must not be s
 
 ## Requirements
 
-### Set the service URL
+### Set the Service URL
 
-The unsubscribe link points back at your EmailEngine instance, so the entire feature depends on the `serviceUrl` setting. Set it as **Service URL** under **Configuration > General** in the admin interface, or over the API:
+The unsubscribe link points back at your EmailEngine instance, so the feature needs the `serviceUrl` setting, and the address has to be reachable from the internet. Set it as **Service URL** under **Configuration > General** in the admin interface, or over the API:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -63,15 +62,15 @@ No headers are added and no suppression check runs, yet the submission still rep
 
 A submission can also carry its own `baseUrl`, which must point at the same EmailEngine instance. When it is set, it is used instead of `serviceUrl` for the unsubscribe link and the `List-ID` hostname, and it counts as a service URL for the warning above.
 
-### Use mail merge
+### Use Mail Merge
 
 `listId` is only accepted alongside `mailMerge`, and the API rejects it on a plain submission. A merge with a single entry is fine when you want list handling for one recipient. Messages sent without a `listId` are never checked against any list.
 
-### Format the list ID as a hostname
+### Format the List ID as a Hostname
 
 A list ID must be a valid hostname. Valid: `newsletter`, `weekly-updates`, `campaign-2026`. Invalid: `my_list` (underscore), `My List` (space), `list@example.com` (at sign).
 
-## Send a campaign
+## Send a Campaign
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
@@ -80,7 +79,7 @@ curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
   -d '{
     "listId": "weekly-newsletter",
     "subject": "This week at Example",
-    "html": "<p>Hello {{name}},</p><p>Here is what changed at Example this week.</p><p><a href=\"{{rcpt.unsubscribeUrl}}\">Unsubscribe</a></p>",
+    "html": "<p>Hello {{params.name}},</p><p>Here is what changed at Example this week.</p><p><a href=\"{{rcpt.unsubscribeUrl}}\">Unsubscribe</a></p>",
     "mailMerge": [
       { "to": { "address": "alice@example.com", "name": "Alice" }, "params": { "name": "Alice" } },
       { "to": { "address": "bob@example.com", "name": "Bob" }, "params": { "name": "Bob" } }
@@ -88,7 +87,7 @@ curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
   }'
 ```
 
-### Read the response
+### Read the Response
 
 ```json
 {
@@ -111,7 +110,7 @@ curl -X POST "https://emailengine.example.com/v1/account/example/submit" \
 
 Suppressed recipients come back with `success: true` and a `skipped` object instead of a `messageId`, `queueId` and `sendAt`. Nothing was queued for them, and this is not an error. `skipped.reason` echoes the reason stored on the list entry: `unsubscribe` for an opt-out, or whatever reason your application gave when it [added the address itself](#add-an-address). Count the skipped entries if you want to track how much of a list has opted out.
 
-## What the message carries
+## What the Message Carries
 
 ```
 List-ID: <weekly-newsletter.emailengine.example.com>
@@ -125,7 +124,7 @@ List-Unsubscribe-Post: List-Unsubscribe=One-Click
 
 EmailEngine also generates a `Message-ID` when the submission does not provide one, so every opt-out can be traced back to the message that caused it.
 
-### The recipient context
+### The Recipient Variables
 
 Setting a `listId` turns on Handlebars rendering for `subject`, `text`, `html` and `previewText`, even for entries with no `params`. Alongside your own merge parameters, each message gets an `rcpt` object:
 
@@ -135,22 +134,24 @@ Setting a `listId` turns on Handlebars rendering for `subject`, `text`, `html` a
 | `{{rcpt.address}}` | Recipient email address |
 | `{{rcpt.name}}` | Recipient display name, when the merge entry supplies one |
 
-Put the unsubscribe link in the message body as well as the header, since not every mail client surfaces the header version. Click tracking deliberately leaves this URL alone, so the link a recipient clicks is always the real one.
+Put the unsubscribe link in the message body as well as the header, since not every mail client surfaces the header version. Click tracking does not rewrite this link.
 
-Because rendering is always on for list sends, literal `{{` in your content needs escaping. See [Template escaping](/docs/sending/mail-merge#template-escaping).
+Your own values are under `params`, as in every mail merge. Because rendering is always on for a list, literal `{{` in your content needs a backslash in front. See [Template escaping](/docs/sending/mail-merge#template-escaping).
 
-## What the recipient sees
+## What the Recipient Sees
 
 There are two routes out, and both end in the same place:
 
 - **The mail client's own unsubscribe button.** Gmail, Apple Mail, Outlook.com and others show it because of the one-click headers. The client posts to EmailEngine directly and the recipient never leaves their inbox.
 - **The link in the message body.** Opens the hosted page, where the recipient confirms.
 
+![The hosted unsubscribe page with the recipient's address and an Unsubscribe button](/img/screenshots/unsubscribe-page.png)
+
 The hosted page has three states: confirm the unsubscribe, unsubscribed with an offer to re-subscribe, and subscription resumed. A mistaken unsubscribe is therefore self-service to undo, with no support ticket and no work on your side.
 
 The page is [localized](/docs/configuration/translations) and follows the recipient's browser language, falling back to your configured default locale. Style it under **Configuration > Branding**, where the brand name, a header template and custom `<head>` markup apply to every public page.
 
-## React to opt-outs
+## React to Opt-Outs
 
 | Webhook | Fires when |
 | --- | --- |
@@ -160,15 +161,19 @@ The page is [localized](/docs/configuration/translations) and follows the recipi
 Both carry the list ID, the recipient, the originating `messageId`, and the IP address and user agent behind the request.
 
 ```javascript
-app.post('/webhooks/emailengine', (req, res) => {
-  res.json({ success: true }); // acknowledge first, then process
-
+app.post('/webhooks/emailengine', async (req, res) => {
   const { event, data } = req.body;
 
-  if (event === 'listUnsubscribe') {
-    subscribers.setStatus(data.recipient, data.listId, 'unsubscribed');
-  } else if (event === 'listSubscribe') {
-    subscribers.setStatus(data.recipient, data.listId, 'subscribed');
+  try {
+    if (event === 'listUnsubscribe') {
+      await subscribers.setStatus(data.recipient, data.listId, 'unsubscribed');
+    } else if (event === 'listSubscribe') {
+      await subscribers.setStatus(data.recipient, data.listId, 'subscribed');
+    }
+    res.json({ success: true });
+  } catch (err) {
+    // Not stored, so let EmailEngine deliver the event again
+    res.status(500).json({ success: false });
   }
 });
 ```
@@ -179,7 +184,7 @@ Three behaviors are worth knowing when you write that handler:
 - **Only the recipient's own actions fire them.** Adding an address through the API or the admin interface does not send `listUnsubscribe`, and removing one does not send `listSubscribe`; only the hosted page's re-subscribe counts as one.
 - **The suppression is stored before the webhook goes out.** The event is then delivered like any other webhook, with the usual retries. If queuing it fails, the failure is logged and the suppression stands. Treat webhooks as a signal to update your own records rather than as the record itself. EmailEngine's list is the authority and you can read it back at any time.
 
-## Manage the lists
+## Manage the Lists
 
 **Suppression Lists** in the admin interface side menu shows every list that exists, with the number of addresses on each. A list appears here the moment its first address is suppressed.
 
@@ -203,7 +208,7 @@ From these pages you can add or remove addresses (**Add address**, and the actio
 
 The filters of the admin list page are not part of the API: `GET /v1/blocklist/{listId}` takes `page` and `pageSize` only.
 
-### List all lists
+### List All Lists
 
 ```bash
 curl "https://emailengine.example.com/v1/blocklists" \
@@ -225,7 +230,7 @@ curl "https://emailengine.example.com/v1/blocklists" \
 
 Lists are sorted by ID. `page` (zero-based, default `0`) and `pageSize` (default `20`, at most `1000`) page the result.
 
-### List the entries on a list
+### List the Entries on a List
 
 ```bash
 curl "https://emailengine.example.com/v1/blocklist/weekly-newsletter?pageSize=50" \
@@ -265,7 +270,7 @@ A list that does not exist answers 404. Each entry carries:
 | `remoteAddress`, `userAgent` | The client that triggered the entry. For a `one-click` entry this is the recipient's mail provider, for an `api` entry the caller of the API |
 | `created` | When the entry was added, or last rewritten |
 
-### Add an address
+### Add an Address
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/blocklist/weekly-newsletter" \
@@ -287,7 +292,7 @@ curl -X POST "https://emailengine.example.com/v1/blocklist/weekly-newsletter" \
 
 `account` is required, and the request answers 404 when no such account exists. `added` is `false` when the address was already on the list; the entry is still rewritten with the new `reason`, `account` and timestamp. `reason` is optional and defaults to `block`; whatever you store here is what a later send echoes as `skipped.reason`.
 
-### Remove an address
+### Remove an Address
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/blocklist/weekly-newsletter?recipient=bob@example.com" \
@@ -302,7 +307,7 @@ curl -X DELETE "https://emailengine.example.com/v1/blocklist/weekly-newsletter?r
 
 `deleted` is `false` when the address was not on the list. A list that does not exist answers 404.
 
-### Delete a list
+### Delete a List
 
 Since EmailEngine v2.86.0, a whole list can be deleted over the API, as with **Delete list** in the admin interface. Note the plural `blocklists` in the path.
 
@@ -319,22 +324,17 @@ curl -X DELETE "https://emailengine.example.com/v1/blocklists/weekly-newsletter"
 
 Every address on the list is dropped with it, so the next send with that `listId` reaches every recipient in the merge, including those who had unsubscribed. No webhook is sent. A list that does not exist answers 404.
 
-## Feed bounces into a list
+## Feed Bounces into a List
 
 Adding addresses yourself is how other suppression sources reach a list. The usual one is a hard bounce: when a [`messageBounce`](/docs/webhooks/messagebounce) webhook arrives with a classification that says the address is gone, add the recipient to the list your campaigns name.
 
 ```javascript
-app.post('/webhooks/emailengine', (req, res) => {
-  res.json({ success: true });
-
+app.post('/webhooks/emailengine', async (req, res) => {
   const { event, account, data } = req.body;
-  if (event !== 'messageBounce') {
-    return;
-  }
 
   // The classifier recommends "remove" for addresses that will never accept mail
-  if (data.response && data.response.recommendedAction === 'remove') {
-    fetch('https://emailengine.example.com/v1/blocklist/weekly-newsletter', {
+  if (event === 'messageBounce' && data.response?.recommendedAction === 'remove') {
+    const response = await fetch('https://emailengine.example.com/v1/blocklist/weekly-newsletter', {
       method: 'POST',
       headers: {
         'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
@@ -346,13 +346,20 @@ app.post('/webhooks/emailengine', (req, res) => {
         reason: 'hard-bounce'
       })
     });
+
+    if (!response.ok) {
+      // Not stored, so let EmailEngine deliver the event again
+      return res.status(500).json({ success: false });
+    }
   }
+
+  res.json({ success: true });
 });
 ```
 
 [Bounce Detection](/docs/sending/deliverability/bounces) describes the classification fields and the full set of recommended actions.
 
-## Limits to plan around
+## Limits to Plan Around
 
 - **One list per submission.** A merge is checked against a single `listId`. To honor several suppression sources, write them all to the one list your campaigns name, as the bounce example above does, or filter in your own application before submitting.
 - **Suppression is per list.** Opting out of `product-updates` has no effect on `weekly-newsletter`. That is what makes granular preferences possible, and it also means a global opt-out is your application's job.

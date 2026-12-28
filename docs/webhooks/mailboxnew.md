@@ -58,14 +58,14 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:22:33.456Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "path": "Projects/Active",
   "event": "mailboxNew",
   "data": {
     "path": "Projects/Active",
     "name": "Active",
     "specialUse": false,
-    "uidValidity": "1697551353"
+    "uidValidity": "1797330256"
   }
 }
 ```
@@ -78,7 +78,7 @@ A folder with a special-use flag carries it at both levels:
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "support-inbox",
-  "date": "2025-10-17T15:45:12.789Z",
+  "date": "2026-12-15T11:45:12.789Z",
   "path": "Archive",
   "specialUse": "\\Archive",
   "event": "mailboxNew",
@@ -86,25 +86,7 @@ A folder with a special-use flag carries it at both levels:
     "path": "Archive",
     "name": "Archive",
     "specialUse": "\\Archive",
-    "uidValidity": "1697555112"
-  }
-}
-```
-
-### Nested Folder Creation
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "admin",
-  "date": "2025-10-17T16:30:00.000Z",
-  "path": "Archive/2024/Q4/December",
-  "event": "mailboxNew",
-  "data": {
-    "path": "Archive/2024/Q4/December",
-    "name": "December",
-    "specialUse": false,
-    "uidValidity": "1697558200"
+    "uidValidity": "1797335112"
   }
 }
 ```
@@ -142,7 +124,7 @@ async function handleMailboxNew(event) {
 }
 ```
 
-The path separator is whatever the server uses. `/` is common, but Microsoft Exchange and some other servers use `.` or `\`. The [List Mailboxes API](/docs/api/get-v-1-account-account-mailboxes) returns each folder's `delimiter`, so derive a parent path from that rather than from a fixed separator.
+The path separator is whatever the server uses, most often `/` or `.`. The [List Mailboxes API](/docs/api/get-v-1-account-account-mailboxes) returns each folder's `delimiter`, so derive a parent path from that rather than from a fixed separator.
 
 ## Important Considerations
 
@@ -152,12 +134,7 @@ When an account is added, or after a flush, every folder is new to EmailEngine, 
 
 ### Rename Operations
 
-EmailEngine matches folders by path and does not detect renames. Renaming a folder produces:
-
-1. `mailboxDeleted` for the old path
-2. `mailboxNew` for the new path, after its first sync
-
-If you need to follow renames, match on folder contents rather than assuming path continuity. The messages of the renamed folder are indexed afresh under the new path, and `messageNew` is not sent for them.
+EmailEngine matches folders by path and does not detect renames, so renaming a folder produces [`mailboxDeleted`](/docs/webhooks/mailboxdeleted#rename-operations) for the old path and `mailboxNew` for the new one.
 
 ### UIDVALIDITY
 
@@ -165,7 +142,7 @@ If you need to follow renames, match on folder contents rather than assuming pat
 
 ### Special Use Folders
 
-The `specialUse` field carries the IMAP special-use attribute defined in RFC 6154, when the server advertises one:
+`specialUse` names the role of the folder, with the attributes of [RFC 6154](https://www.rfc-editor.org/rfc/rfc6154). It comes from the server, from the folder paths set for the account, or, when neither says, from a well-known folder name:
 
 | Value | Description |
 |-------|-------------|
@@ -176,8 +153,7 @@ The `specialUse` field carries the IMAP special-use attribute defined in RFC 615
 | `\Junk` | Spam or junk folder |
 | `\Sent` | Sent messages |
 | `\Trash` | Deleted messages |
-
-`\Inbox` is used for the INBOX folder, which the server does not flag but which has a fixed role.
+| `\Inbox` | The INBOX folder. Not part of the RFC, set by EmailEngine |
 
 ## Related Events
 

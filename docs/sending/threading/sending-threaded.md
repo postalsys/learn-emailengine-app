@@ -106,7 +106,7 @@ For replies and forwards to a message EmailEngine can see, the `reference` field
 
 ```bash
 curl -XPOST "https://emailengine.example.com/v1/account/example/submit" \
-  -H "Authorization: Bearer <token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "reference": {

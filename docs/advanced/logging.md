@@ -1,7 +1,7 @@
 ---
 title: Logging
 sidebar_position: 2
-description: Configure EmailEngine logging with Pino, log levels, rotation, and integration with ELK Stack, Grafana Loki, and other log aggregation platforms
+description: The EmailEngine log format, levels and redaction, finding the log of one API request, per-account logs, rotation, and shipping logs to Elasticsearch, Loki, Datadog or Splunk
 keywords:
   - logging
   - pino
@@ -14,20 +14,16 @@ keywords:
 
 # Logging
 
-EmailEngine writes structured JSON log lines to standard output through [Pino](https://github.com/pinojs/pino). This page covers the levels, the output format, the per-account logs kept in Redis, and shipping the stream to an aggregator.
+EmailEngine writes one stream of JSON log lines to standard output, through [Pino](https://github.com/pinojs/pino). It never opens a log file: whatever runs the process, such as systemd or Docker, stores and rotates the output.
 
-## Overview
+Two records exist beside that stream:
 
-- **One stream, on stdout** - EmailEngine never opens a log file. Rotation and retention belong to whatever supervises the process
-- **Newline-delimited JSON** - One object per line, so any NDJSON-aware tool can filter and reshape it
-- **Levels from `trace` to `fatal`** - Set with `EENGINE_LOG_LEVEL`; the default is `trace`
-- **Per-account logs** - A separate, capped record of one account's activity, stored in Redis and downloadable through the API
-- **Redaction** - Authorization headers, cookies, `access_token` query values and any headers listed in `EENGINE_LOG_REDACT_HEADERS` are replaced before a line is written
-- **Error reporting** - Unhandled errors can also be sent to Sentry, configured on the same admin page as the per-account logs
+- **[Per-account logs](#per-account-logs)**, a capped record of one account's connection activity, kept in Redis and downloadable from the account page or the API
+- **[Error reports](#error-reporting-sentry)**, sent to a Sentry server when switched on
 
-## Log Output
+The default level is `trace`, which fills a disk quickly. Set `EENGINE_LOG_LEVEL=info` in production.
 
-### JSON Log Format
+## Log Format {#json-log-format}
 
 Every line is a JSON object with Pino's standard fields plus whatever the component logging it attached:
 
@@ -47,41 +43,72 @@ Every line is a JSON object with Pino's standard fields plus whatever the compon
 | `err` | The error, serialized with `message` and `stack` |
 | `component`, `action`, `event`, `cid` | Context added by the subsystem that logged the line |
 
-### Pino Log Levels
+### Log Levels
 
 | Level | Value | Used for |
 |-------|-------|----------|
 | `fatal` | 60 | An uncaught exception or unhandled rejection. The process exits after logging it |
 | `error` | 50 | Failed operations: a webhook that exhausted its retries, a connection that could not be established |
 | `warn` | 40 | Conditions worth attention that did not fail an operation |
-| `info` | 30 | State changes: connections opened and closed, workers started |
+| `info` | 30 | State changes, such as connections opened and closed or workers started, and one line per HTTP request |
 | `debug` | 20 | Details of individual operations |
 | `trace` | 10 | Everything, including per-command detail |
+
+### API Requests and Request IDs {#request-ids}
+
+At `info` and below, every request to the API and the admin interface is logged when its response is sent (shortened here):
+
+```json
+{
+  "level": 30,
+  "time": 1798450253294,
+  "component": "api",
+  "req": {
+    "id": "f9e989d9-85ff-4d1c-b64b-361050588431",
+    "method": "get",
+    "url": "/v1/account/user123",
+    "query": { "quota": "true" },
+    "headers": { "authorization": "[Redacted]", "user-agent": "node" },
+    "remoteAddress": "127.0.0.1"
+  },
+  "res": { "statusCode": 200 },
+  "responseTime": 4,
+  "msg": "[response] get /v1/account/user123 200 (4ms)"
+}
+```
+
+Since v2.97.0, every response carries the same ID in an `X-Request-Id` header, error responses included, and the lines the API worker logs for the request have it as `req.id`. To find out why a call failed, take the header from the failed response and look the ID up:
+
+```bash
+jq -c 'select(.req.id == "f9e989d9-85ff-4d1c-b64b-361050588431")' emailengine.log
+```
+
+Have your client log the header with every failed call. It is also readable from a browser when [CORS](/docs/configuration/environment-variables#cors-configuration) is enabled. EmailEngine always generates the ID itself; one sent with the request is not used.
 
 ## Configuration
 
 ### Setting the Log Level
 
-`EENGINE_LOG_LEVEL` sets the minimum level written:
+`EENGINE_LOG_LEVEL` sets the minimum level written, and is read at startup:
 
 ```bash
-# Production
-EENGINE_LOG_LEVEL=info emailengine
-
-# Investigating a problem
-EENGINE_LOG_LEVEL=debug emailengine
-
-# Errors only
-EENGINE_LOG_LEVEL=error emailengine
+EENGINE_LOG_LEVEL=info
 ```
 
-The default is `trace`, which is the right setting for a first run and a poor one for production: it is verbose enough to fill a disk. Set `info` once the deployment works.
+Lower it to `debug` or `trace` for an investigation, and raise it again afterwards: both cost CPU and disk on every operation.
 
-The same value can be given on the command line as `--log.level=info` or in the configuration file under `[log]`; the environment variable wins when more than one is set. Like other environment values it can be read from a file with `EENGINE_LOG_LEVEL_FILE`; before v2.91.0 the main process could ignore a file-backed level and log at `trace`. Raw IMAP protocol logging is a separate switch, `EENGINE_LOG_RAW` (`--log.raw=true`), covered under [Environment variables](/docs/configuration/environment-variables#advanced-settings).
+The same value can be given on the command line as `--log.level=info` or in the configuration file under `[log]`; the environment variable wins when more than one is set. Raw IMAP protocol logging is a separate switch, `EENGINE_LOG_RAW` (`--log.raw=true`), covered under [Environment variables](/docs/configuration/environment-variables#advanced-settings).
 
 ### Redaction
 
-Before a line is written, Pino replaces the values of `req.headers.authorization`, `req.headers.cookie` and `req.query.access_token` with `[Redacted]`, along with the fields of an error that can carry submitted values: `err.rawPacket`, `err._original`, the `context.value` of each validation error detail and, since v2.79.9, `err.input`, the string the URL parser attaches to a rejected URL, which for a stored proxy or webhook URL carries its credentials inline. Account passwords and OAuth2 tokens are not logged in the first place. `EENGINE_LOG_RAW` records the IMAP conversation byte for byte, including message content, but withholds the client frames of the authentication exchange: those entries carry `hidden: true` and a placeholder in place of the data. It does lift the masking on the OAuth2 token exchange, where `refresh_token`, `client_secret` and `code` in the request and `access_token`, `refresh_token` and `id_token` in the response are otherwise shortened to a fingerprint. Keep it off outside a debugging session, and treat a log captured with it as a credential.
+Credentials are replaced with `[Redacted]` before a line is written:
+
+- The `Authorization` and `Cookie` request headers, and the `access_token` query argument
+- The parts of an error that can carry submitted values: `err.rawPacket`, `err._original`, the `context.value` of each validation error detail, and, since v2.79.9, `err.input`, the text of a URL that did not parse
+
+Account passwords and OAuth2 tokens are not logged. Message metadata, such as subjects and addresses, can appear at the `debug` and `trace` levels.
+
+Raw protocol logging, `EENGINE_LOG_RAW`, records IMAP conversations byte for byte, message content included, so keep it off outside a debugging session. The client frames of the IMAP authentication exchange are withheld (such an entry carries `hidden: true` and a placeholder), and the secrets in OAuth2 token exchanges are shortened to a fingerprint. Before v2.84.2, raw logging wrote those OAuth2 secrets in full.
 
 Since v2.91.0, `EENGINE_LOG_REDACT_HEADERS` adds request headers of your own to the redaction list, for example a shared-secret header that a WAF or proxy in front of EmailEngine requires:
 
@@ -91,21 +118,20 @@ EENGINE_LOG_REDACT_HEADERS="X-Proxy-Secret,X-Api-Gateway-Key" emailengine
 
 The value is a comma-separated list of header names, matched case-insensitively. An entry that is not a valid header name, such as one written as `Name: value`, stops EmailEngine at startup; the error names the entry's position, never its text.
 
-### Pretty Printing
+### Reading the Log in a Terminal
 
-For reading the stream directly, pipe it through `pino-pretty`:
+Pipe the stream through `pino-pretty`:
 
 ```bash
 npm install -g pino-pretty
 
-emailengine | pino-pretty
 emailengine | pino-pretty --translateTime "yyyy-mm-dd HH:MM:ss"
 ```
 
 ```text
-[2024-10-13 14:23:45] INFO (12345 on server-01): Connection established
+[2026-12-28 14:23:45] INFO (12345 on server-01): Connection established
     account: "user123"
-[2024-10-13 14:23:47] ERROR (12345 on server-01): Failed posting webhook
+[2026-12-28 14:23:47] ERROR (12345 on server-01): Failed posting webhook
     account: "user123"
     err: {
       "type": "Error",
@@ -113,29 +139,21 @@ emailengine | pino-pretty --translateTime "yyyy-mm-dd HH:MM:ss"
     }
 ```
 
-### Custom Formatting
-
-Any tool that reads NDJSON on stdin can reshape the stream without EmailEngine knowing about it:
-
-```bash
-emailengine | jq -r '"[\(.time)] \(.level): \(.msg)"'
-```
-
-For anything beyond ad-hoc inspection, ship the raw JSON to your log platform and format it there. Reformatting before shipping throws away the structured fields that make the logs searchable.
+Use it for reading only, and ship the JSON itself to your log platform: the structured fields are what make the logs searchable there.
 
 ## Per-Account Logs
 
-Separate from the stdout stream, EmailEngine can keep a per-account record of one account's activity. This is the log to reach for when one mailbox misbehaves and the process-wide log is too coarse to show why.
+EmailEngine can keep a separate record of one account's activity. This is the log to reach for when one mailbox misbehaves, and it works at any process log level.
 
 ![Logging configuration page](/img/screenshots/logging-config.png)
-_Configuration > Logging, with the account log settings and the Sentry error reporting controls_
+*Configuration > Logging, with the account log settings and the Sentry error reporting controls*
 
 | Setting | UI label | Default | Purpose |
 |---------|----------|---------|---------|
 | `logs.all` | Enable logging for all accounts | `false` | Collect logs for every account. Without it, each account is switched on individually. Changing it requires a restart |
-| `logs.maxLogLines` | Log storage limit (per account) | `10000` | Entries retained per account, oldest dropped first. One value for the whole server; the settings API accepts `0` to `1000000`, and `0` stores nothing |
+| `logs.maxLogLines` | Log storage limit (per account) | `10000` | Entries retained per account, oldest dropped first. `0` stores nothing |
 
-Switch it on for one account with the account's own `logs` flag, which is a boolean:
+Both are on **Configuration** > **Logging**, and are the `all` and `maxLogLines` keys of the [`logs` setting](/docs/configuration/settings#service). Switch the log on for one account with the account's own `logs` flag, a boolean:
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/user123" \
@@ -193,9 +211,9 @@ A trial license switches `sentryEnabled` on when it is activated, as long as the
 
 ## Log Rotation
 
-EmailEngine does not rotate anything itself. The supervisor that captures stdout does:
+The supervisor that captures standard output rotates it.
 
-### SystemD
+### systemd
 
 The [shipped unit file](/docs/deployment/systemd) leaves stdout to journald, which handles retention through `journald.conf` (`SystemMaxUse`, `MaxRetentionSec`). Read the log with:
 
@@ -248,19 +266,21 @@ pm2 set pm2-logrotate:compress true
 
 Every platform below reads the same NDJSON stream. The examples assume stdout has been captured to `/var/log/emailengine/*.log`; adjust the input for journald or Docker as your platform documents.
 
-### ELK Stack (Elasticsearch, Logstash, Kibana)
+### Elasticsearch and Kibana {#elk-stack-elasticsearch-logstash-kibana}
 
 **filebeat.yml:**
 
 ```yaml
 filebeat.inputs:
-  - type: log
-    enabled: true
+  - type: filestream
+    id: emailengine
     paths:
       - /var/log/emailengine/*.log
-    json.keys_under_root: true
-    json.add_error_key: true
-    json.overwrite_keys: true
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+          overwrite_keys: true
     fields:
       service: emailengine
       environment: production
@@ -268,7 +288,6 @@ filebeat.inputs:
 
 output.elasticsearch:
   hosts: ["elasticsearch:9200"]
-  index: "emailengine-%{+yyyy.MM.dd}"
 ```
 
 Useful Kibana queries once the fields are indexed:
@@ -277,60 +296,61 @@ Useful Kibana queries once the fields are indexed:
 level:50 AND service:emailengine
 msg:"Failed posting webhook"
 msg:"Notification queue entry failed"
-account:"user123" AND level:>=40
+account:"user123" AND level >= 40
 ```
 
 ### Grafana Loki
 
-**promtail-config.yml:**
+Promtail, the older log shipper of Loki, reached its end of life in March 2026. Use [Grafana Alloy](https://grafana.com/docs/alloy/latest/) instead.
 
-```yaml
-server:
-  http_listen_port: 9080
-  grpc_listen_port: 0
+**config.alloy:**
 
-positions:
-  filename: /var/lib/promtail/positions.yaml
+```text
+loki.source.file "emailengine" {
+  targets    = [{__path__ = "/var/log/emailengine/*.log", job = "emailengine"}]
+  forward_to = [loki.process.emailengine.receiver]
 
-clients:
-  - url: http://loki:3100/loki/api/v1/push
+  file_match {
+    enabled = true
+  }
+}
 
-scrape_configs:
-  - job_name: emailengine
-    static_configs:
-      - targets:
-          - localhost
-        labels:
-          job: emailengine
-          __path__: /var/log/emailengine/*.log
-    pipeline_stages:
-      - json:
-          expressions:
-            level: level
-            message: msg
-            account: account
-            timestamp: time
-      - labels:
-          level:
-      - timestamp:
-          source: timestamp
-          format: UnixMs
-      - output:
-          source: message
+loki.process "emailengine" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.json {
+    expressions = {level = "level", time = "time"}
+  }
+
+  stage.labels {
+    values = {level = ""}
+  }
+
+  stage.timestamp {
+    source = "time"
+    format = "UnixMs"
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
 ```
 
 Keep `account` out of the labels: a label per account is a stream per account, which is the cardinality Loki warns about. Filter on it with `json` at query time instead:
 
 ```logql
-{job="emailengine"} | json | level="50"
+{job="emailengine", level="50"}
 {job="emailengine"} | json | account="user123"
-rate({job="emailengine"} | json | level="50" [1m])
+rate({job="emailengine", level="50"} [1m])
 {job="emailengine"} |= "Failed posting webhook"
 ```
 
 ### Datadog
 
-Point the Agent at the container or the log file rather than writing a forwarder of your own. The Agent handles batching, retries, and back-pressure, none of which a hand-rolled HTTP POST per log line does, and a failed POST inside the logging path is a good way to lose the logs that explain an incident.
+Point the Datadog Agent at the container or the log file:
 
 ```yaml
 services:
@@ -351,48 +371,30 @@ index = emailengine
 sourcetype = _json
 ```
 
-If you must use the HTTP Event Collector instead, put a log shipper such as [Vector](https://vector.dev/) or [Fluent Bit](https://fluentbit.io/) between EmailEngine and Splunk: both read NDJSON, buffer to disk, and retry, so a Splunk outage does not become an EmailEngine outage.
+For the HTTP Event Collector, put a log shipper such as [Vector](https://vector.dev/) or [Fluent Bit](https://fluentbit.io/) between EmailEngine and Splunk. Both read NDJSON, buffer to disk and retry.
 
-## Debugging with Logs
+## Querying the Log
 
-### Filtering the Stream
-
-```bash
-# One account
-emailengine | jq -c 'select(.account == "user123")'
-
-# Errors only
-emailengine | jq -c 'select(.level >= 50)'
-
-# Webhook delivery
-emailengine | jq -c 'select(.action == "webhook")'
-```
-
-### Common Questions
+With the output captured to a file, `jq` answers most questions:
 
 ```bash
-# Which errors are most frequent?
+# Everything about one account
+jq -c 'select(.account == "user123")' emailengine.log
+
+# Webhook deliveries given up on after the last attempt
+jq -c 'select(.msg == "Notification queue entry failed" and .level == 50) | {time, account, event, err: .err.message}' emailengine.log
+
+# The most frequent errors
 jq -r 'select(.level >= 50) | .err.message // .msg' emailengine.log | sort | uniq -c | sort -rn | head -20
 
-# Which accounts are producing errors?
+# The accounts that produce errors
 jq -r 'select(.level >= 50 and .account) | .account' emailengine.log | sort | uniq -c | sort -rn
 
 # Errors per hour
-jq -r 'select(.level >= 50) | .time' emailengine.log | while read ts; do date -d @$((ts / 1000)) +%Y-%m-%dT%H:00; done | sort | uniq -c
-
-# Webhook deliveries that failed for good
-grep '"Notification queue entry failed"' emailengine.log | jq -c '{time, account, event, err: .err.message}'
+jq -r 'select(.level >= 50) | .time / 1000 | strftime("%Y-%m-%dT%H:00")' emailengine.log | sort | uniq -c
 ```
 
-For a single misbehaving mailbox, the [per-account log](#per-account-logs) is usually faster than filtering the process log, and it works at any process log level.
-
-## Best Practices
-
-1. **Run production at `info`.** `trace` and `debug` cost CPU and disk on every operation. Raise the level for one investigation and lower it again
-2. **Ship the JSON, not a reformatted copy.** The structured fields are what make `account`, `event` and `err.message` searchable later
-3. **Let the supervisor rotate.** journald, the Docker logging driver, or `pm2-logrotate`, with a size cap
-4. **Alert on messages, not on level alone.** `Notification queue entry failed` is logged at `error` only once a webhook has used its last delivery attempt, which is the line that means an event was lost for a receiver
-5. **Use per-account logs for one account, not `logs.all`.** They are held in Redis memory
+For alerts, match on the message rather than on the level alone. `Notification queue entry failed` at level `error`, for example, is written only when a webhook has used its last attempt, so it means a receiver missed an event.
 
 ## See Also
 

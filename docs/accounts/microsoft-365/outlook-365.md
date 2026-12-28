@@ -38,24 +38,32 @@ Choose **IMAP and SMTP** when you want IMAP's search and IDLE, or the same code 
 
 ## What EmailEngine Requests
 
-The endpoints depend on the **Azure cloud environment** of the app (`cloud`). `{authority}` is the **Supported account types** value (`common`, `organizations`, `consumers` or a tenant ID).
+Users sign in at `{login}/{authority}/oauth2/v2.0/authorize`, and EmailEngine requests tokens from `{login}/{authority}/oauth2/v2.0/token`. `{authority}` is the **Supported account types** value (`common`, `organizations`, `consumers` or a tenant ID). `{login}` and the mail endpoints depend on the **Azure cloud environment** of the app:
 
-| | Global (`global`) | GCC High (`gcc-high`) | DoD (`dod`) | China (`china`) |
-|---|---|---|---|---|
-| Authorization | `https://login.microsoftonline.com/{authority}/oauth2/v2.0/authorize` | `https://login.microsoftonline.us/...` | `https://login.microsoftonline.us/...` | `https://login.chinacloudapi.cn/...` |
-| Token | `https://login.microsoftonline.com/{authority}/oauth2/v2.0/token` | `https://login.microsoftonline.us/...` | `https://login.microsoftonline.us/...` | `https://login.chinacloudapi.cn/...` |
-| Microsoft Graph | `https://graph.microsoft.com` | `https://graph.microsoft.us` | `https://dod-graph.microsoft.us` | `https://microsoftgraph.chinacloudapi.cn` |
-| IMAP (port 993, TLS) | `outlook.office365.com` | `outlook.office365.us` | `outlook-dod.office365.us` | `partner.outlook.cn` |
-| SMTP (port 587, STARTTLS) | `smtp.office365.com` | `smtp.office365.us` | `outlook-dod.office365.us` | `partner.outlook.cn` |
+| Cloud (`cloud`) | `{login}` | Microsoft Graph |
+|---|---|---|
+| Global (`global`) | `https://login.microsoftonline.com` | `https://graph.microsoft.com` |
+| GCC High (`gcc-high`) | `https://login.microsoftonline.us` | `https://graph.microsoft.us` |
+| DoD (`dod`) | `https://login.microsoftonline.us` | `https://dod-graph.microsoft.us` |
+| China (`china`) | `https://login.chinacloudapi.cn` | `https://microsoftgraph.chinacloudapi.cn` |
+
+| Cloud | IMAP (port 993, TLS) | SMTP (port 587, STARTTLS) |
+|---|---|---|
+| Global | `outlook.office365.com` | `smtp.office365.com` |
+| GCC High | `outlook.office365.us` | `smtp.office365.us` |
+| DoD | `outlook-dod.office365.us` | `outlook-dod.office365.us` |
+| China | `partner.outlook.cn` | `partner.outlook.cn` |
 
 The authorization request carries `response_type=code`, `response_mode=query`, `client_info=1` and `prompt=select_account`, so Microsoft always shows its account picker. When the hosted authentication form knows the user's address, it adds `login_hint` with it. The code is exchanged with the client secret in the request body; PKCE is not used.
 
-Default scopes per connection, shown for the global cloud. The other clouds use the same names under their own resource host (`https://outlook.office365.us/` for IMAP and SMTP in GCC High and DoD, `https://partner.outlook.cn/` in China, and the Graph host from the table above):
+Default scopes per connection:
 
 | Connection | Mail | Sign-in |
 |---|---|---|
-| IMAP and SMTP | `https://outlook.office.com/IMAP.AccessAsUser.All`, `https://outlook.office.com/SMTP.Send` | `offline_access`, `openid`, `profile` |
-| MS Graph API | `https://graph.microsoft.com/Mail.ReadWrite`, `https://graph.microsoft.com/Mail.Send` | `offline_access`, `https://graph.microsoft.com/User.Read` |
+| IMAP and SMTP | `IMAP.AccessAsUser.All`, `SMTP.Send` | `offline_access`, `openid`, `profile` |
+| MS Graph API | `Mail.ReadWrite`, `Mail.Send` | `offline_access`, `User.Read` |
+
+The mail scopes and `User.Read` are requested with their resource in front: `https://graph.microsoft.com/` (or the Graph host of the cloud) for an MS Graph API app, and `https://outlook.office.com/` for an IMAP and SMTP app (`https://outlook.office365.us/` in GCC High and DoD, `https://partner.outlook.cn/` in China).
 
 - `offline_access` is what makes Microsoft issue a refresh token.
 - An IMAP app reads the signed-in user's address and login from the ID token (`openid`, `profile`). A Graph app reads them from `GET /v1.0/me` (`User.Read`).
@@ -73,7 +81,7 @@ Open the [Microsoft Entra admin center](https://entra.microsoft.com/) or the [Az
 On the **Register an application** form:
 
 - **Name**: shown to users on Microsoft's consent screen.
-- **Supported account types**: who may sign in. It has to match the **Supported account types** you choose in EmailEngine in step 5.
+- **Supported account types**: who may sign in. It has to match the **Supported account types** you choose in EmailEngine in [step 6](#step-6-add-the-application-to-emailengine).
 - **Redirect URI**: platform **Web**, and EmailEngine's Service URL followed by `/oauth`, for example `https://emailengine.example.com/oauth`. Microsoft accepts plain `http` only for `localhost`.
 
 ![The Register an application form with the name EmailEngine, Any Entra ID Tenant + Personal Microsoft accounts, and a Web redirect URI](/img/screenshots/microsoft-entra/03-register-application.png)
@@ -181,15 +189,17 @@ Select **Register app**.
 
 The form of an **IMAP and SMTP** app:
 
-![The Outlook (delegated) app form with the IMAP and SMTP connection: Access card with IMAP.AccessAsUser.All and SMTP.Send, Credentials card and Sign-in card](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
+![The Connection card with IMAP and SMTP selected, and the Access card with IMAP.AccessAsUser.All and SMTP.Send](/img/oauth2-setup/03-oauth2-outlook-form-empty.png)
+
+![The Credentials and Sign-in cards, filled in](/img/oauth2-setup/04-oauth2-outlook-form-filled.png)
 
 The form of an **MS Graph API** app, which adds the mail level menu and the **Change notifications** card:
 
 ![The Outlook (delegated) app form with the MS Graph API connection: Mail set to Full access with Mail.ReadWrite and Mail.Send, sign-in scopes offline_access and User.Read, and the Change notifications card listing the two endpoints](/img/screenshots/providers/outlook-graph-app-form.png)
 
-The registered app's page shows its **Provider ID**, which the account examples below refer to, the **Access and scopes** it requests, and under **Credentials** when the client secret expires:
+The registered app's page shows its **Provider ID**, which the account examples below refer to, the **Access and scopes** it requests, and a warning when the client secret is about to expire:
 
-![A registered Outlook (delegated) app with the MS Graph API connection: a warning that the client secret expires in 20 days with a Replace secret button, the Provider ID, Access and scopes, and the Client secret expires row with a date entered by hand](/img/screenshots/providers/outlook-app-page.png)
+![A registered Outlook (delegated) app with the MS Graph API connection: a warning that the client secret expires in 20 days with a Replace secret button, the Provider ID, and Access and scopes](/img/screenshots/providers/outlook-app-page.png)
 
 ### Choosing Access Levels
 
@@ -222,7 +232,7 @@ Changing the scopes of the app affects new sign-ins only. Existing accounts keep
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Microsoft 365",
@@ -242,6 +252,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
 - `cloud` defaults to `global`; the other values are `gcc-high`, `dod` and `china`.
 - `enabled` defaults to `false`, and an app that is not enabled is not offered on the hosted authentication form.
 - `calendarAccess`, `contactsAccess`, `tasksAccess`, `extraScopes` and `skipScopes` set the **Access** card.
+- `clientSecretExpiresAt` is the expiry date of the client secret (since v2.96.0). It is used only while EmailEngine cannot read the date from Microsoft Entra itself; see [Client secret expiry](#client-secret-expiry).
 
 **Response:**
 
@@ -260,7 +271,7 @@ curl -X POST "https://emailengine.example.com/v1/oauth2" \
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2/AAABopdD65UAAAAW/verify" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
@@ -287,7 +298,7 @@ Generate an authentication link:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/authentication/form" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -298,7 +309,7 @@ curl -X POST "https://emailengine.example.com/v1/authentication/form" \
   }'
 ```
 
-`type` preselects the app, so the user skips the account type selection; leave it out to let the user choose. `email` becomes Microsoft's `login_hint`. The response carries the link in `url`.
+`type` preselects the app, so the user skips the account type selection; leave it out to let the user choose. It is ignored for an app that is not enabled. `email` becomes Microsoft's `login_hint`. The response carries the link in `url`.
 
 Send the user there. EmailEngine redirects them to Microsoft, which shows the account picker and, the first time, the consent screen. After the user accepts, EmailEngine exchanges the code, reads the account's address, stores the account and redirects the user to `redirectUrl`. In the admin interface, **Add account** on the **Accounts** page opens the same form.
 
@@ -320,7 +331,7 @@ To send users to Microsoft from your own interface, ask EmailEngine for the auth
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -350,7 +361,7 @@ If your application runs the OAuth2 flow itself, register the account with its t
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -374,7 +385,7 @@ curl -X POST "https://emailengine.example.com/v1/account" \
 
 ```bash
 curl "https://emailengine.example.com/v1/account/user123" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Expected response** (shortened, MS Graph API app):
@@ -427,14 +438,14 @@ An account whose refresh keeps failing for longer than [`EENGINE_MAX_IMAP_AUTH_F
 
 ```bash
 curl "https://emailengine.example.com/v1/account/user123/oauth-token" \
-  -H "Authorization: Bearer <your-token>"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 The endpoint is disabled by default; enable it under **Configuration** > **Security** ("Allow OAuth2 token access via API"), otherwise it answers 403. The token is for the resource of the app's first scope: `outlook.office.com` for an IMAP and SMTP app, Microsoft Graph for an MS Graph API app. See [OAuth2 Token Management](/docs/accounts/oauth2-token-management).
 
 ### Client Secret Expiry
 
-Since v2.96.0, EmailEngine reads the expiry date of the client secret from Microsoft Entra, with no extra API permission, and shows it on the app's page as **Client secret expires**. From 30 days before the date the page shows a warning with a **Replace secret** button, the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook is sent at 30 days, 7 days and on expiry, and the date is exposed as `secretExpiry` in the API and as the `oauth2_secret_expiry_timestamp_seconds` metric. Where it cannot read the date, the page says why and accepts the date by hand. Create a new secret in Entra and save it with **Edit app**; the accounts keep their grants. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry).
+Since v2.96.0, EmailEngine reads the expiry date of the client secret from Microsoft Entra, with no extra API permission, and shows it under **Credentials** on the app's page as **Client secret expires**. From 30 days before the date the page shows a warning with a **Replace secret** button, the [`oauthSecretExpiring`](/docs/webhooks/oauthsecretexpiring) webhook is sent at 30 days, 7 days and on expiry, and the date is exposed as `secretExpiry` in the API and as the `oauth2_secret_expiry_timestamp_seconds` metric. Where it cannot read the date, the page says why and accepts the date by hand. Create a new secret in Entra and save it with **Edit app**; the accounts keep their grants. See [Microsoft client secret expiry](/docs/accounts/oauth2-token-management#client-secret-expiry).
 
 ### Revoking Access
 
@@ -454,20 +465,21 @@ Exchange Online caps the number of concurrent IMAP connections per mailbox and r
 
 ## Troubleshooting
 
+Problems with the app itself are shown on its page as a **Failing** badge with the message below. The user flag of an account is in its `oauth2.userFlag.code`.
+
 | Symptom | Cause | Fix |
 |---|---|---|
-| Microsoft shows `AADSTS50011` (redirect URI mismatch) at sign-in | EmailEngine's **Redirect URL** is not a **Web** redirect URI of the registration | Add it under **Authentication** in the registration, matching exactly, or correct it in EmailEngine |
+| Microsoft shows `AADSTS50011`, a redirect URI mismatch | EmailEngine's **Redirect URL** is not a **Web** redirect URI of the registration | Add it under **Authentication** in the registration, matching exactly, or correct it in EmailEngine |
 | The app page shows "The Outlook OAuth Client Secret is either expired or not yet valid" | Microsoft answered `AADSTS7000222`: the secret expired | Create a new secret and save it with **Edit app** |
 | The app page shows "The Outlook OAuth Client Secret is invalid" | `AADSTS7000215`, usually the **Secret ID** pasted instead of the **Value** | Paste the secret's **Value** |
 | The app page shows "The Outlook OAuth Application ID provided is invalid" | `AADSTS700016`: no such application in the signing-in tenant or cloud | Check the **Application (client) ID**, the **Azure cloud environment** and the supported account types |
 | Microsoft shows **Need admin approval** at sign-in | The tenant does not let users consent to applications | An administrator grants consent: **Grant admin consent** under **API permissions**, or **Consent on behalf of your organization** on the consent screen |
 | Users of another organization cannot consent | The registration is multi-tenant and its publisher is not verified, or their tenant requires admin consent | An administrator of that organization grants consent, or verify the publisher |
-| An account is in `authenticationError` with `oauth2.userFlag.code` `OUTLOOK_USER_PASSWORD_CHANGED` | The user changed or reset their password, which revoked the grant | The user signs in again |
-| An account is in `authenticationError` with `oauth2.userFlag.code` `OUTLOOK_TOKEN_RENEWAL_FAILED` | Microsoft refused the refresh token (`invalid_grant`): revoked, expired or consent withdrawn | The user signs in again |
+| An account is in `authenticationError` | Microsoft refused the refresh token (`invalid_grant`). The user flag is `OUTLOOK_USER_PASSWORD_CHANGED` after a password change or reset, and `OUTLOOK_TOKEN_RENEWAL_FAILED` when the grant was revoked, has expired or the consent was withdrawn | The user signs in again |
 | Sending fails with `535 5.7.139 ... SmtpClientAuthentication is disabled for the Tenant` | SMTP AUTH is off for the organization | Enable **Authenticated SMTP** for the mailbox ([step 5](#step-5-enable-imap-and-smtp-auth-imap-and-smtp-only)), or use the MS Graph API connection |
 | IMAP login answers `User is authenticated but not connected.` and the account reports `connectError` | IMAP is disabled for the mailbox, or Exchange Online could not reach it | Enable **IMAP** for the mailbox. If it is enabled, the account keeps reconnecting on its own |
 | A Graph account reports `connectError` with `SubscriptionSetupError` | Graph refused the change subscription and the mailbox cannot be read, for example a tenant that disabled the Exchange Online service principal (`AADSTS500014`) | See [Subscription failures](./ms-graph-api#subscription-failures) |
-| A Graph account is connected but new mail arrives only every few minutes and changes are not reported | The notification endpoints are not reachable from the internet, or the Service URL is not set (`outlookSubscription.state`) | Make `{serviceUrl}/oauth/msg/notification` and `/oauth/msg/lifecycle` reachable, or set `notificationBaseUrl` |
+| A Graph account is connected but new mail arrives only every few minutes and changes are not reported | The notification endpoints are not reachable from the internet, or the Service URL is not set (`outlookSubscription.state`) | Make the [two endpoints](./ms-graph-api#change-notifications) reachable, or set `notificationBaseUrl` |
 | An account shows **Send-only** and syncs nothing | Microsoft granted `Mail.Send` without `Mail.Read` or `Mail.ReadWrite` | Choose a mail level with read access and have the user sign in again |
 | A custom `https://graph.microsoft.com/` scope on an IMAP app is missing from the token | The token is for the resource of the first scope, `outlook.office.com` | Use an app with the **MS Graph API** connection for that token |
 | `DELETE ...?revoke=required` answers 409 `RevocationNotConfirmed` | Microsoft grants cannot be revoked per account | Use `revoke=true`, see [Revoking access](#revoking-access) |
@@ -481,5 +493,3 @@ For any other failure, read the account's state with [`GET /v1/account/{account}
 - [Shared Mailboxes](./shared-mailboxes) - Delegated, direct and application access to a shared mailbox
 - [OAuth2 Setup Guide](/docs/accounts/oauth2-setup) - OAuth2 applications in EmailEngine, for every provider
 - [OAuth2 Token Management](/docs/accounts/oauth2-token-management) - Refresh token lifetimes and client secret expiry
-- [Hosted Authentication](/docs/accounts/hosted-authentication) - The sign-in pages EmailEngine serves to your users
-- [Managing Accounts](/docs/accounts/managing-accounts) - Deleting accounts and revoking grants

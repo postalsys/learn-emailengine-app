@@ -16,24 +16,26 @@ The contact endpoints read and change the address books of a connected account a
 
 ## Endpoints
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/v1/account/{account}/addressbooks` | List address books |
-| `POST` | `/v1/account/{account}/addressbooks` | Create an address book |
-| `GET` | `/v1/account/{account}/addressbook/{addressBook}` | Get an address book |
-| `PUT` | `/v1/account/{account}/addressbook/{addressBook}` | Rename an address book |
-| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}` | Delete an address book |
-| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contacts` | List contacts |
-| `GET` | `/v1/account/{account}/contacts/search` | Search contacts in every address book |
-| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contact` | Create a contact |
-| `POST` | `/v1/account/{account}/addressbook/{addressBook}/contacts/import` | Import contacts from vCard |
-| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Get a contact |
-| `PUT` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Update a contact |
-| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}` | Delete a contact |
-| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/vcf` | Download a contact as vCard |
-| `GET` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Download a contact photo |
-| `PUT` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Set a contact photo |
-| `DELETE` | `/v1/account/{account}/addressbook/{addressBook}/contact/{contact}/photo` | Remove a contact photo |
+Every path starts with `/v1/account/{account}`. The links open the reference of each endpoint, with its full schema.
+
+| Request | Description |
+|---------|-------------|
+| [`GET /addressbooks`](/docs/api/get-v-1-account-account-addressbooks) | List address books |
+| [`POST /addressbooks`](/docs/api/post-v-1-account-account-addressbooks) | Create an address book |
+| [`GET /addressbook/{addressBook}`](/docs/api/get-v-1-account-account-addressbook-addressbook) | Get an address book |
+| [`PUT /addressbook/{addressBook}`](/docs/api/put-v-1-account-account-addressbook-addressbook) | Rename an address book |
+| [`DELETE /addressbook/{addressBook}`](/docs/api/delete-v-1-account-account-addressbook-addressbook) | Delete an address book |
+| [`GET /addressbook/{addressBook}/contacts`](/docs/api/get-v-1-account-account-addressbook-addressbook-contacts) | List contacts |
+| [`GET /contacts/search`](/docs/api/get-v-1-account-account-contacts-search) | Search contacts in every address book |
+| [`POST /addressbook/{addressBook}/contact`](/docs/api/post-v-1-account-account-addressbook-addressbook-contact) | Create a contact |
+| [`POST /addressbook/{addressBook}/contacts/import`](/docs/api/post-v-1-account-account-addressbook-addressbook-contacts-import) | Import contacts from vCard |
+| [`GET /addressbook/{addressBook}/contact/{contact}`](/docs/api/get-v-1-account-account-addressbook-addressbook-contact-contact) | Get a contact |
+| [`PUT /addressbook/{addressBook}/contact/{contact}`](/docs/api/put-v-1-account-account-addressbook-addressbook-contact-contact) | Update a contact |
+| [`DELETE /addressbook/{addressBook}/contact/{contact}`](/docs/api/delete-v-1-account-account-addressbook-addressbook-contact-contact) | Delete a contact |
+| [`GET /addressbook/{addressBook}/contact/{contact}/vcf`](/docs/api/get-v-1-account-account-addressbook-addressbook-contact-contact-vcf) | Download a contact as vCard |
+| [`GET /addressbook/{addressBook}/contact/{contact}/photo`](/docs/api/get-v-1-account-account-addressbook-addressbook-contact-contact-photo) | Download a contact photo |
+| [`PUT /addressbook/{addressBook}/contact/{contact}/photo`](/docs/api/put-v-1-account-account-addressbook-addressbook-contact-contact-photo) | Set a contact photo |
+| [`DELETE /addressbook/{addressBook}/contact/{contact}/photo`](/docs/api/delete-v-1-account-account-addressbook-addressbook-contact-contact-photo) | Remove a contact photo |
 
 `primary` names the account's default address book wherever an `{addressBook}` is expected. IDs come from the provider; URL-encode them in a path.
 
@@ -73,21 +75,33 @@ Microsoft 365 contact lists (groups of contacts inside a folder) are not availab
 | `addressBook` | string or null | ID of the address book it was read from |
 | `uid` | string or null | The contact's UID |
 | `name` | object | `prefix`, `given`, `middle`, `family`, `suffix`, `full` |
-| `nickname` | string or null | |
+| `nickname` | string or null | Nickname |
 | `emails` | array | `{ type, address, pref }` |
 | `phones` | array | `{ type, number, pref }` |
 | `addresses` | array | `{ type, poBox, extended, street, locality, region, postalCode, country }` |
 | `urls` | array | `{ type, url, pref }` |
 | `organization` | object or null | `{ name, department, title }` |
 | `birthday` | string or null | `YYYY-MM-DD`, or `--MM-DD` without a year |
-| `notes` | string or null | |
+| `notes` | string or null | Free text, up to 65536 characters |
 | `groups` | array | Contact group IDs on Google (`myContacts`, which every contact is in, is not listed), category names on Microsoft 365 and CardDAV |
-| `photo` | boolean | Whether the contact has a photo |
+| `photo` | boolean | Whether the contact has a photo. Not reported on Microsoft 365; request the [photo](#photos) instead |
 | `metadata` | object | Your own key-value pairs (at most 20 keys, values up to 1024 characters), stored with the provider, readable by other software with access to the mailbox |
-| `created`, `updated` | string or null | Timestamps from the provider |
+| `created`, `updated` | string or null | Timestamps from the provider. Google has no `created` |
 | `etag` | string or null | The provider's version of the contact |
 
-`type` is a free-form label such as `work` or `home` (up to 64 characters). Lists are capped at 50 emails, 50 phones, 20 addresses, 20 URLs and 100 groups.
+`type` is a free-form label such as `work` or `home` (up to 64 characters). A request can carry up to 50 emails, 50 phones, 20 addresses, 20 URLs and 100 groups.
+
+### What Microsoft 365 keeps
+
+An Outlook contact has a fixed set of fields, so part of what a request carries is dropped without an error. The response shows what was stored.
+
+| Field | Stored |
+|-------|--------|
+| `emails` | The first three, without `type` and `pref` |
+| `phones` | Every `work` and `home` number, and one mobile number: the first of type `cell` or `mobile`, or else the first of any other type. It reads back as `cell` |
+| `addresses` | One each of type `work`, `home` and `other`, without `poBox` and `extended`. An address without a type counts as `other`, and one of any other type is dropped |
+| `urls` | The first one, read back as `work` |
+| `birthday` | Only with a year |
 
 ## Listing contacts
 
@@ -122,7 +136,7 @@ curl "https://emailengine.example.com/v1/account/example/addressbook/primary/con
 | `metadataKey`, `metadataValue` | | Only contacts whose metadata holds this key, with this value when one is given |
 | `page`, `pageSize` | `0`, `100` | Paging |
 
-The address book is read from the provider whole, then filtered and paged in EmailEngine.
+The address book is read from the provider whole, then filtered and paged in EmailEngine. Of a Google contact group other than `myContacts`, up to 1000 members are read.
 
 ## Searching contacts
 

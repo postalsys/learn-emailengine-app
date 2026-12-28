@@ -1,7 +1,7 @@
 ---
 title: Bounce Detection and Handling
 sidebar_position: 1
-description: Automatically detect and track email bounces with EmailEngine's bounce detection system
+description: How EmailEngine recognizes bounces in a mailbox, what the messageBounce webhook carries, how bounces are classified, and how to act on them
 keywords:
   - bounces
   - bounce detection
@@ -17,142 +17,41 @@ import TabItem from '@theme/TabItem';
 
 # Bounce Detection and Handling
 
-EmailEngine recognizes the bounce messages that arrive in a monitored mailbox, ties each one to the message that bounced, and reports it through the `messageBounce` webhook. This page describes which messages are checked, what the webhook carries, how a bounce is marked in the message API, and how to act on the classification EmailEngine adds.
-
-## Overview
-
-Email bounces occur when a sent message cannot be delivered to the recipient. EmailEngine monitors incoming emails for bounce responses and extracts detailed bounce information, including:
-
-- **Recipient address** that bounced
-- **Bounce type** (hard bounce, soft bounce)
-- **Error message** from the receiving server
-- **Original message** headers and content
-- **SMTP status codes** and diagnostic information
-
-Note: EmailEngine does not use [VERP addresses](https://en.wikipedia.org/wiki/Variable_envelope_return_path). It detects bounces by parsing standard bounce message formats sent by mail servers.
+A bounce is a message that reports that an earlier one could not be delivered. EmailEngine recognizes bounces that arrive in the mailbox of a registered account, finds out which message and which recipient each one is about, and reports it with the [`messageBounce`](/docs/webhooks/messagebounce) webhook.
 
 ## How Bounce Detection Works
 
-When you send an email through EmailEngine:
+1. EmailEngine hands your message to the account's mail server, which accepts it. You get a `messageSent` webhook.
+2. The mail server tries to deliver the message to the recipient's server, and that server refuses it.
+3. The mail server sends a bounce to the sender's address. It arrives in the mailbox like any other message.
+4. EmailEngine reads the bounce, and takes from it the recipient, the reason, and the `Message-ID` of your message.
+5. You get the `messageNew` webhook for the bounce, marked with `isBounce`, and after it a `messageBounce` webhook.
 
-1. **Email Sent** - EmailEngine submits the email to the account's email server (Gmail, Outlook, etc.)
-2. **messageSent Event** - The account's server accepts the email and EmailEngine triggers `messageSent`
-3. **MTA Delivery Attempt** - The account's Mail Transfer Agent (MTA) attempts to deliver to the recipient's mail server (MX)
-4. **Recipient MX Rejects** - If the recipient server rejects the email (user unknown, mailbox full, etc.)
-5. **Bounce Email Generated** - The sender's MTA generates a bounce response email (a human-readable informational message explaining the delivery failure) and sends it to the sender's inbox
-6. **EmailEngine Detects Bounce** - EmailEngine monitors the inbox and detects the bounce email by recognizing common bounce message patterns
-7. **Bounce Parsed** - EmailEngine parses the bounce email to extract the bounced recipient address, error message, and original message details
-8. **messageBounce Event** - If EmailEngine can identify which original message bounced (via Message-ID or other headers), it triggers the `messageBounce` webhook
-
-When a bounce is detected, EmailEngine:
-
-1. **Parse Bounce Email** - Extract bounce information from the human-readable bounce message
-2. **Match Original Message** - Link bounce to sent message via Message-ID (when available)
-3. **Send Webhook** - Deliver `messageBounce` webhook to your application
-4. **Mark the Bounce Message** - The `messageNew` event for the bounce message, and its message details, carry `isBounce: true` and the `relatedMessageId` of the message that bounced
-
-### Bounce Detection Flow
-
-```mermaid
-flowchart TD
-    A[Send Email via EmailEngine] --> B[Account's email server accepts email]
-    B --> C[messageSent webhook triggered]
-    C --> D[Account's MTA delivers to recipient MX]
-    D --> E{Recipient MX accepts?}
-    E -->|Yes| F[Email delivered successfully]
-    E -->|No| G[Recipient MX rejects email]
-    G --> H[Sender's MTA generates bounce email]
-    H --> I[Bounce email arrives in sender's inbox]
-    I --> J[EmailEngine detects bounce message]
-    J --> K[Parse bounce to extract recipient and error]
-    K --> L{Can identify original message?}
-    L -->|Yes| M[messageBounce webhook triggered]
-    L -->|No| N[Bounce detected but not linked]
-    M --> O[Bounce message carries isBounce and relatedMessageId]
-```
-
-## Bounce Types
-
-### Hard Bounces
-
-Permanent delivery failures that will not succeed on retry:
-
-- **User unknown** - Email address doesn't exist
-- **Domain not found** - Domain doesn't exist or has no MX records
-- **Account disabled** - Recipient account has been closed
-
-**Example error messages:**
-```
-550 No such user here
-550 5.1.1 User unknown
-550 Requested action not taken: mailbox unavailable
-```
-
-### Soft Bounces
-
-Temporary delivery failures that might succeed on retry:
-
-- **Mailbox temporarily unavailable** - Server issues
-- **Mailbox full** - Recipient's mailbox is over quota; the classifier below files this under `retry`
-- **Message too large** - Exceeds recipient's size limit
-- **Spam filter rejection** - Message blocked by content filter
-- **Rate limiting** - Too many messages sent too quickly
-
-**Example error messages:**
-```
-450 4.2.1 The user you are trying to contact is receiving mail too quickly
-452 4.2.2 The email account that you tried to reach is over quota
-```
-
-### Bounce Action Codes
-
-The `action` value comes from the `Action:` field of an RFC 3464 delivery status report, or is set to `failed` when a bounce is recognized from the message text alone:
-
-- `failed` - Permanent failure (hard bounce). The only action that produces a `messageBounce` webhook
-- `delayed` - Temporary failure (soft bounce)
-- `delivered`, `relayed`, `expanded` - reports that are not failures
-
-A `multipart/report; report-type=delivery-status` message that arrives in the inbox and reports `delivered` or `delayed` is attached to the `messageNew` event of the report as a `deliveryReport` instead of being processed as a bounce, so no `messageBounce` webhook is sent for it. A report with any action other than `failed` that reaches the bounce parser by another route is logged and dropped: since EmailEngine v2.82.0 the webhook requires `action` to be `failed`, where earlier releases accepted any action value as long as a recipient and a Message-ID were found.
+A refusal that the account's own server gives while EmailEngine is handing the message over is not a bounce. It is reported at once by [`messageDeliveryError`](/docs/webhooks/messagedeliveryerror) and [`messageFailed`](/docs/webhooks/messagefailed).
 
 ### Which Messages Are Checked
 
-EmailEngine does not download every new message to look for a bounce. A message is parsed only when it arrives in the Inbox, or in the Junk folder, and has the shape of a bounce: a sender named like a mail delivery system (`Mail Delivery System`, `Mailer-Daemon`, `postmaster@` and similar), an Exchange `Undeliverable:` subject with an `Auto-Submitted` header, a `message/delivery-status` part, a `message/rfc822` part next to a failure subject, or one of the common notification subjects such as `Mail delivery failed` or `Delivery Status Notification`. The same checks run for IMAP, Gmail API and MS Graph accounts; before v2.81.2 the IMAP client kept its own copy of them, which lacked the Exchange rule.
+EmailEngine checks new messages in the Inbox and in the Junk folder, on IMAP, Gmail API and Microsoft Graph accounts alike. Only a message that looks like a bounce is downloaded and read. One of these is enough:
 
-## Sending Email and Tracking Bounces
+- A sender such as `Mail Delivery System`, `Mailer-Daemon` or `postmaster@`
+- A `message/delivery-status` part
+- An attached original message, together with a subject that mentions a failure
+- A subject used by common mail servers, such as `Mail delivery failed` or `Delivery Status Notification`
+- An `Undeliverable:` subject with an `Auto-Submitted` header, as Exchange sends it
 
-### Send an Email
+### Which Bounces Are Reported
 
-Send an email and capture the Message-ID:
+`messageBounce` is sent only when all of these are found:
 
-```bash
-curl -XPOST "https://emailengine.example.com/v1/account/john@example.com/submit" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "to": {
-      "address": "unknown@ethereal.email"
-    },
-    "subject": "Test message",
-    "text": "This email should bounce!"
-  }'
-```
+- The delivery has failed for good. The report says so with the action `failed`, or the bounce is recognized from its text
+- The address of the recipient that failed
+- The `Message-ID` of the original message
 
-Response includes the Message-ID needed to track bounces:
+A bounce that lacks one of them is logged and not reported. A report about a delayed or a completed delivery is not a bounce: in the Inbox it becomes the [`deliveryReport`](/docs/webhooks/messagenew) of the `messageNew` event. Before v2.82.0 a report with another action could also produce a `messageBounce`.
 
-```json
-{
-  "response": "Queued for delivery",
-  "messageId": "<3e013ba5-3bd2-a5f6-b102-5997c7d4d843@example.com>",
-  "sendAt": "2024-10-13T12:10:34.845Z",
-  "queueId": "183cc1a89ddfe365bbb"
-}
-```
+EmailEngine does not rewrite the sender address of your messages ([VERP](https://en.wikipedia.org/wiki/Variable_envelope_return_path)). If you set an [envelope sender](/docs/sending/basic-sending#smtp-envelope) that leads to another mailbox, the bounces arrive there.
 
-**Save this `messageId` value** - you'll need it to correlate bounce notifications.
-
-### Receive Bounce Webhook
-
-When the email bounces, EmailEngine sends a `messageBounce` webhook:
+## The Bounce Webhook
 
 ```json
 {
@@ -179,7 +78,7 @@ When the email bounces, EmailEngine sends a `messageBounce` webhook:
       "to": ["unknown@ethereal.email"],
       "subject": ["Test message"],
       "message-id": ["<3e013ba5-3bd2-a5f6-b102-5997c7d4d843@example.com>"],
-      "date": ["Wed, 12 Oct 2022 12:10:34 +0000"]
+      "date": ["Sun, 13 Oct 2024 12:10:34 +0000"]
     }
   }
 }
@@ -195,24 +94,24 @@ When the email bounces, EmailEngine sends a `messageBounce` webhook:
 | `response.message` | Error message from receiving server |
 | `response.status` | Enhanced status code (e.g., `5.1.1`) |
 | `response.source` | The diagnostic type from the report's `Diagnostic-Code:` field, usually `smtp`. Absent when the bounce was parsed from message text |
-| `response.category` | ML-classified bounce category (see below) |
+| `response.category` | The kind of failure, see [Classification](#classification) |
 | `response.recommendedAction` | Suggested action to take |
 | `response.blocklist` | Blocklist details if applicable |
 | `response.retryAfter` | Suggested retry delay in seconds |
 | `mta` | Hostname of the server that reported the failure, lowercased: `Remote-MTA`, or `Reporting-MTA` when the report carries no remote one |
-| `queueId` | Queue ID from the sending MTA (`X-Postfix-Queue-Id`) |
+| `queueId` | Queue ID of the mail server that sent the bounce (`X-Postfix-Queue-Id`), not the `queueId` of EmailEngine |
 | `messageId` | Message-ID of the original sent email |
 | `messageHeaders` | Headers of the original message when the report quoted them back, otherwise `null` |
 
-The webhook is sent only when the report yields a `failed` action together with both `recipient` and `messageId`; a bounce EmailEngine cannot tie to a sent message is logged but not reported. The `category`, `recommendedAction`, `blocklist` and `retryAfter` fields are added by the classifier described below and are absent when classification fails. The [messageBounce webhook reference](/docs/webhooks/messagebounce) is the complete field list.
+The classification fields `category`, `recommendedAction`, `blocklist` and `retryAfter` are described [below](#classification). They are left out when classification fails. The [webhook reference](/docs/webhooks/messagebounce) has the complete payload.
 
-## Recognizing a Bounce Message in the API
+## The Bounce Message Itself
 
 The bounce itself is an ordinary message in the mailbox. When EmailEngine processes it, the `messageNew` event for it carries `isBounce: true` and `relatedMessageId`, the Message-ID of the message that bounced. Since EmailEngine v2.81.2 the message details endpoint reports the same two fields:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/john@example.com/message/AAAADAAAByc" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -242,122 +141,41 @@ The fields are decided when the message is fetched, from its content, with the s
 Up to EmailEngine v2.81.1, a sent message on an IMAP account carried a `bounces` array in listings, in message details and in its `messageNew` payload, listing the bounces recorded against its Message-ID. The store behind it was never trimmed, so v2.81.2 removed the field and sweeps the stored records on first start. The `messageBounce` webhook is the record of a bounce; keep it in your own storage keyed by `messageId`.
 :::
 
-## Handling Bounces in Your Application
+## Classification
 
-Bounce handling comes down to correlating two events that can arrive minutes or hours apart:
+Since v2.60.0 EmailEngine classifies the server's error text with a machine learning model that is part of EmailEngine ([`@postalsys/bounce-classifier`](https://github.com/postalsys/bounce-classifier)). Nothing is sent to an outside service. If the classification fails, the bounce is reported without it.
 
-1. **When you send**, store the `messageId` returned by the submit endpoint against whatever your application calls a recipient - a contact row, a campaign entry, a support ticket.
-2. **When a `messageBounce` webhook arrives**, look up that same value in `data.messageId` and act on the record you find.
+### Categories
 
-EmailEngine does not use [VERP](https://en.wikipedia.org/wiki/Variable_envelope_return_path) return paths, so the Message-ID is the join key. It survives the round trip because the bouncing MTA quotes the original headers back, and EmailEngine reads them out of the bounce report.
-
-```javascript
-// 1. On send: remember which recipient this Message-ID belongs to
-const res = await fetch(`${EE_URL}/v1/account/${account}/submit`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ to: { address: recipient }, subject, text })
-});
-const { messageId } = await res.json();
-await db.sentMessages.insert({ messageId, recipient });
-
-// 2. On webhook: resolve it back
-app.post('/webhooks', async (req, res) => {
-  res.sendStatus(200); // acknowledge first, process afterwards
-
-  if (req.body.event !== 'messageBounce') return;
-
-  const { messageId, recipient, response } = req.body.data;
-  const sent = await db.sentMessages.findOne({ messageId });
-
-  await recordBounce(sent?.recipient || recipient, response);
-});
-```
-
-Acknowledge the webhook before doing the work. A delivery that fails or exceeds the per-attempt timeout is retried with exponential backoff, 10 attempts in all by default (the `webhooksDeliveryAttempts` and `webhooksRetryDelay` settings under **Configuration > Webhooks** change this since EmailEngine v2.86.0), so a slow handler turns one bounce into several deliveries of the same event. Make `recordBounce()` idempotent.
-
-What `recordBounce()` should do depends on *why* the message bounced, which is what the classification below tells you.
-
-## SMTP Status Codes
-
-Understanding SMTP status codes helps interpret bounces:
-
-### 5.x.x - Permanent Failures (Hard Bounces)
-
-| Code | Description |
-|------|-------------|
-| 5.1.1 | Bad destination mailbox address (user unknown) |
-| 5.1.2 | Bad destination system address (domain not found) |
-| 5.2.1 | Mailbox disabled, not accepting messages |
-| 5.2.2 | Mailbox full |
-| 5.4.4 | Unable to route (no DNS records) |
-| 5.7.1 | Delivery not authorized, message refused |
-
-### 4.x.x - Temporary Failures (Soft Bounces)
-
-| Code | Description |
-|------|-------------|
-| 4.2.1 | Mailbox temporarily unavailable |
-| 4.2.2 | Mailbox full (temporary - might clear space) |
-| 4.4.1 | Connection timed out |
-| 4.7.1 | Delivery temporarily suspended (greylisting) |
-
-### Common Bounce Messages
-
-```
-# Hard bounces
-550 5.1.1 User unknown
-550 5.1.2 Host or domain name not found
-550 5.2.1 Mailbox disabled
-550 5.2.2 Mailbox full
-550 5.7.1 Message rejected due to content
-
-# Soft bounces
-450 4.2.1 Mailbox temporarily unavailable
-452 4.2.2 Mailbox full
-451 4.4.1 Connection timeout
-450 4.7.1 Greylisting in effect
-```
-
-## ML-Powered Bounce Classification
-
-Since v2.60.0, EmailEngine classifies the server's error text with a bundled machine learning model ([`@postalsys/bounce-classifier`](https://github.com/postalsys/bounce-classifier)), going beyond the hard/soft distinction. The classification runs in the main EmailEngine process, and the worker that found the bounce waits at most two minutes for it; if it fails or times out, the bounce is reported without the classifier fields.
-
-### Classification Categories
-
-The `response.category` field provides one of these classifications:
-
-| Category | Description | Recommended Action |
+| `response.category` | Meaning | `response.recommendedAction` |
 |----------|-------------|-------------------|
-| `user_unknown` | Recipient email address does not exist | Remove from mailing list |
-| `invalid_address` | Bad email syntax or domain not found | Remove from mailing list |
-| `mailbox_disabled` | Account suspended or disabled | Remove from mailing list |
-| `mailbox_full` | Over quota, storage exceeded | Retry later |
-| `greylisting` | Temporary rejection, retry later | Retry after delay |
-| `rate_limited` | Too many connections or messages | Retry after delay |
-| `server_error` | Timeout or connection failed | Retry later |
-| `ip_blacklisted` | Sender IP on a blocklist (RBL) | Use different sending IP |
-| `domain_blacklisted` | Sender domain on a blocklist | Fix DNS/authentication |
-| `auth_failure` | DMARC, SPF, or DKIM failure | Fix email authentication |
-| `relay_denied` | Relaying not permitted | Fix mail server config |
-| `spam_blocked` | Message detected as spam | Review email content |
-| `policy_blocked` | Local policy rejection | Review and contact admin |
-| `virus_detected` | Infected content detected | Remove malicious content |
-| `geo_blocked` | Geographic/country-based rejection | Use different sending IP |
-| `unknown` | Unclassified bounce type | Review manually |
+| `user_unknown` | Recipient email address does not exist | `remove` |
+| `invalid_address` | Bad email syntax or domain not found | `remove` |
+| `mailbox_disabled` | Account suspended or disabled | `remove` |
+| `mailbox_full` | Over quota, storage exceeded | `retry` |
+| `greylisting` | Temporary rejection, retry later | `retry` |
+| `rate_limited` | Too many connections or messages | `retry` |
+| `server_error` | Timeout or connection failed | `retry` |
+| `ip_blacklisted` | Sender IP on a blocklist (RBL) | `retry_different_ip` |
+| `domain_blacklisted` | Sender domain on a blocklist | `fix_configuration` |
+| `auth_failure` | DMARC, SPF, or DKIM failure | `fix_configuration` |
+| `relay_denied` | Relaying not permitted | `fix_configuration` |
+| `spam_blocked` | Message detected as spam | `review` |
+| `policy_blocked` | Local policy rejection | `review` |
+| `virus_detected` | Infected content detected | `remove_content` |
+| `geo_blocked` | Geographic/country-based rejection | `retry_different_ip` |
+| `unknown` | Unclassified bounce type | `review` |
 
 ### Recommended Actions
 
-The `response.recommendedAction` field tells you how to handle the bounce:
-
-| Action | Description | When Used |
-|--------|-------------|-----------|
-| `remove` | Remove email from all mailing lists | Invalid addresses, disabled accounts |
-| `retry` | Retry delivery after a delay | Temporary issues like greylisting, rate limits |
-| `review` | Manual review required | Spam blocks, policy rejections |
-| `fix_configuration` | Fix sender configuration | Authentication failures, relay issues |
-| `retry_different_ip` | Retry from another IP address | IP blocklist issues |
-| `remove_content` | Remove problematic content | Virus detection |
+| `response.recommendedAction` | What to do |
+|--------|-------------|
+| `remove` | Stop sending to the address, for example by adding it to a [suppression list](/docs/sending/deliverability/suppression-lists#feed-bounces-into-a-list) |
+| `retry` | Submit the message again later. EmailEngine does not do that for a bounced message |
+| `retry_different_ip` | Send from another IP address, for example through a [gateway](/docs/sending/smtp-gateways) |
+| `fix_configuration` | Correct the sender's setup, such as SPF, DKIM or DMARC. A [delivery test](/docs/sending/deliverability/email-authentication-testing) shows what fails |
+| `remove_content` | Remove the content that was detected as harmful |
+| `review` | Look at the error text yourself |
 
 ### Blocklist Detection
 
@@ -394,9 +212,49 @@ When bounce messages contain timing hints (e.g., "try again in 5 minutes"), the 
 }
 ```
 
-### Acting on the Classification
+## Handling Bounces in Your Application
 
-Branch on `recommendedAction` rather than on `category`. The action set is small and stable, while categories are added as the classifier learns new bounce shapes, and an unrecognized category would otherwise fall through your logic silently.
+The `Message-ID` ties a bounce to the message you sent:
+
+1. When you submit a message, store the `messageId` of the response together with the recipient.
+2. When `messageSent` arrives with another `messageId`, store that one. Some servers [replace the Message-ID](/docs/sending/threading/sending-threaded#message-id-rewriting-by-mail-servers).
+3. When `messageBounce` arrives, look up its `messageId`, and act on its `recommendedAction`.
+
+```javascript
+// 1. On send: remember which recipient this Message-ID belongs to
+const res = await fetch(`${EE_URL}/v1/account/${account}/submit`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ to: { address: recipient }, subject, text })
+});
+const { messageId, queueId } = await res.json();
+await db.sentMessages.insert({ messageId, queueId, recipient });
+
+app.post('/webhooks', async (req, res) => {
+  const { event, data } = req.body;
+
+  try {
+    if (event === 'messageSent') {
+      // 2. The server may have replaced the Message-ID
+      await db.sentMessages.update({ queueId: data.queueId }, { messageId: data.messageId });
+    } else if (event === 'messageBounce') {
+      // 3. Resolve the bounce back to the message
+      const sent = await db.sentMessages.findOne({ messageId: data.messageId });
+      await recordBounce(sent?.recipient || data.recipient, data.response);
+    }
+    res.sendStatus(200);
+  } catch (err) {
+    // Not handled, so let EmailEngine deliver the event again
+    res.sendStatus(500);
+  }
+});
+```
+
+`db` and the functions called in `recordBounce()` below stand for your own code. A webhook that is not answered with a `2xx` status in time is [delivered again](/docs/webhooks/overview#delivery-and-retries), so `recordBounce()` has to give the same result when it runs twice.
+
+### Acting on a Bounce
+
+Decide by `recommendedAction` rather than by `category`: there are fewer actions, and a new category does not need a change in your code.
 
 <Tabs>
 <TabItem value="nodejs" label="Node.js" default>
@@ -467,8 +325,24 @@ def record_bounce(recipient, response=None):
 </Tabs>
 
 :::caution[Classification is advisory]
-`category` and `recommendedAction` come from a machine learning model reading the server's error text, and they are absent entirely if classification fails. Always default to a review path, and never delete a contact on a single `remove` without also checking `response.status` for a `5.x.x` code if the record matters.
+The classification is a judgement made from the server's error text, and it can be missing. Fall back to a manual review, and look at `response.status` as well before you delete a contact.
 :::
+
+## Status Codes
+
+`response.status` holds the enhanced status code of the server, when it gave one. Codes that start with `5` stand for permanent failures and codes that start with `4` for temporary ones. A bounce can carry a `4` code as well: the mail server retried the delivery until it gave up.
+
+| Code | Meaning |
+|------|---------|
+| `5.1.1` | The mailbox does not exist |
+| `5.1.2` | The domain does not exist |
+| `5.2.1` | The mailbox is disabled |
+| `5.2.2`, `4.2.2` | The mailbox is full |
+| `5.4.4` | The domain has no route for mail |
+| `5.7.1` | The message was refused by a policy, for example as spam |
+| `4.2.1` | The mailbox is temporarily unavailable, or receives mail too fast |
+| `4.4.1` | The connection timed out |
+| `4.7.1` | The message was put off for now, for example by greylisting |
 
 ## See Also
 

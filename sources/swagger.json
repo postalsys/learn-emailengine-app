@@ -15811,7 +15811,7 @@
           "version": {
             "type": "string",
             "description": "EmailEngine version number",
-            "example": "2.98.0"
+            "example": "2.99.0"
           },
           "license": {
             "type": "string",

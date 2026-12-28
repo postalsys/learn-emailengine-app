@@ -13,11 +13,18 @@ The `authenticationError` webhook event is triggered when EmailEngine fails to a
 The `authenticationError` event fires when a credential is refused:
 
 - An IMAP server refuses the login
-- The provider refuses to renew an OAuth2 access token from the stored refresh token (IMAP accounts that authenticate with OAuth2)
-- The Gmail API or Microsoft Graph rejects the access token, or refuses to issue one
+- The provider refuses to renew the account's OAuth2 access token, whether the account uses IMAP, the Gmail API or Microsoft Graph
+- The Gmail API or Microsoft Graph rejects the access token
 - An [external authentication server](/docs/accounts/authentication-server) refuses to return credentials for the account
 
-A failure that is the service's rather than the credential's is not an authentication error. Since EmailEngine 2.80.0 a token endpoint or authentication server that cannot be reached, or that answers 408, 429 or a 5xx status, is retried instead: an IMAP account reports it as [`connectError`](/docs/webhooks/connecterror), a Gmail API or Microsoft Graph account retries without a webhook. Since 2.80.1 the same applies to an IMAP server that could not serve the login, a `NO` carrying one of the RFC 5530 codes `UNAVAILABLE`, `SERVERBUG`, `INUSE` or `LIMIT`, or Exchange Online's `User is authenticated but not connected.`; those are reported as `connectError` too. Before those releases every one of them produced this event, followed by [`authenticationSuccess`](/docs/webhooks/authenticationsuccess) once the service recovered.
+A failure that is the service's rather than the credential's is not an authentication error, and is retried instead:
+
+| Failure | Reported as | Since |
+|---------|-------------|-------|
+| The token endpoint or the authentication server cannot be reached, or answers 408, 429 or a 5xx status | [`connectError`](/docs/webhooks/connecterror) for an IMAP account, nothing for a Gmail API or Microsoft Graph account | 2.80.0 |
+| The IMAP server cannot serve the login: a `NO` with one of the RFC 5530 codes `UNAVAILABLE`, `SERVERBUG`, `INUSE` or `LIMIT`, or Exchange Online's `User is authenticated but not connected.` | `connectError` | 2.80.1 |
+
+Earlier releases sent this event for each of them, followed by [`authenticationSuccess`](/docs/webhooks/authenticationsuccess) once the service recovered.
 
 EmailEngine reports the **first occurrence** of a failure and suppresses repeats. A run of identical failures produces one webhook, followed by a second one only if the account is still failing when it is [switched off](#parked-after-repeated-failures). See [Webhook Deduplication](#webhook-deduplication) for the exact rule.
 
@@ -37,29 +44,31 @@ EmailEngine reports the **first occurrence** of a failure and suppresses repeats
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `response` | string | No | The error text: the IMAP server's response line, the provider's error message, or for a token renewal a summary in the form `Token request failed for gmail (refresh_token, HTTP 400): invalid_grant - Token has been expired or revoked.`. Missing only when an IMAP server rejected the login without any text |
+| `response` | string | No | The error text: the IMAP server's response line as received, with its command tag and response code, the provider's error message, or for a token renewal a summary in the form `Token request failed for gmail (refresh_token, HTTP 400): invalid_grant - Token has been expired or revoked.`. Missing when the server or the API gave no text |
 | `serverResponseCode` | string | No | Code identifying the failure. Either a response code from the IMAP server or one of EmailEngine's own codes listed below. Missing when the IMAP server sent no response code |
-| `tokenRequest` | object | No | Details of the failed token request. Only present with `serverResponseCode: "OauthRenewError"` |
+| `tokenRequest` | object | No | Details of the failed token request, with `serverResponseCode` set to `OauthRenewError` or, since v2.96.0, `TokenGenerationError` |
 
 There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id` request header. See [Delivery and Retries](/docs/webhooks/overview#delivery-and-retries).
 
 ### Token Request Object (`tokenRequest`)
 
-When an OAuth2 token renewal for an IMAP account fails, the request that failed is described here:
+When an OAuth2 token renewal fails, the request that failed is described here. Fields that do not apply are left out. Before v2.96.0 only IMAP accounts reported it; a Gmail API or Microsoft Graph account sent the `TokenGenerationError` code alone.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `url` | string | Token endpoint the request went to |
 | `method` | string | HTTP method, `post` |
-| `grant` | string | OAuth2 grant type, `refresh_token` for a renewal |
-| `provider` | string | OAuth2 provider of the application, for example `gmail`, `outlook` or `mailRu` |
+| `grant` | string | OAuth2 grant type: `refresh_token`, or `client_credentials` for an [Outlook application with application access](/docs/accounts/microsoft-365/outlook-client-credentials) |
+| `provider` | string | OAuth2 provider of the application, for example `gmail`, `gmailService`, `outlook` or `mailRu` |
 | `status` | number | HTTP status code from the token endpoint |
-| `clientId` | string | OAuth2 client ID of the application, unmasked |
+| `clientId` | string | OAuth2 client ID of the application |
 | `scopes` | array | OAuth2 scopes the application is configured with |
 | `response` | object | The token endpoint's JSON response body, typically with `error` and `error_description` |
 | `authority` | string | Microsoft only: the tenant or authority the request was made against |
-| `clientSecret` | string | Only when the provider's error mentions the client secret: the first eight characters of the configured secret followed by its length, so a rotated secret can be recognized without exposing it |
-| `flag` | object | Only when the response matched a condition EmailEngine recognizes, such as an API that is not enabled or insufficient scopes: `message`, `code` and, when the provider offers one, a `url` to fix it. The same flag is shown on the OAuth2 application page |
+| `googleProjectId` | string | Google only: the Cloud project of the application, when it is configured |
+| `serviceClient`, `serviceClientEmail`, `signer` | string | Google service accounts only: the service account the token was requested for, and how the request was signed |
+| `flag` | object | A problem with the OAuth2 application that EmailEngine recognized in the response, such as an API that is not enabled: `message`, `code` and, when there is a page to fix it on, `url`. The same flag is shown on the application's page |
+| `userFlag` | object | Set when the provider answered `invalid_grant`, which means that this account's authorization is gone: `message`, `description` and, for Microsoft, `code`. The account page shows it as well |
 
 ## Server Response Codes
 
@@ -67,9 +76,9 @@ When an OAuth2 token renewal for an IMAP account fails, the request that failed 
 
 | Code | Account type | Description |
 |------|--------------|-------------|
-| `OauthRenewError` | IMAP with OAuth2 | The provider refused to renew the access token from the stored refresh token, with a 4xx status other than 408 or 429. `tokenRequest` carries the details |
+| `OauthRenewError` | IMAP with OAuth2 | The provider refused to renew the access token, with a 4xx status other than 408 or 429. `tokenRequest` carries the details |
 | `ApiRequestError` | Gmail API, Microsoft Graph | The provider rejected the access token when EmailEngine fetched the account profile |
-| `TokenGenerationError` | Gmail API, Microsoft Graph | The provider refused to issue an access token |
+| `TokenGenerationError` | Gmail API, Microsoft Graph | The same refusal on an API account. `tokenRequest` carries the details since v2.96.0 |
 | `HTTPRequestError` | Any, with an authentication server | The [authentication server](/docs/accounts/authentication-server) refused to return credentials for the account: a 4xx status other than 408 or 429, or a response that could not be used |
 
 For an IMAP login failure the code is whatever the server sent in its response, if it sent one. The values are defined by RFC 5530 and the server, not by EmailEngine. Ones you will see:
@@ -91,10 +100,10 @@ A server that sends a bare `NO` without a response code produces a payload with 
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T14:30:00.000Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "authenticationError",
   "data": {
-    "response": "Invalid credentials (Failure)",
+    "response": "3 NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)",
     "serverResponseCode": "AUTHENTICATIONFAILED"
   }
 }
@@ -102,13 +111,13 @@ A server that sends a bare `NO` without a response code produces a payload with 
 
 ## Example Payload (OAuth2 Token Renewal)
 
-An IMAP account whose stored Google refresh token has been revoked:
+An IMAP account whose stored Google refresh token has been revoked. A Gmail API account reports the same failure with `serverResponseCode` set to `TokenGenerationError`:
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "gmail-user456",
-  "date": "2025-10-17T15:45:00.000Z",
+  "date": "2026-12-15T11:45:00.000Z",
   "event": "authenticationError",
   "data": {
     "response": "Token request failed for gmail (refresh_token, HTTP 400): invalid_grant - Token has been expired or revoked.",
@@ -126,6 +135,10 @@ An IMAP account whose stored Google refresh token has been revoked:
       "response": {
         "error": "invalid_grant",
         "error_description": "Token has been expired or revoked."
+      },
+      "userFlag": {
+        "message": "Failed to renew the access token for the user",
+        "description": "Refresh token has expired or been revoked."
       }
     }
   }
@@ -134,13 +147,13 @@ An IMAP account whose stored Google refresh token has been revoked:
 
 ## Example Payload (API Request Error)
 
-For Gmail API or Microsoft Graph API accounts:
+A Microsoft Graph account whose access token was rejected:
 
 ```json
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "outlook-user789",
-  "date": "2025-10-17T16:20:00.000Z",
+  "date": "2026-12-15T12:20:00.000Z",
   "event": "authenticationError",
   "data": {
     "response": "The access token has expired or is not yet valid.",
@@ -185,39 +198,40 @@ async function handleAuthenticationError(event) {
 
 An account that keeps failing authentication is eventually stopped rather than retried forever. Once the first error in the current run is older than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) (3 days by default), EmailEngine sets `imap.disabled` on the account, records the reason as its last error, and closes the connection. That protects the mail server from a pointless login loop, and the provider's token endpoint from a refresh loop for a grant that has been revoked.
 
-This covers every account type, including Gmail API and Microsoft Graph accounts, which carry no other IMAP settings. Before EmailEngine 2.79.3 it only reached accounts with stored IMAP settings, so a revoked OAuth2 grant was retried indefinitely. Upgrading an instance that has collected such accounts switches every one already past the threshold off on its next failed refresh, so expect a burst of `authenticationError` events shortly after the restart onto 2.79.3 or later, one per account, and a matching drop in token-endpoint traffic.
+This covers every account type, including Gmail API and Microsoft Graph accounts. Before EmailEngine 2.79.3 it only reached accounts with stored IMAP settings, so a revoked OAuth2 grant was retried indefinitely; the first restart onto a newer release switches off every such account on its next failed refresh and sends one event for each.
 
-EmailEngine sends a webhook for the switch-off even though the error itself has not changed, so a second `authenticationError` arriving for an account that has been failing for days is the account going offline. The payload is the same error as before, with nothing in it to mark the difference. The account is what changed. Since 2.79.4, [Get Account](/docs/api/get-v-1-account-account) reports it:
+A delegated account, a shared mailbox that borrows another account's OAuth2 grant, is not switched off itself. The failures are the owner's, so the owner is what gets switched off, and re-authorizing it brings the shared mailboxes back with it (since v2.79.5).
 
-- `authFailureDisabledAt` is the time syncing was switched off, and absent for every other account. It is read-only. `imap.disabled` is also the operator's own [send-only switch](/docs/accounts/managing-accounts#disabling-and-enabling-accounts), so this field is what tells an automatic disable from a deliberate one
-- `state` is `unset`, the same state as an account with no IMAP or OAuth2 configuration at all
-- `lastError.description` reads "IMAP was disabled for the account due to exceeding the authentication error threshold"
+EmailEngine sends a webhook for the switch-off even though the error itself has not changed, so a second `authenticationError` for an account that has been failing for days means the account went offline. The payload is the same error as before, with nothing in it to mark the difference. [Get Account](/docs/api/get-v-1-account-account) reports what changed:
+
+| Field | Value on a switched-off account |
+|-------|--------------------------------|
+| `authFailureDisabledAt` | Time syncing was switched off (since v2.79.4). Absent for every other account, which tells an automatic switch-off from the operator's own [send-only switch](/docs/accounts/managing-accounts#disabling-and-enabling-accounts), as both set `imap.disabled` |
+| `state` | `unset`, the same state as an account with no IMAP or OAuth2 configuration at all |
+| `lastError.description` | "IMAP was disabled for the account due to exceeding the authentication error threshold" |
+
+A handler that has to tell the two apart checks the account first:
 
 ```javascript
-async function handleAuthenticationError(event) {
-  const { account, data } = event;
+async function isSwitchedOff(account) {
+  const response = await fetch(
+    `https://emailengine.example.com/v1/account/${encodeURIComponent(account)}`,
+    { headers: { Authorization: `Bearer ${process.env.EE_TOKEN}` } }
+  );
+  const accountData = await response.json();
 
-  const accountData = await ee(`/v1/account/${account}`);
-  if (accountData.authFailureDisabledAt) {
-    // Switched off. Nothing reconnects it until it is re-authorized or resumed
-    await escalate(account, data.response, accountData.authFailureDisabledAt);
-    return;
-  }
-
-  await notifyUser(account, data);
+  // Set only when EmailEngine switched the account off. Nothing reconnects it
+  // until it is re-authorized or resumed
+  return !!accountData.authFailureDisabledAt;
 }
 ```
 
-Accounts that 2.79.3 switched off before `authFailureDisabledAt` existed carry no marker, so 2.79.4 cannot tell them from a deliberate disable and re-authorizing them lifts nothing. 2.79.5 runs a one-time backfill at startup that marks the OAuth2 accounts in that situation, after which they recover through the same paths as any other parked account. The recorded `authFailureDisabledAt` is then the time of that startup, not the time the account stopped syncing. Password accounts are not backfilled: their IMAP settings card still has the "Disable IMAP" checkbox, which clears the flag directly.
-
-Delegated accounts, the shared mailboxes that borrow another account's OAuth2 grant, are switched off together with that account in 2.79.3 and 2.79.4, and re-authorizing the owner lifts only the owner. Since 2.79.5 a delegated account is not parked at all: the failures are the owner's, so the owner is what gets switched off, and re-authorizing it brings the shared mailboxes back with it.
-
 ### Re-authenticating an Account
 
-Supplying working credentials lifts the switch-off and reconnects the account. Since 2.79.4 this happens on every path that carries new credentials, without a separate step to clear `imap.disabled`:
+Supplying working credentials lifts the switch-off and reconnects the account, without a separate step to clear `imap.disabled`:
 
-- **Re-authorizing an OAuth2 account** through the [hosted authentication form](/docs/accounts/hosted-authentication), the "Re-authenticate" button on its admin page, or a [`POST /v1/account`](/docs/api/post-v-1-account) with a fresh `oauth2` block for the existing account ID. The admin page button did nothing in 2.79.9, which is the release that introduced the Content-Security-Policy headers; 2.80.0 fixed it
-- **Saving new IMAP settings** for a password account with [`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account). The `imap` object you send replaces the stored one, so it carries no `disabled` flag unless you add one. Since 2.79.5 a partial update that changes `imap.auth` lifts the switch-off as well; in 2.79.4 itself a partial update needs `"disabled": false` next to the new password:
+- **Re-authorizing an OAuth2 account** through the [hosted authentication form](/docs/accounts/hosted-authentication), the "Re-authenticate" button on its admin page, or a [`POST /v1/account`](/docs/api/post-v-1-account) with a fresh `oauth2` block for the existing account ID. Since v2.96.0 a new `refreshToken` is enough; earlier releases reconnected only when the block carried a new `accessToken`
+- **Saving new IMAP settings** for a password account with [`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account). The `imap` object you send replaces the stored one, so it carries no `disabled` flag unless you add one. A partial update that changes `imap.auth` lifts the switch-off as well:
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/user123" \
@@ -244,7 +258,7 @@ An explicit `{"imap": {"partial": true, "disabled": false}}` still works and is 
 
 ## Webhook Deduplication
 
-EmailEngine stores the last error for each account and compares each new failure against it:
+EmailEngine stores the last error for each account, readable as `lastError` on [Get Account](/docs/api/get-v-1-account-account), and compares each new failure against it. By the time the webhook arrives, `state` and `lastError` already hold the failure it reports:
 
 1. **First occurrence** - Reported at once, and the stored error is set
 2. **Same code** - A failure with the same `serverResponseCode` as the stored error is treated as a repeat and not reported, even if `response` differs. A server that varies its message from attempt to attempt therefore produces one webhook

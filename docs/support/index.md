@@ -6,42 +6,32 @@ sidebar_position: 0
 
 # Support
 
-How to get help with EmailEngine, and what to include when you ask.
+| You have | Use |
+| --- | --- |
+| A question about how EmailEngine works | This documentation, or the EmailEngine AI assistant: the **Ask AI** button on this site and on [emailengine.app/support](https://emailengine.app/support) |
+| A problem with an instance licensed under Starter or Business | Email to [support@postalsys.com](mailto:support@postalsys.com) |
+| A question about your account, billing or license key, on any plan | Email to [support@postalsys.com](mailto:support@postalsys.com) |
+| A reproducible bug | [GitHub Issues](https://github.com/postalsys/emailengine/issues). The tracker is not actively monitored, so send questions and requests by email |
 
-## Contact Support
+On the Developer plan, the AI assistant is the support channel for questions about EmailEngine. [Licensing](/docs/licensing#plans) compares the plans.
 
-**Email:** [support@postalsys.com](mailto:support@postalsys.com)
+## Before You Write
 
-**Support options:** [emailengine.app/support](https://emailengine.app/support)
+1. Check whether the problem is covered in [Troubleshooting](/docs/troubleshooting), or in [Account troubleshooting](/docs/accounts/troubleshooting) when it affects one account
+2. Look up the code of an API error in [Error codes](/docs/api-reference/error-codes)
+3. Read the [release notes](https://github.com/postalsys/emailengine/blob/master/CHANGELOG.md): the problem may be fixed in a newer version
 
-Include your EmailEngine version, the account type involved, and the relevant log lines. [Information to collect](/docs/troubleshooting#information-to-collect) lists what makes a report answerable.
+Then include the EmailEngine version, the type of the account, the exact error and the log lines around it. [Information to collect](/docs/troubleshooting#information-to-collect) has the full list and the commands. Remove passwords, tokens and the license key first.
 
-Support is provided by the developer of EmailEngine. The [license agreement](https://github.com/postalsys/emailengine/blob/master/LICENSE_EMAILENGINE.txt) does not guarantee support or a response time, and running, maintaining, and operating an EmailEngine instance is the licensee's responsibility.
+## What Support Covers
 
-## Channels
+EmailEngine is supported by its developers. The [license agreement](https://github.com/postalsys/emailengine/blob/master/LICENSE_EMAILENGINE.txt) guarantees neither support nor a response time. Running and maintaining an instance is the responsibility of the licensee.
 
-- **Email** at the address above, for questions about an instance licensed under Starter or Business, and for account, billing and license questions on any plan
-- **The EmailEngine AI assistant**, the **Ask AI** button on this site and on [emailengine.app/support](https://emailengine.app/support), for questions about EmailEngine itself. On the Developer plan this is the support channel for EmailEngine questions
-- **[GitHub Issues](https://github.com/postalsys/emailengine/issues)** for reproducible bugs only. The issue tracker is not actively monitored, so questions and requests go to the email address above
-- **[Documentation](/docs)** at learn.emailengine.app, the reference for every feature
-- **[Release notes](https://github.com/postalsys/emailengine/blob/master/CHANGELOG.md)** for what changed in each version
-
-## What a Subscription Covers
-
-A subscription covers every version of EmailEngine and every update released during the subscription period. The features are the same on the trial and on every plan; what differs is the limits the license key carries: Business has none, Starter caps each server at 25 email accounts on up to 6 servers, and the Developer plan caps one server at 5 accounts and adds further limits. Support is by email on Starter and Business, and through the AI assistant on the Developer plan. See [Licensing](/docs/licensing#plans) for the plans.
-
-## Self-Help Resources
-
-Before contacting support, check:
-
-- **[Troubleshooting](/docs/troubleshooting)** - Startup, webhook, performance, and sync problems
-- **[Account troubleshooting](/docs/accounts/troubleshooting)** - Connection, authentication, and sync failures for one account
-- **[Error codes](/docs/api-reference/error-codes)** - What an error in an API response means
-- **[GitHub Issues](https://github.com/postalsys/emailengine/issues)** - Whether a bug is already known
+A subscription covers every version of EmailEngine, including the updates released while it runs. Bug fixes are released in new versions only.
 
 ## See Also
 
-- [Licensing and privacy](/docs/licensing) - What a subscription covers, and what leaves your server
+- [Licensing](/docs/licensing) - What each plan includes, and what leaves your server
 - [Security FAQ](/docs/support/security-faq) - Where credentials live and how they are protected
 - [Logging](/docs/advanced/logging) - Collecting the logs a bug report should carry
 - [Monitoring](/docs/advanced/monitoring) - Health checks worth running before reporting a problem

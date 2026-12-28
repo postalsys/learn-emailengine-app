@@ -6,100 +6,94 @@ description: Setting up email accounts using standard IMAP and SMTP protocols
 
 # Generic IMAP/SMTP Accounts
 
-This guide covers setting up email accounts using standard IMAP and SMTP protocols. This method works with virtually any email provider that supports these protocols, including self-hosted mail servers, regional providers, and services not covered by specific OAuth2 integrations.
+This page covers accounts that connect with a username and a password over IMAP (for reading) and SMTP (for sending). They work with any standard mail server, from a self-hosted Dovecot to most of the large providers. It also documents the connection settings that OAuth2 accounts share, such as the proxy and the IDLE interval.
 
-:::warning[Credential Storage]
-When you add IMAP/SMTP accounts, EmailEngine stores the provided passwords in Redis. By default, these are stored in cleartext. For production deployments, configure `EENGINE_SECRET` to enable encryption **before** adding accounts. [Learn more](/docs/support/security-faq)
+Two providers are different:
+
+- **Outlook.com, Hotmail and Microsoft 365** do not accept a password over IMAP. Use [OAuth2](./microsoft-365/outlook-365)
+- **Gmail** accepts only an app password. For the mailboxes of other people, use [OAuth2](./gmail/gmail-imap)
+
+:::warning[Credential storage]
+EmailEngine stores the passwords in Redis, in cleartext unless `EENGINE_SECRET` is set. Set it before you add accounts to a production instance. See [Encryption](/docs/deployment/encryption).
 :::
 
-## Overview
+## Adding an Account
 
-IMAP (Internet Message Access Protocol) and SMTP (Simple Mail Transfer Protocol) are the standard protocols for email:
+Register the account with [`POST /v1/account`](/docs/api/post-v-1-account):
 
-- **IMAP**: Used for reading and managing emails
-- **SMTP**: Used for sending emails
+```bash
+curl -X POST https://emailengine.example.com/v1/account \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "account": "user123",
+    "name": "John Doe",
+    "email": "john@example.com",
+    "imap": {
+      "host": "imap.example.com",
+      "port": 993,
+      "secure": true,
+      "auth": {
+        "user": "john@example.com",
+        "pass": "password123"
+      }
+    },
+    "smtp": {
+      "host": "smtp.example.com",
+      "port": 465,
+      "secure": true,
+      "auth": {
+        "user": "john@example.com",
+        "pass": "password123"
+      }
+    }
+  }'
+```
 
-Unlike OAuth2-based setups, IMAP/SMTP accounts require direct credentials (username and password or app-specific passwords).
+Leave out `smtp` for an account that only reads, or `imap` for a [send-only account](#send-only-accounts). The credentials are not checked by this request; [verify them first](/docs/accounts/managing-accounts#verifying-credentials) if you need the answer at once.
 
-## When to Use IMAP/SMTP
+To have users enter their own password instead, send them to the [hosted authentication form](/docs/accounts/hosted-authentication).
 
-**Best for:**
+### Connection Settings
 
-- Email providers without OAuth2 support
-- Self-hosted mail servers
-- Regional email providers
-- Quick testing and development
-- Legacy systems
+These fields go into the `imap` and `smtp` objects. The generated [API reference](/docs/api/post-v-1-account) lists all of them:
 
-**Advantages:**
+| Field | Object | Default | Description |
+|-------|--------|---------|-------------|
+| `host`, `port` | both | required | The server to connect to |
+| `secure` | both | `false` | `true` for TLS from the start (ports 993 and 465), `false` for [STARTTLS](#starttls) (ports 143 and 587) |
+| `requireTLS` | both | `true` | Fail when the server does not offer [STARTTLS](#starttls) |
+| `auth.user`, `auth.pass` | both | | The login. The IMAP and the SMTP login can differ |
+| `useAuthServer` | both | `false` | Ask an [authentication server](/docs/accounts/authentication-server) for the login instead of storing it |
+| `tls` | both | | TLS options, such as `rejectUnauthorized`, `ca`, `servername` and `minVersion`. See [Self-Signed Certificates](#self-signed-certificates) |
+| `disabled` | `imap` | `false` | Switches [syncing off](/docs/accounts/managing-accounts#disable-account) |
+| `resyncDelay` | `imap` | `900` | Seconds between [full syncs](#resync-delay) |
+| `maxIdleTime` | `imap` | | The [IDLE restart interval](#idle-restart-interval) in milliseconds |
+| `disableIMAP4rev2` | `imap` | `false` | Stay on [IMAP4rev1](#disabling-imap4rev2) |
+| `sentMailPath` and four others | `imap` | | [Special folder paths](#custom-special-folder-paths) |
 
-- Universal compatibility
-- Immediate setup (no OAuth2 app configuration)
-- Works with virtually any provider
-- Simple authentication
+### App Passwords
 
-**Disadvantages:**
+Many providers refuse the regular password over IMAP and SMTP, either for every mailbox or once two-step verification is on. They let the user create a separate password for mail programs, usually called an app password, in the security settings of the account. Send that one as `auth.pass`, for both `imap` and `smtp`.
 
-- Requires storing passwords
-- May not work with accounts that have 2FA without app passwords
-- Some providers (Gmail, Outlook) may block standard authentication
-
-## Supported Providers
-
-EmailEngine's IMAP/SMTP support works with hundreds of providers. Here are common examples:
-
-### Major Providers with App Passwords
-
-**Gmail:**
-
-- Requires app-specific password if 2FA is enabled
-- See [Gmail IMAP guide](./gmail/gmail-imap) for OAuth2 alternative
-
-**Outlook.com / Hotmail.com / Live.com:**
-
-- **OAuth2 required** - Microsoft has disabled regular password authentication
-- Use [Outlook OAuth2 guide](./microsoft-365/outlook-365) to set up OAuth2 for IMAP/SMTP
-
-**Yahoo Mail:**
-
-- Requires app-specific password
-- Generate at [Yahoo Account Security](https://login.yahoo.com/account/security)
-
-**iCloud Mail:**
-
-- Requires app-specific password
-- Generate at [Apple ID Account](https://appleid.apple.com/)
-
-### Self-Hosted Servers
-
-IMAP/SMTP works with any standard-compliant mail server:
-
-- **Postfix + Dovecot**
-- **Microsoft Exchange**
-- **Zimbra**
-- **MDaemon**
-- **MailEnable**
-- **hMailServer**
-- _etc._
+[`GET /v1/autoconfig`](#app-password-requirements) tells which kind of password a provider wants, and links to the provider's own instructions. For example: [Gmail](https://support.google.com/accounts/answer/185833), [Yahoo](https://help.yahoo.com/kb/SLN15241.html), [iCloud](https://support.apple.com/en-us/102654), [AOL](https://help.aol.com/articles/create-and-manage-app-password).
 
 ## Server Settings Auto-Detection
 
-EmailEngine can **automatically detect IMAP/SMTP server settings** for most email providers.
+EmailEngine can find the IMAP and SMTP servers of an email address for most providers.
 
 ### Via Hosted Authentication Form
 
-When users add accounts through the [hosted authentication form](/docs/accounts/hosted-authentication), EmailEngine attempts to automatically detect the correct server settings based on the email address. In most cases, users only need to enter their email and password. For self-hosted servers or less common providers where auto-detection fails, manual server configuration is required. Since v2.81.0 a setup link minted through the API skips the settings review page whenever the discovered settings verify against the password the user entered; send [`skipServerSettings: false`](/docs/accounts/hosted-authentication#skipping-the-server-settings-step) to always show that page.
+When users add accounts through the [hosted authentication form](/docs/accounts/hosted-authentication), EmailEngine looks up the servers of the address itself. Users enter only their email address and password, unless the settings cannot be found or [do not work](/docs/accounts/hosted-authentication#skipping-the-server-settings-step).
 
 ### Via API
 
-Use the [autoconfig endpoint](/docs/api/get-v-1-autoconfig) to detect server settings programmatically:
+[`GET /v1/autoconfig`](/docs/api/get-v-1-autoconfig) returns the settings of an address:
 
 ```bash
 curl "https://emailengine.example.com/v1/autoconfig?email=user@example.com" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
-
-The response includes the detected IMAP and SMTP settings:
 
 ```json
 {
@@ -116,13 +110,55 @@ The response includes the detected IMAP and SMTP settings:
 }
 ```
 
-You can then use these settings when [registering an account](/docs/api/post-v-1-account).
+The `imap` and `smtp` objects can be used as they are when [registering an account](#adding-an-account), with `auth` added.
 
 Depending on what was found, the response can also carry:
 
-- `appPassword` - `{ required, provider, instructions }` when the provider is known to need an app password instead of the account password
+- `appPassword` - which password the provider wants, when EmailEngine knows the provider. See [App Password Requirements](#app-password-requirements)
 - `provider` - `gmail` or `outlook` when the address or its domain identifies a mailbox that signs in through that OAuth2 provider (Gmail and Google Workspace, Outlook.com and Microsoft 365). It matches the `provider` of an [OAuth2 application](/docs/accounts/oauth2-setup), so a setup flow can offer that sign-in instead of asking for a password. Absent when unknown
 - `dav` - `{ caldavUrl, carddavUrl }` when the domain's autoconfig document names CalDAV or CardDAV servers. See [CalDAV and CardDAV accounts](/docs/calendars-contacts/caldav-carddav)
+
+#### App Password Requirements {#app-password-requirements}
+
+EmailEngine knows what the large providers say about passwords in their own help pages. `appPassword` returns it, so an account setup form of your own can ask for the right one:
+
+```json
+{
+  "imap": {
+    "host": "imap.mail.att.net",
+    "port": 993,
+    "secure": true,
+    "auth": {
+      "user": "user@att.net"
+    }
+  },
+  "smtp": {
+    "host": "outbound.att.net",
+    "port": 465,
+    "secure": true,
+    "auth": {
+      "user": "user@att.net"
+    }
+  },
+  "_source": "mozilla",
+  "appPassword": {
+    "required": true,
+    "provider": "AT&T",
+    "credential": "Secure mail key",
+    "instructions": "https://www.att.com/support/article/email-support/KM1240308/"
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `required` | `true` when the regular password never works. `false` when only some mailboxes of the provider need another one, usually those with two-step verification |
+| `provider` | Name of the provider |
+| `credential` | The provider's own name for the password, in the provider's language. Present only when it is not called an app password. Since v2.99.0 |
+| `warning` | Why no password the user can create would work, for example for Proton Mail or a Microsoft mailbox. Present only for such providers |
+| `instructions` | URL of the provider's help page |
+
+The object is absent when the provider is unknown, which does not mean that the regular password works. v2.99.0 extended the list from a handful of providers to several dozen, and added `required: false`.
 
 #### Servers That Refuse Anonymous Autodiscovery
 
@@ -172,7 +208,9 @@ When none of those answer, EmailEngine works from what the domain's DNS does pub
 | `mozilla-mx` | The Mozilla ISPDB lists one of the domains the MX host sits under (for example `mail.example.net` for `mx1.mail.example.net`) |
 | `probe` | A TLS connection to the likely hosts (the MX host, `imap.` and `mail.` of the domain, and similar) found a server with a certificate valid for its name. The result is IMAP on port 993 and SMTP on port 465, both with implicit TLS. The probe reads the server greeting only and never logs in |
 
-An Exchange autodiscovery host that asks for a password stops this stage without a guess, so for such a domain use the POST with credentials. An `auth` object carrying a `user` is included only when the server named the login to use, which the legacy Exchange endpoint does and the SOAP one does not; fall back to the email address when it is absent.
+An Exchange autodiscovery host that asks for a password stops this stage without a guess, so for such a domain use the POST with credentials.
+
+The `imap` and `smtp` objects carry `auth.user` when the source names the login to use. Use the email address when it is absent.
 
 An address whose domain describes no mail server returns `{"imap": false, "smtp": false, "_source": "unknown"}`. That is a normal answer, not an error.
 
@@ -182,154 +220,18 @@ The password is offered only to the autodiscovery host named by the address doma
 
 Because it relays a supplied credential, `POST /v1/autoconfig` belongs to the `provisioning` permission group rather than the `diagnostics` group that covers the GET. An access token restricted to `diagnostics` can call the GET but not the POST.
 
-:::warning[Outlook.com / Hotmail.com / Live.com]
-Microsoft has **disabled regular password authentication** for consumer accounts. You must use OAuth2 authentication. See the [Outlook OAuth2 guide](./microsoft-365/outlook-365) for setup instructions.
-:::
-
-:::info[Understanding the "secure" Setting]
-The `secure` setting controls how TLS is established:
-
-- **`secure: true`** (ports 993/465) - TLS is used from the start of the connection (implicit TLS)
-- **`secure: false`** (ports 143/587) - The connection starts unencrypted and EmailEngine upgrades it with STARTTLS before logging in. If the server does not offer STARTTLS, the connection fails rather than continuing unencrypted
-
-Setting `secure: false` does **not** mean the connection is unencrypted. Both settings use TLS by default - the difference is only in how TLS is negotiated. See [STARTTLS](#starttls) for the `requireTLS` opt-out.
-:::
-
-## Authentication Methods
-
-### Standard Password
-
-For providers that allow it, use your regular account password.
-
-```json
-{
-  "account": "user123",
-  "name": "John Doe",
-  "email": "john@example.com",
-  "imap": {
-    "host": "imap.example.com",
-    "port": 993,
-    "secure": true,
-    "auth": {
-      "user": "john@example.com",
-      "pass": "your-password"
-    }
-  },
-  "smtp": {
-    "host": "smtp.example.com",
-    "port": 587,
-    "secure": false,
-    "auth": {
-      "user": "john@example.com",
-      "pass": "your-password"
-    }
-  }
-}
-```
-
-### App-Specific Passwords
-
-For providers requiring app passwords (Gmail, Yahoo, iCloud, AOL):
-
-1. Enable 2FA on your account if not already enabled
-2. Generate an app-specific password from your account settings
-3. Use this app password instead of your main password
-
-```json
-{
-  "account": "user123",
-  "name": "John Doe",
-  "email": "john@gmail.com",
-  "imap": {
-    "host": "imap.gmail.com",
-    "port": 993,
-    "secure": true,
-    "auth": {
-      "user": "john@gmail.com",
-      "pass": "abcd efgh ijkl mnop"
-    }
-  },
-  "smtp": {
-    "host": "smtp.gmail.com",
-    "port": 587,
-    "secure": false,
-    "auth": {
-      "user": "john@gmail.com",
-      "pass": "abcd efgh ijkl mnop"
-    }
-  }
-}
-```
-
-### Different IMAP and SMTP Credentials
-
-Some providers use different credentials for IMAP and SMTP:
-
-```json
-{
-  "account": "user123",
-  "imap": {
-    "auth": {
-      "user": "john@example.com",
-      "pass": "imap-password"
-    }
-  },
-  "smtp": {
-    "auth": {
-      "user": "john@example.com",
-      "pass": "smtp-password"
-    }
-  }
-}
-```
-
 ## SSL/TLS Configuration
 
 ### Port and Security Options
 
-**Port 993 with SSL/TLS (IMAP):**
+`secure` says how TLS is set up, not whether it is used:
 
-```json
-{
-  "imap": {
-    "port": 993,
-    "secure": true
-  }
-}
-```
-
-**Port 143 with STARTTLS (IMAP):**
-
-```json
-{
-  "imap": {
-    "port": 143,
-    "secure": false
-  }
-}
-```
-
-**Port 465 with SSL/TLS (SMTP):**
-
-```json
-{
-  "smtp": {
-    "port": 465,
-    "secure": true
-  }
-}
-```
-
-**Port 587 with STARTTLS (SMTP):**
-
-```json
-{
-  "smtp": {
-    "port": 587,
-    "secure": false
-  }
-}
-```
+| Protocol | Port | `secure` | TLS |
+|----------|------|----------|-----|
+| IMAP | 993 | `true` | From the start of the connection |
+| IMAP | 143 | `false` | Upgraded with STARTTLS before the login |
+| SMTP | 465 | `true` | From the start of the connection |
+| SMTP | 587 | `false` | Upgraded with STARTTLS before the login |
 
 ### STARTTLS {#starttls}
 
@@ -370,7 +272,7 @@ Before v2.84.2, STARTTLS was opportunistic: EmailEngine upgraded when the server
 
 ### Self-Signed Certificates
 
-For development or self-hosted servers with self-signed certificates, you can disable certificate verification.
+A server whose certificate was issued by a private CA keeps certificate verification when you give EmailEngine that CA, in PEM format, as `tls.ca` in the `imap` and `smtp` objects. For a self-signed certificate, verification has to be switched off.
 
 **Per-account setting:**
 
@@ -415,210 +317,70 @@ Or via environment variable: `EENGINE_SETTINGS='{"ignoreMailCertErrors": true}'`
 In the admin interface, the global switch is **Allow insecure email certificates** under **Configuration > Security**, and the per-account override is the **Allow invalid certificates** checkbox in the IMAP and SMTP sections of the account's edit page.
 
 :::warning[Security Warning]
-Only disable certificate verification for development/testing. In production, use proper SSL/TLS certificates (e.g., from Let's Encrypt).
+Without verification EmailEngine cannot tell the mail server from somebody who intercepts the connection. In production, use a certificate from a public CA, or `tls.ca`.
 :::
-
-## Adding Accounts via API
-
-### Basic IMAP/SMTP Account
-
-Add accounts using the [Register Account API endpoint](/docs/api/post-v-1-account):
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "name": "John Doe",
-    "email": "john@example.com",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    },
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    }
-  }'
-```
-
-### IMAP-Only Account
-
-For read-only access without sending capability:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "name": "John Doe",
-    "email": "john@example.com",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    }
-  }'
-```
-
-### SMTP-Only Account (Send-Only)
-
-For send-only access without IMAP:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "name": "John Doe",
-    "email": "john@example.com",
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    }
-  }'
-```
 
 ## Send-Only Accounts
 
-EmailEngine supports send-only accounts that can submit emails but cannot read or sync messages. This is useful for:
+A send-only account submits messages and syncs nothing. There are three kinds:
 
-- Transactional email systems that only send notifications
-- SMTP relay configurations
-- Applications with limited OAuth2 scopes (e.g., `gmail.send` only)
-- Accounts where IMAP access is not needed or not available
+**1. No IMAP configured**
 
-### Types of Send-Only Accounts
-
-EmailEngine detects and handles three types of send-only configurations:
-
-**1. SMTP-Only (No IMAP Configured)**
-
-The simplest form - an account with only SMTP credentials and no IMAP section:
+Register the account with an `smtp` object only:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "account": "smtp-only-account",
+    "account": "notifications",
     "name": "Notification Sender",
     "email": "notifications@example.com",
     "smtp": {
       "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
+      "port": 465,
+      "secure": true,
       "auth": {
         "user": "notifications@example.com",
-        "pass": "password"
+        "pass": "password123"
       }
     }
   }'
 ```
 
-**2. IMAP Explicitly Disabled**
+**2. IMAP switched off**
 
-An account with IMAP credentials but explicitly disabled:
+An account with IMAP settings and `"disabled": true` in the `imap` object. The settings are kept, so syncing can be [switched on later](/docs/accounts/managing-accounts#enable-account).
 
-```bash
-curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "imap-disabled-account",
-    "name": "John Doe",
-    "email": "john@example.com",
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "disabled": true,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    },
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    }
-  }'
-```
-
-This is useful when you have full credentials but want to limit EmailEngine to sending only.
-
-EmailEngine sets the same flag on its own when an account keeps failing authentication for three days. The account object's `authFailureDisabledAt` field (since v2.79.4) is a timestamp in that case and `null` when the operator disabled IMAP, so the two are distinguishable. In v2.79.4 such an account is reported as send-only everywhere; in v2.79.5 the accounts listing and the admin interface keep its own type, because a switch-off is a fault rather than a configuration, while `GET /v1/account/{account}` still answers `sending` with `sendOnly: true`. `authFailureDisabledAt` is unambiguous on both. See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
+EmailEngine sets the same flag itself when an account keeps failing authentication. Such an account is not send-only but broken: it keeps its own `type`, and `authFailureDisabledAt` holds a timestamp. See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures).
 
 **3. OAuth2 with Send-Only Scopes**
 
-OAuth2 accounts authenticated with only send scopes are automatically detected as send-only:
+An OAuth2 account whose grant allows sending but not reading is treated as send-only:
 
-**Gmail with `gmail.send` scope only:**
+| Provider | Send scope | Scopes that allow reading, and end send-only mode |
+|----------|------------|--------------------------------------------------|
+| Gmail | `gmail.send` | `gmail.modify`, `gmail.readonly`, `https://mail.google.com/` |
+| Outlook | `Mail.Send` | `Mail.Read`, `Mail.ReadWrite` |
 
-When a Gmail OAuth2 application is configured with only the `gmail.send` scope (without `gmail.modify`, `gmail.readonly`, or `mail.google.com`), accounts using that application are treated as send-only.
-
-**Outlook with `Mail.Send` scope only:**
-
-Similarly, Outlook OAuth2 applications with only `Mail.Send` (without `Mail.Read`, `Mail.ReadWrite`, or IMAP scopes) result in send-only accounts.
-
-EmailEngine automatically detects these scope configurations and marks accounts as send-only.
+In EmailEngine, choose the **Send only** level for **Mail** on the [OAuth2 app form](/docs/accounts/oauth2-setup#configuration-in-emailengine).
 
 ### Send-Only Account Behavior
 
-Send-only accounts have these characteristics:
+| | Send-only account |
+|---|---|
+| Submitting messages | Works as for any other account |
+| Reading, searching, downloading attachments | Not possible. Without IMAP the API answers HTTP 503 with the code `NotSyncing`; for a send-only OAuth2 account the provider refuses the request |
+| Webhooks | Delivery events such as [`messageSent`](/docs/webhooks/messagesent), but no events about mailbox changes, so no bounces or replies either |
+| `state` | `unset` without IMAP, because nothing syncs. An OAuth2 account of a provider API still reports `connected` |
 
-| Feature | Behavior |
-|---------|----------|
-| **Sending emails** | Fully supported |
-| **IMAP sync** | Disabled (no connection established) |
-| **Webhooks for new messages** | Not available |
-| **Message search** | Not available |
-| **Attachment downloads** | Not available |
-| **Account state** | `unset`, since nothing is syncing |
-| **Account type in API** | `sending` for an SMTP-only account; an OAuth2 account keeps `gmail` or `outlook` |
-| **`sendOnly` flag** | Set to `true` in account info |
+### Checking if an Account Is Send-Only
 
-### Checking if an Account is Send-Only
-
-The account info endpoint indicates send-only status:
-
-```bash
-curl "https://emailengine.example.com/v1/account/smtp-only-account" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
-```
-
-Response for send-only accounts:
+[`GET /v1/account/{account}`](/docs/api/get-v-1-account-account) returns `sendOnly: true`. The `type` is `sending` for an account without IMAP, while an OAuth2 account keeps `gmail` or `outlook`:
 
 ```json
 {
-  "account": "smtp-only-account",
+  "account": "notifications",
   "name": "Notification Sender",
   "email": "notifications@example.com",
   "type": "sending",
@@ -626,102 +388,12 @@ Response for send-only accounts:
   "state": "unset",
   "smtp": {
     "host": "smtp.example.com",
-    "port": 587,
-    "secure": false
-  }
-}
-```
-
-### Use Cases for Send-Only Accounts
-
-**Transactional Email:**
-
-Applications that send notifications, receipts, or alerts without needing to read responses:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/account/notifications/submit \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "from": {"name": "MyApp", "address": "notifications@example.com"},
-    "to": [{"address": "user@customer.com"}],
-    "subject": "Your order has shipped",
-    "text": "Your order #12345 has been shipped and will arrive in 2-3 days."
-  }'
-```
-
-**SMTP Relay:**
-
-Using EmailEngine as an SMTP submission layer for existing applications that don't need inbox access.
-
-**Limited OAuth2 Scopes:**
-
-When Google or Microsoft only approves limited scopes during app verification, you can still use EmailEngine for sending while using another solution for reading emails.
-
-## Adding Accounts via Hosted Authentication Form
-
-Users can add their own accounts through EmailEngine's web interface:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "email": "john@example.com",
-    "redirectUrl": "https://myapp.com/settings"
-  }'
-```
-
-EmailEngine generates a form URL. On the IMAP path of that form the user:
-
-1. Enters a name, the email address and the password
-2. Waits while EmailEngine discovers the server settings for the address and, when both IMAP and SMTP were found, verifies them with that password
-3. Reviews the IMAP and SMTP settings and tests the connection, a step that is skipped when the discovered settings verified (unless the link was created with `skipServerSettings: false`)
-
-When autodiscovery reports that the address signs in through Google or Microsoft and an OAuth2 application for that provider is enabled for the form, the form offers that sign-in, with a choice to continue over IMAP with a password, before asking for server settings. A link created with `type: "imap"` skips that offer.
-
-[Learn more about hosted authentication →](/docs/accounts/hosted-authentication)
-
-## Testing Connection
-
-Before adding an account, verify credentials work:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/verifyAccount \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
-    },
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password"
-      }
+    "port": 465,
+    "secure": true,
+    "auth": {
+      "user": "notifications@example.com",
+      "pass": "******"
     }
-  }'
-```
-
-Response if successful:
-
-```json
-{
-  "imap": {
-    "success": true
-  },
-  "smtp": {
-    "success": true
   }
 }
 ```
@@ -740,14 +412,11 @@ The [mailbox listing](/docs/api/get-v-1-account-account-mailboxes) reports `spec
 
 Auto-detection can miss when:
 
-- The server doesn't support the SPECIAL-USE extension and uses a folder name that EmailEngine's heuristics don't recognize
-- The server uses localized folder names (e.g., Microsoft 365 over IMAP without SPECIAL-USE support may use language-specific names)
+- The server does not support the SPECIAL-USE extension and uses a folder name EmailEngine does not recognize, for example a localized one
 - A mail client created a folder at a different path than the server default
 
-**Available folder path overrides:**
-
-| Field | Purpose | Common Names |
-|-------|---------|-------------|
+| Field | Folder for | Common names |
+|-------|------------|--------------|
 | `sentMailPath` | Sent messages | `Sent`, `Sent Items`, `Sent Messages`, `[Gmail]/Sent Mail` |
 | `draftsMailPath` | Draft messages | `Drafts`, `Draft` |
 | `junkMailPath` | Spam/junk messages | `Junk`, `Spam`, `Junk E-mail`, `[Gmail]/Spam` |
@@ -782,78 +451,67 @@ Set a field to `null` to revert to auto-detection:
 }
 ```
 
-The account edit form in the admin interface offers all five fields since v2.82.1, and the account page lists the ones that are set. Earlier versions offered only the Sent folder, and saving the form for an account whose IMAP section was hidden, for example after a rename, cleared a Sent folder override set over the API.
+In the admin interface, the fields are under **Special folders** on the account's edit page (all five since v2.82.1, only the Sent folder before).
 
 ### Resync Delay
 
-EmailEngine performs a full mailbox resynchronization at regular intervals to ensure no messages are missed due to connection issues or IMAP protocol quirks. Between resyncs, real-time updates are handled via IMAP IDLE or periodic polling.
-
-The default resync interval is 15 minutes (900 seconds). You can adjust this per account:
+New messages in the main mailbox arrive in real time over IMAP IDLE, or by polling on servers without it. The other folders are compared with the server on a periodic full sync, every 15 minutes by default. `imap.resyncDelay` sets the interval in seconds:
 
 ```json
 {
   "imap": {
-    "resyncDelay": 900
+    "partial": true,
+    "resyncDelay": 300
   }
 }
 ```
 
-| Value | Behavior |
-|-------|----------|
-| Lower (e.g., 300) | More frequent syncs, higher server load, fewer missed messages |
-| Higher (e.g., 1800) | Less frequent syncs, lower server load, potential for briefly missed messages |
-
-For most use cases, the default 15-minute interval provides a good balance.
+A lower value finds changes in the other folders sooner and costs more requests on every sync. To watch a few folders in real time instead, use [sub-connections](/docs/accounts/managing-accounts#enable-sub-connections). In the admin interface the field is **Resync interval (seconds)**.
 
 ### IDLE Restart Interval {#idle-restart-interval}
 
-EmailEngine keeps one connection per account in IMAP IDLE so new messages arrive in real time. Some servers, or a proxy, load balancer or firewall in front of them, close a connection that has been idle for a few minutes, usually without sending `BYE` first. The account then reconnects every few minutes, and each drop shows up as a disconnect in the logs.
+EmailEngine keeps one connection per account in IMAP IDLE so new messages arrive in real time. Some servers, or a proxy, load balancer or firewall in front of them, close a connection that has been idle for a few minutes, usually without sending `BYE` first. The account then reconnects every few minutes, and each drop shows up in the logs.
 
-Set `imap.maxIdleTime` (in milliseconds) to a value below that limit. EmailEngine then ends IDLE and starts it again that often, so the connection never looks idle:
+Restarting IDLE before that limit keeps the connection open. EmailEngine picks the interval from the first of these that applies:
 
-```json
-{
-  "imap": {
-    "maxIdleTime": 120000
-  }
-}
-```
+| Order | Source | Interval |
+|-------|--------|----------|
+| 1 | `imap.maxIdleTime` on the account | The value you set |
+| 2 | What the account learned from its own dropped connections (since v2.86.0) | About 60% of the idle time after which the server closed the connection twice within an hour |
+| 3 | A built-in value for providers known to need it | 3 minutes for Yahoo, 55 seconds for Rambler and 163.com, 18 seconds for TransIP |
+| 4 | None of these | IDLE runs until the server or EmailEngine ends it |
 
-For example, if the server drops IDLE connections after about four and a half minutes, 120000 (two minutes) keeps the connection open. On servers that do not support IDLE, the same value caps how often EmailEngine polls the mailbox instead.
+A learned interval never makes a built-in one longer. It is logged as `Learned an IDLE restart interval for the account`, grows again after a run of long connections, and is forgotten when EmailEngine restarts. Up to v2.96.0 all accounts on the same mail server shared one learned interval; since v2.96.1 every account learns its own.
 
-| Value | Behavior |
-|-------|----------|
-| Unset (default) | IDLE runs until the server or EmailEngine needs to end it |
-| 10000 to 1800000 | IDLE is restarted after this many milliseconds |
-
-To change it on an existing account, send a partial update. Changing the value reconnects the account:
+In most cases there is nothing to configure. Set `maxIdleTime`, in milliseconds from 10000 to 1800000, when you know the limit of the server. If it closes idle connections after about four and a half minutes, two minutes is a safe choice:
 
 ```bash
-curl -X PUT "https://emailengine.example.com/v1/account/example" \
+curl -X PUT "https://emailengine.example.com/v1/account/user123" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"imap": {"partial": true, "maxIdleTime": 120000}}'
 ```
 
-Send `"maxIdleTime": null` to go back to the default. In the admin interface the same option is the "IDLE restart interval (seconds)" field on the account edit page, which takes seconds rather than milliseconds.
+A changed value reconnects the account, and `null` removes it. On a server without IDLE, the interval limits how long EmailEngine waits between two polls instead. The setting also applies to OAuth2 accounts that use IMAP. In the admin interface the field is **IDLE restart interval (seconds)**, in seconds rather than milliseconds. Available since v2.84.0.
 
-A few providers (Yahoo, Rambler, 163.com) already get a built-in restart interval; a value set on the account takes precedence over it. The option also applies to accounts that authenticate with OAuth2.
+#### Coremail Servers
 
-Available since EmailEngine v2.84.0.
+Coremail runs 163.com, 126.com and 188.com, and many companies and universities in China host it themselves. Most installations do not support IDLE and ignore the command that usually keeps a connection alive. Since v2.99.0 EmailEngine recognizes the software by what the server says about itself and polls it every 55 seconds. Before, only hosts under 163.com were polled that way.
 
 ### Disabling IMAP4rev2 {#disabling-imap4rev2}
 
-EmailEngine uses IMAP4rev2 when the server advertises it. A few servers advertise the capability but break when it is actually used - this has been seen on Exchange, where connection setup fails. Set `imap.disableIMAP4rev2` to keep the account on IMAP4rev1 without giving up the other extensions EmailEngine negotiates:
+EmailEngine uses IMAP4rev2 when the server advertises it. A few servers advertise the capability but break when it is actually used - on some Exchange servers the connection setup fails. Set `imap.disableIMAP4rev2` to keep the account on IMAP4rev1 without giving up the other extensions EmailEngine negotiates:
 
 ```json
 {
   "imap": {
+    "partial": true,
     "disableIMAP4rev2": true
   }
 }
 ```
 
-In the admin interface the same option is the "Disable IMAP4rev2" checkbox on the account edit page, alongside "Allow invalid certificates" for the per-account `tls.rejectUnauthorized` override.
+In the admin interface it is the **Disable IMAP4rev2** checkbox on the account's edit page.
 
 :::note[Password accounts only]
 This option applies to accounts using regular password authentication. OAuth2 accounts build their connection settings from the provider configuration, so the field is ignored there.
@@ -861,66 +519,21 @@ This option applies to accounts using regular password authentication. OAuth2 ac
 
 Available since EmailEngine v2.74.0.
 
-### Path Filtering
-
-Sync only specific folders:
-
-```json
-{
-  "path": ["INBOX", "\\Sent", "\\Drafts", "Important"]
-}
-```
-
-[Learn more about limiting indexed folders →](/docs/advanced/performance-tuning#limiting-indexed-folders)
-
-### Sub-Connections
-
-Monitor additional folders in real-time:
-
-```json
-{
-  "subconnections": ["\\Sent", "Important"]
-}
-```
-
-[Learn more about sub-connections →](/docs/advanced/performance-tuning#sub-connections-for-selected-folders)
-
 ### Proxy Configuration
 
-Route EmailEngine's outbound connections through a SOCKS or HTTP proxy server.
+EmailEngine can send its outbound connections through a SOCKS or HTTP proxy, for the whole instance or for one account.
 
-**Per-account proxy:**
-
-Set the `proxy` field at the account level (not inside imap/smtp objects):
+**For one account**, set `proxy` on the account, not inside the `imap` or `smtp` object:
 
 ```json
 {
-  "account": "example",
-  "proxy": "socks5://proxy.example.com:1080",
-  "imap": {
-    "host": "imap.example.com",
-    "port": 993,
-    "secure": true,
-    "auth": {
-      "user": "user@example.com",
-      "pass": "password"
-    }
-  },
-  "smtp": {
-    "host": "smtp.example.com",
-    "port": 587,
-    "secure": false,
-    "auth": {
-      "user": "user@example.com",
-      "pass": "password"
-    }
-  }
+  "proxy": "socks5://proxy.example.com:1080"
 }
 ```
 
-**Global proxy:**
+It replaces the instance-wide proxy for that account. Send it with `POST /v1/account` when registering the account, or with `PUT /v1/account/{account}` later. In the admin interface it is the **Proxy URL** field under **Advanced settings** on the account's edit page.
 
-Configure a default proxy via the settings API:
+**For the whole instance**, use the settings API, or **Configuration** > **Network** in the admin interface:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
@@ -932,16 +545,7 @@ curl -X POST https://emailengine.example.com/v1/settings \
   }'
 ```
 
-**Supported proxy protocols:**
-
-- `socks5://` - SOCKS5 proxy (recommended)
-- `socks4://` - SOCKS4 proxy
-- `socks4a://` - SOCKS4a proxy
-- `socks://` - Generic SOCKS proxy
-- `http://` - HTTP proxy
-- `https://` - HTTPS proxy
-
-Per-account proxy settings override the global proxy setting.
+The URL can start with `socks5://`, `socks4://`, `socks4a://`, `socks://`, `http://` or `https://`, and can carry a username and a password.
 
 #### What the global proxy covers
 
@@ -982,7 +586,7 @@ EmailEngine picks the proxy for an HTTP request in this order:
 | 3 | `proxyEnabled` and `proxyUrl` | Both a flag and a URL are set, and no HTTP proxy applied above |
 | 4 | No proxy | Neither pair is complete |
 
-Note that the environment variables override the dedicated HTTP proxy settings, not the global proxy. `EENGINE_HTTP_PROXY_URL` on its own has no effect unless the HTTP proxy is also enabled, by the setting or by `EENGINE_HTTP_PROXY_ENABLED`.
+The environment variables override the dedicated HTTP proxy settings, not the global proxy. `EENGINE_HTTP_PROXY_URL` on its own has no effect unless the HTTP proxy is also enabled, by the setting or by `EENGINE_HTTP_PROXY_ENABLED`.
 
 Setting `EENGINE_HTTP_PROXY_ENABLED=false` is how you keep mail traffic on the global proxy while HTTP requests go out directly.
 
@@ -993,14 +597,6 @@ The account-level `proxy` field carries every outbound connection EmailEngine ma
 - IMAP and SMTP sessions with the mail server
 - Gmail API and Microsoft Graph API requests
 - The account's OAuth2 token requests: the authorization code exchange when the account is added, token refreshes, client credentials tokens for Microsoft 365 application access, and revoking the grant when the account is deleted. This includes OAuth2 accounts that connect over IMAP and SMTP
-
-This lets you spread API accounts across several egress addresses the same way as IMAP accounts, with each account sticking to its proxy. Set the field when creating the account, or later with `PUT /v1/account/{account}`:
-
-```json
-{
-  "proxy": "socks5://proxy-2.example.com:1080"
-}
-```
 
 A changed proxy is used from the next connection. Request a reconnect with [`PUT /v1/account/{account}/reconnect`](/docs/api/put-v-1-account-account-reconnect) to apply it right away. For an account added through OAuth2 authorization, a `proxy` given in the `POST /v1/account` request also carries the code exchange and profile lookups that complete the setup.
 

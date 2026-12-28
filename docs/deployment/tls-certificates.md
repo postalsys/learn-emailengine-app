@@ -14,15 +14,24 @@ EmailEngine manages the certificates for the listeners it runs itself:
 | [IMAP proxy](/docs/receiving/imap-proxy-server) | The `imapProxyServerTLSEnabled` setting is on |
 | API and admin interface | `EENGINE_API_TLS=true` |
 
-All three are configured on one page, **Configuration > TLS certificates** (`/admin/config/tls`), and all three ask the same resolver which certificate to serve.
+All three choose their certificate in the same way, and are configured on one page, **Configuration** > **TLS certificates** (`/admin/config/tls`).
 
 This page is about certificates EmailEngine *presents*. Whether a connection *to* a mail server is encrypted, and whether its certificate is checked, is a per-account setting covered in [IMAP and SMTP configuration](/docs/accounts/imap-smtp#ssltls-configuration).
 
 :::info[Most deployments do not need this]
-TLS is usually terminated at a reverse proxy, which leaves EmailEngine on plain HTTP. See [Nginx Reverse Proxy](/docs/deployment/nginx-proxy). The page below matters when EmailEngine has to present a certificate itself, which the SMTP server and the IMAP proxy always do, because a mail client connects to them directly.
+TLS is usually terminated at a reverse proxy, which leaves EmailEngine on plain HTTP. See [Nginx Reverse Proxy](/docs/deployment/nginx-proxy). This page matters when EmailEngine has to present a certificate itself. The SMTP server and the IMAP proxy usually do, because mail clients connect to them directly.
 :::
 
-Since v2.80.0 certificate handling is unified across the three listeners, and the resolution order below is the one every listener follows. Earlier releases resolved certificates per listener, with the differences noted under [Behavior notes](#behavior-notes).
+## Quick Setup
+
+For a Let's Encrypt certificate on the SMTP server or the IMAP proxy:
+
+1. Open **Configuration** > **TLS certificates** and add the hostname your mail clients connect to, such as `smtp.example.com`, in the **Hostnames** table
+2. Point the name at the server, and make sure that requests to port 80 for it reach EmailEngine, directly or [through your reverse proxy](/docs/deployment/nginx-proxy#certificates-for-the-smtp-server-and-the-imap-proxy). **Check reachability** in the menu of the row tests both
+3. Turn on TLS on the **SMTP server** or **IMAP proxy** page
+4. Click **Request** in the row of the hostname, or wait for the next automatic check, within 10 minutes
+
+Until the certificate is there, the listener presents a self-signed one. Renewal is automatic.
 
 ## Where a certificate comes from
 
@@ -37,7 +46,7 @@ Every certificate the instance holds is listed in the **Certificates** table of 
 
 Which one a client receives is decided in two steps.
 
-**The default certificate** of the listener answers a client that names no host (SNI), and every name the certificate covers. Each listener has its own, chosen from the table above with the `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate` settings, or on the page in the **Listeners** table. Left on `auto`, it is the listener's own environment material when that is set, otherwise the certificate for the Service URL hostname, otherwise any certificate at all, otherwise the self-signed fallback. See [Default certificate per listener](#default-certificate-per-listener).
+**The default certificate** of the listener answers a client that names no host (SNI), and every name the certificate covers. Each listener has its own, chosen from the table above with the `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate` settings, or on the page in the **Listeners** table. See [Default certificate per listener](#default-certificate-per-listener).
 
 **Every other configured name** is answered with the certificate resolved for that name, taking the first source that covers it:
 
@@ -54,7 +63,7 @@ Choosing a default never takes a name's own certificate away. A default of `manu
 
 ## Which hostnames get a certificate
 
-The list is the hostname of the **Service URL**, followed by anything in the `tlsHostnames` setting. On the TLS certificates page each name is a row of the **Hostnames** table: the input in the table header adds a name, and **Remove hostname** in a row's menu removes it. Both take effect immediately, without a separate save. The Service URL hostname is set on **Configuration > General** and cannot be removed here. Names are lower-cased and deduplicated, and the Service URL hostname is always first.
+The list is the hostname of the **Service URL**, followed by anything in the `tlsHostnames` setting. On the TLS certificates page each name is a row of the **Hostnames** table: the input in the table header adds a name, and **Remove hostname** in a row's menu removes it. Both take effect immediately, without a separate save. The Service URL hostname is set on **Configuration** > **General** and cannot be removed here. A certificate that was issued for a removed name is kept, and used again if you add the name back.
 
 Each name gets **its own certificate**, selected per connection by SNI. That is what lets the built-in SMTP server on `smtp.example.com` hold a certificate for that name while the admin interface is on `emailengine.example.com`.
 
@@ -70,7 +79,7 @@ These are skipped when ordering, and served from the uploaded or self-signed sou
 - Single-label names with no dot, such as `mailserver`
 - Names ending in `.local`, `.lan`, `.internal`, `.home.arpa` or `.localhost`
 
-The admin page says so on the hostname's row rather than offering a button whose only outcome is an error.
+The row of such a hostname says so, and has no **Request** button.
 
 ## Default certificate per listener
 
@@ -82,11 +91,11 @@ Each listener presents one certificate by default: to a client that names no hos
 | `smtpServerTLSCertificate` | The SMTP server |
 | `imapProxyServerTLSCertificate` | The IMAP proxy |
 
-`auto` (the default, and what an empty value means) is the listener's own environment material when it is set - an operator who set `EENGINE_SMTP_TLS_CERT` meant the SMTP server to present it - and otherwise the certificate for the Service URL hostname, then any certificate at all, then the self-signed fallback. On the page the **Automatic** entry of each dropdown says what it currently amounts to.
+`auto` (the default, and what an empty value means) is the listener's own environment material when it is set, and otherwise the certificate for the Service URL hostname, then any certificate at all, then the self-signed fallback. On the page the **Automatic** entry of each dropdown says what it currently amounts to.
 
-An explicit choice is presented whatever the [certificate source](#certificate-source) setting admits, the way environment material always was: it is an instruction. A listener may be told to present another listener's environment material (`env:api` on the SMTP server, for instance), since the environment is shared by every worker.
+An explicit choice is presented whatever the [certificate source](#certificate-source) setting says. A listener can also present the environment material of another one, such as `env:api` on the SMTP server.
 
-A chosen certificate that stops existing - the upload is removed, the hostname whose issued certificate was chosen is taken off the list, or the setting names a certificate the instance does not hold - is not an error. The setting is kept, the listener presents its automatic choice and logs a warning, and the page says so under the dropdown; saving the page as it stands writes `auto`. The same happens whichever way the certificate went away, through the admin interface or the API.
+If the chosen certificate is gone, because it was removed or its hostname was taken off the list, the listener presents its automatic choice and logs a warning. The page says so under the dropdown. The setting keeps the old value until you save the page, which changes it to `auto`.
 
 ## Certificate source
 
@@ -94,9 +103,9 @@ The `tlsProvisioning` setting decides which *stored* sources are admitted. It is
 
 | Value | Admin label | Uploaded certificate | Let's Encrypt |
 |-------|-------------|----------------------|---------------|
-| `acme` (default) | Automatic (Let's Encrypt) | Served | Served and ordered |
+| `acme` (default) | Let's Encrypt | Served | Served and ordered |
 | `manual` | Uploaded certificate | Served | Not served, never ordered |
-| `self-signed` | Self-signed only | Not served | Not served, never ordered |
+| `self-signed` | Self-signed | Not served | Not served, never ordered |
 
 Environment material is admitted by every value, including `self-signed`, and so is a certificate a listener was explicitly told to present.
 
@@ -113,21 +122,23 @@ Nothing else is required. There is no DNS API to configure and no separate ACME 
 
 ### Check reachability
 
-**Check reachability** in a hostname's row menu arms a short-lived token, then makes the exact request Let's Encrypt will make against the instance's own public name. It reports what actually failed - no DNS record, a port 80 answered by something else, a path that returns content from a different server - instead of leaving you with an opaque ACME error minutes later. The probe is valid for 120 seconds and the request times out after 20.
+**Check reachability** in a hostname's row menu makes the request Let's Encrypt will make, against the public name. It reports what failed: a missing DNS record, a port 80 answered by something else, or a path served by a different server. The check gives up after 20 seconds. Run it before you request a certificate.
 
 ### Ordering and renewal
 
-Nothing orders a certificate on a page render or a checkbox click. A background reconciler in the primary API worker owns every reason a certificate might be ordered, including renewal, and the **Request** button on a hostname's row (**Renew now** in its menu once a certificate exists, **Request certificates** in the page header for every name) asks it to run now rather than doing the work itself. Progress arrives in the admin interface over the change feed, so no request is held open for the length of an order.
+Certificates are ordered and renewed in the background. **Request** in the row of a hostname starts an order at once, **Renew now** in its menu replaces an existing certificate, and **Request certificates** in the page header does it for every name. The row shows the progress.
 
-The reconciler runs every 10 minutes and, per hostname:
+Every 10 minutes, EmailEngine looks at each hostname and:
 
-- Orders when there is no valid certificate, retrying at most every 15 minutes after a failure. A *first* order is placed automatically only while some listener has TLS switched on (`EENGINE_API_TLS`, or TLS enabled on the SMTP server or the IMAP proxy). Behind a TLS-terminating reverse proxy, with no listener serving TLS, nothing is ordered and the hostname's status reads **Not requested**. The **Request** button is not gated, and neither is the renewal of a certificate that already exists.
+- Orders when there is no valid certificate, retrying at most every 15 minutes after a failure. A *first* order is placed automatically only while some listener has TLS switched on (`EENGINE_API_TLS`, or TLS enabled on the SMTP server or the IMAP proxy). Behind a reverse proxy, with no listener serving TLS, nothing is ordered. **Request** works in any case, and an existing certificate is always renewed.
 - Skips a certificate that was checked within the last 8 hours.
-- Otherwise asks Let's Encrypt through [ACME Renewal Information](https://datatracker.ietf.org/doc/draft-ietf-acme-ari/) whether the certificate should be replaced yet, falling back to a threshold scaled to the lifetime the certificate authority issued. Asking matters for the one case a fixed threshold handles badly: a mass revocation, where the CA needs certificates replaced well before their own schedule.
+- Otherwise asks Let's Encrypt through [ACME Renewal Information](https://www.rfc-editor.org/rfc/rfc9773) whether the certificate should be replaced yet, falling back to a threshold scaled to the lifetime the certificate authority issued. Asking matters for the one case a fixed threshold handles badly: a mass revocation, where the CA needs certificates replaced well before their own schedule.
 
-A renewal does **not** restart the SMTP or IMAP proxy worker. Each swaps its secure context in place, so submissions and IMAP sessions in flight are not cut for a certificate that had weeks left on it.
+A renewal does not restart the SMTP server or the IMAP proxy. New connections get the new certificate, and open ones are not interrupted.
 
-State for a hostname you stop serving is cleared automatically, including when the settings were changed through the API rather than the form.
+**Remove issued certificate** in the row menu deletes the stored certificate. The name is answered with the self-signed certificate until a new one is issued.
+
+[`GET /v1/instance/health`](/docs/advanced/monitoring#instance-health) reports a certificate that needs attention to your monitoring (since v2.99.0).
 
 ### Pointing at a different certificate authority
 
@@ -168,8 +179,6 @@ Clients have no way to establish that it is genuine. Either pin the SHA-256 fing
 
 **Regenerate** in the self-signed certificate's row menu replaces it. Anything that pinned the old fingerprint has to be updated.
 
-Before this fallback existed, a listener with TLS switched on and no certificate refused to start with `ETLSNOCERT` and crash-looped, while the admin interface described a self-signed certificate that was never generated.
-
 ## Supplying certificates through the environment
 
 Each listener reads its material from its own prefix. See [Certificates for EmailEngine's Own Listeners](/docs/configuration/environment-variables#certificates-for-emailengines-own-listeners) for the full suffix table.
@@ -202,15 +211,17 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   }'
 ```
 
-Certificates for names added this way are ordered by the same background reconciler, on its next pass, and the listeners reload their material as soon as the settings are written.
+Certificates for names added this way are ordered at the next automatic check, and the listeners reload their material as soon as the settings are written.
 
-## Behavior notes
+## Version history
 
-- **Since v2.80.1**, each listener presents a default certificate chosen with `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate`, and material from the `EENGINE_*_TLS_*` variables is listed as a certificate of its own. Before that, environment material was served ahead of everything for the names it covered and could not be chosen against, a client that named no host was served the certificate for the Service URL hostname even when the listener's own environment material covered another name, and a configured name that environment material did not cover was answered with that material rather than with the self-signed certificate.
-- **Since v2.80.0**, material from `EENGINE_SMTP_TLS_*` and `EENGINE_IMAPPROXY_TLS_*` takes precedence over a certificate EmailEngine manages. Before that, the SMTP server and the IMAP proxy loaded the environment certificate and then overwrote it with whatever had been provisioned for the Service URL hostname, so a pinned certificate was silently replaced.
-- **Since v2.80.0**, enabling TLS on the SMTP server or the IMAP proxy is an ordinary checkbox. It previously ordered a certificate in the foreground, before the setting was saved, and unchecked itself when the order failed. The self-signed fallback is what allows the checkbox to be independent of whether a certificate has been obtained.
-- **Since v2.80.0**, a listener holds one certificate per hostname and selects between them by SNI. Earlier releases served a single certificate for the Service URL hostname.
-- **Since v2.80.0**, `tlsProvisioning` decides which sources are served, not only whether an order is placed.
+| Version | Change |
+|---------|--------|
+| v2.80.1 | Each listener has a default certificate, chosen with `apiTLSCertificate`, `smtpServerTLSCertificate` and `imapProxyServerTLSCertificate`. Material from the `EENGINE_*_TLS_*` variables is listed as a certificate of its own; before, it was always served first, also for configured names it did not cover |
+| v2.80.0 | A listener holds a certificate for every configured hostname and picks one by SNI. Before, it served a single certificate, for the Service URL hostname |
+| v2.80.0 | Material from `EENGINE_SMTP_TLS_*` and `EENGINE_IMAPPROXY_TLS_*` takes precedence over the certificates EmailEngine manages. Before, a certificate issued for the Service URL hostname replaced it without notice |
+| v2.80.0 | The self-signed fallback was added. Before, a listener with TLS on and no certificate failed to start with `ETLSNOCERT`, and the TLS checkbox of the SMTP server and the IMAP proxy turned itself off when an order failed |
+| v2.80.0 | `tlsProvisioning` decides which certificates are served, not only whether one is ordered |
 
 ## See Also
 

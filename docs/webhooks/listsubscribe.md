@@ -50,32 +50,14 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "marketing",
-  "date": "2025-10-18T10:45:22.315Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "listSubscribe",
   "data": {
     "recipient": "customer@company.com",
     "messageId": "<newsletter-2025-10-001@marketing.example.com>",
     "listId": "weekly-newsletter",
     "remoteAddress": "203.0.113.42",
-    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/106.0.0.0 Safari/537.36"
-  }
-}
-```
-
-## Example with Minimal Data
-
-A re-subscription through a link generated in the admin interface, so there is no originating message, from a client that sent no `User-Agent`:
-
-```json
-{
-  "serviceUrl": "https://emailengine.example.com",
-  "account": "notifications",
-  "date": "2025-10-18T11:20:05.000Z",
-  "event": "listSubscribe",
-  "data": {
-    "recipient": "user@example.org",
-    "listId": "product-alerts",
-    "remoteAddress": "198.51.100.7"
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
   }
 }
 ```

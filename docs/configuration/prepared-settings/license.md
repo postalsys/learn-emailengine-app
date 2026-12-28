@@ -1,42 +1,32 @@
 ---
-title: License Keys
+title: Prepared License
 sidebar_position: 2
-description: Pre-configure license keys via environment variables
+description: Register an EmailEngine license key at startup through an environment variable, a file or the command line
 ---
 
 # Prepared License
 
-Pre-configure license keys for automated license activation.
+Set `EENGINE_PREPARED_LICENSE` to a license key, and EmailEngine registers it at every start. It replaces the manual step of uploading the key on the **License** page.
 
-## Manual vs Prepared Licensing
-
-**Manual:**
-1. Start EmailEngine
-2. Log into the admin interface
-3. Open **License** in the menu
-4. Click **Upload license file**, or paste the key into **Or paste license key here**
-5. Click **Activate license**
-
-**Prepared (automated):**
 ```bash
-export EENGINE_PREPARED_LICENSE="your-license-key-here"
+export EENGINE_PREPARED_LICENSE_FILE=/etc/emailengine/license.txt
 emailengine
 ```
 
-At startup EmailEngine verifies the key and stores it in Redis, logging `License imported`. A key that does not verify, or one that has already expired, is fatal: the log shows `License import failed` and the process exits with status 13, so a wrong value stops the deployment rather than running it unlicensed. The `_FILE` form (`EENGINE_PREPARED_LICENSE_FILE=/run/secrets/license`) reads the key from a file, which is the simplest way to pass the multi-line format through a container secret.
+At startup EmailEngine verifies the key and stores it in Redis, logging `License imported`. A key that does not verify, or one that has already expired, is fatal: the log shows `License import failed` and the process exits with status 13, so a wrong value stops the deployment rather than running it unlicensed. The `_FILE` form shown above reads the key from a file, which is the simplest way to pass the multi-line format.
 
 ## License Key Formats
 
-EENGINE_PREPARED_LICENSE supports two formats:
+`EENGINE_PREPARED_LICENSE` accepts two formats.
 
-### Format 1: Normal License Key (PEM Format)
+### License File (PEM Format)
 
-The standard license key format provided by https://postalsys.com/:
+The contents of the `license-KEYID.txt` file downloaded from [postalsys.com/licenses](https://postalsys.com/licenses). Use this format unless something in the way cannot carry line breaks:
 
 ```bash
 export EENGINE_PREPARED_LICENSE="-----BEGIN LICENSE-----
 Application: EmailEngine
-Licensed to: Postal Systems OÜ
+Licensed to: Example Company
 
 h6FspGM0NTSha6gwY2FlMjY2Y6Fus0V4YW1wbGUgQ29tcGFueSBJbmOhaKNBQ1OhYbFAZXhhbX
 BsZS9kZW1vLWFwcKFjzwAAAZnw+ZsOoXPEK0VYQU1QTEVfU0lHTkFUVVJFX05PVF9WQUxJRF9G
@@ -46,14 +36,14 @@ T1JfUFVCTElDX0RFTU8=
 emailengine
 ```
 
-**This is the recommended format**: use the contents of the `license-KEYID.txt` file downloaded from https://postalsys.com/licenses (see [Generate License Keys](/docs/licensing#generate-license-keys)).
+See [Generate License Keys](/docs/licensing#generate-license-keys) for how to get one.
 
-### Format 2: Exported License Key
+### Exported License Key
 
 A single-line form produced by the EmailEngine CLI. It is the base64url encoding of the license body, with the header lines and the `BEGIN`/`END` markers stripped, so it survives environments that cannot carry newlines:
 
 ```bash
-emailengine license export --dbs.redis="redis://localhost:6379"
+emailengine license export --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
 The command prints the encoded key on stdout without a trailing newline. Use it on another instance:
@@ -65,7 +55,7 @@ emailengine
 
 EmailEngine tells the two formats apart by looking for `BEGIN LICENSE`: anything without that marker is treated as the encoded form.
 
-**Use case:** Transfer a license from one EmailEngine instance to another without accessing the license portal. A Developer plan or Starter key works on one server at a time: release it from the old server on the [License keys](https://postalsys.com/licenses) page first, or the license server answers `LicenseBoundElsewhere` and the new instance pauses. See [One server per key](/docs/licensing#one-server-per-key).
+The export is also a way to move a license between instances without visiting the license portal. A Developer plan or Starter key works on one server at a time: release it from the old server on the [License keys](https://postalsys.com/licenses) page first, or the license server answers `LicenseBoundElsewhere` and the new instance pauses. See [One server per key](/docs/licensing#one-server-per-key).
 
 ## Configuration Methods
 
@@ -75,61 +65,33 @@ import TabItem from '@theme/TabItem';
 <Tabs groupId="config-method">
 <TabItem value="env" label="Environment Variable">
 
-**PEM format (recommended):**
 ```bash
-export EENGINE_PREPARED_LICENSE="-----BEGIN LICENSE-----
-Application: EmailEngine
-Licensed to: Your Company Name
-
-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9abcdefghijklmnopqrstuvwxyz...
------END LICENSE-----"
-
-emailengine
-```
-
-**Exported format:**
-```bash
-export EENGINE_PREPARED_LICENSE="i0-AgqFsxFWFoWvEDGC7abcdefghijklmnopqrstuvwxyz"
-emailengine
-```
-
-**From a file:**
-```bash
+# From a file, in either format
 export EENGINE_PREPARED_LICENSE_FILE=/etc/emailengine/license.txt
+
+# Or as the value itself, in the exported format
+export EENGINE_PREPARED_LICENSE="i0-AgqFsxFWFoWvEDGC7abcdefghijklmnopqrstuvwxyz"
+
 emailengine
 ```
 
 </TabItem>
 <TabItem value="cli" label="Command-Line">
 
-**PEM format:**
-```bash
-emailengine --preparedLicense="-----BEGIN LICENSE-----
-Application: EmailEngine
-Licensed to: Your Company Name
-
-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9abcdefghijklmnopqrstuvwxyz...
------END LICENSE-----"
-```
-
-**Exported format:**
 ```bash
 emailengine --preparedLicense="i0-AgqFsxFWFoWvEDGC7abcdefghijklmnopqrstuvwxyz"
 ```
 
-The same key can be set in a TOML configuration file as `preparedLicense = "..."`.
+The same key can be set in a TOML configuration file as `preparedLicense = "..."`. `--licensePath=/etc/emailengine/license.txt` loads a license file instead.
 
 </TabItem>
 <TabItem value="docker" label="Docker">
 
-A Dockerfile `ENV` line cannot carry newlines, so use the exported format, or mount the license file and point `EENGINE_PREPARED_LICENSE_FILE` at it:
-
-```dockerfile
-ENV EENGINE_PREPARED_LICENSE="i0-AgqFsxFWFoWvEDGC7abcdefghijklmnopqrstuvwxyz"
-```
+Mount the license file and point `EENGINE_PREPARED_LICENSE_FILE` at it:
 
 ```bash
 docker run -d \
+  -p 127.0.0.1:3000:3000 \
   -v /srv/emailengine/license.txt:/run/secrets/license:ro \
   -e EENGINE_PREPARED_LICENSE_FILE=/run/secrets/license \
   -e EENGINE_REDIS=redis://redis:6379/8 \
@@ -177,7 +139,7 @@ Check license status via API:
 
 ```bash
 curl https://emailengine.example.com/v1/license \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 **Response:**
@@ -187,16 +149,17 @@ curl https://emailengine.example.com/v1/license \
   "details": {
     "application": "@postalsys/emailengine-app",
     "key": "1edf01e35e75ed3425808eba",
-    "licensedTo": "Kreata OÜ",
+    "licensedTo": "Example Company",
     "hostname": "emailengine.example.com",
-    "created": "2021-10-13T07:47:42.695Z"
+    "created": "2026-01-13T07:47:42.695Z",
+    "trial": false,
+    "lt": false
   },
-  "type": "EmailEngine License",
-  "suspended": false
+  "type": "EmailEngine License"
 }
 ```
 
-Without a license, `active` is `false` and `details` is `false`. Two more fields appear only when they apply: `accountLimit` (`limit` and `held`) for a license that caps the number of accounts, and `subscription` while the subscription behind a subscription license is not in good standing. See [`GET /v1/license`](/docs/api/get-v-1-license) for every field. The startup log also reports the outcome: `License imported` on success, and `No active license. Running in limited mode.` when nothing valid is stored.
+Without a license, `active` is `false` and `details` is `false`. Three more fields appear only when they apply: `suspended`, which is `true` while EmailEngine is stopped for want of a license, `accountLimit` (`limit` and `held`) for a license that caps the number of accounts, and `subscription` while the subscription behind a subscription license is not in good standing. See [`GET /v1/license`](/docs/api/get-v-1-license) for every field. The startup log also reports the outcome: `License imported` on success, and `No active license. Running in limited mode.` when nothing valid is stored.
 
 ## License Management
 
@@ -209,7 +172,7 @@ The prepared key is imported on every startup, so the new license replaces the s
 **Remove license via API:**
 ```bash
 curl -X DELETE https://emailengine.example.com/v1/license \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 While `EENGINE_PREPARED_LICENSE` stays set, the key returns at the next restart. Remove the variable as well to keep the instance unlicensed.

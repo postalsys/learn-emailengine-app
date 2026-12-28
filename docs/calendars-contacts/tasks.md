@@ -15,18 +15,20 @@ The task endpoints read and change the task lists of a connected account and the
 
 ## Endpoints
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/v1/account/{account}/tasklists` | List task lists |
-| `POST` | `/v1/account/{account}/tasklists` | Create a task list |
-| `GET` | `/v1/account/{account}/tasklist/{taskList}` | Get a task list |
-| `PUT` | `/v1/account/{account}/tasklist/{taskList}` | Rename a task list |
-| `DELETE` | `/v1/account/{account}/tasklist/{taskList}` | Delete a task list and every task in it |
-| `GET` | `/v1/account/{account}/tasklist/{taskList}/tasks` | List tasks |
-| `POST` | `/v1/account/{account}/tasklist/{taskList}/task` | Create a task |
-| `GET` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Get a task |
-| `PUT` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Change a task |
-| `DELETE` | `/v1/account/{account}/tasklist/{taskList}/task/{task}` | Delete a task |
+Every path starts with `/v1/account/{account}`. The links open the reference of each endpoint, with its full schema.
+
+| Request | Description |
+|---------|-------------|
+| [`GET /tasklists`](/docs/api/get-v-1-account-account-tasklists) | List task lists |
+| [`POST /tasklists`](/docs/api/post-v-1-account-account-tasklists) | Create a task list |
+| [`GET /tasklist/{taskList}`](/docs/api/get-v-1-account-account-tasklist-tasklist) | Get a task list |
+| [`PUT /tasklist/{taskList}`](/docs/api/put-v-1-account-account-tasklist-tasklist) | Rename a task list |
+| [`DELETE /tasklist/{taskList}`](/docs/api/delete-v-1-account-account-tasklist-tasklist) | Delete a task list and every task in it |
+| [`GET /tasklist/{taskList}/tasks`](/docs/api/get-v-1-account-account-tasklist-tasklist-tasks) | List tasks |
+| [`POST /tasklist/{taskList}/task`](/docs/api/post-v-1-account-account-tasklist-tasklist-task) | Create a task |
+| [`GET /tasklist/{taskList}/task/{task}`](/docs/api/get-v-1-account-account-tasklist-tasklist-task-task) | Get a task |
+| [`PUT /tasklist/{taskList}/task/{task}`](/docs/api/put-v-1-account-account-tasklist-tasklist-task-task) | Change a task |
+| [`DELETE /tasklist/{taskList}/task/{task}`](/docs/api/delete-v-1-account-account-tasklist-tasklist-task-task) | Delete a task |
 
 `primary` names the account's default task list wherever a `{taskList}` is expected. IDs come from the provider; URL-encode them in a path.
 
@@ -61,7 +63,7 @@ A CalDAV server that keeps tasks and events in the same calendar lists that cale
 |-------|------|-------------|
 | `id` | string | Task ID |
 | `taskList` | string | ID of the task list |
-| `title` | string | |
+| `title` | string | Title, up to 1024 characters |
 | `notes` | string or null | Plain text |
 | `status` | string | `needsAction`, `inProgress`, `completed` or `cancelled` |
 | `due` | object or null | `{ date }` (`YYYY-MM-DD`) or `{ dateTime }` (an instant) |

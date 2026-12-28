@@ -1,7 +1,7 @@
 ---
 title: Message Operations
 sidebar_position: 4
-description: "Complete guide to message operations - listing, fetching, moving, deleting, and updating messages"
+description: "List, fetch, upload, move, delete and update messages over the API, on IMAP, Gmail API and MS Graph accounts"
 keywords:
   - message operations
   - list messages
@@ -13,7 +13,7 @@ keywords:
 
 # Message Operations
 
-Message operations allow you to list, fetch, move, delete, and update email messages programmatically. The same endpoints serve IMAP, Gmail API, and Microsoft Graph accounts; where a backend behaves differently, the difference is called out below.
+This page shows how to list, fetch, upload, move, delete and update messages. The same endpoints serve IMAP, Gmail API, and Microsoft Graph accounts; where a backend behaves differently, the difference is called out below.
 
 ## Listing Messages
 
@@ -44,9 +44,6 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
       "date": "2025-10-13T10:23:45.000Z",
       "flags": ["\\Seen"],
       "labels": ["\\Inbox"],
-      "unseen": false,
-      "flagged": false,
-      "draft": false,
       "size": 45678,
       "subject": "Meeting Tomorrow",
       "from": {
@@ -59,13 +56,19 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
           "address": "jane@company.com"
         }
       ],
-      "cc": [],
       "messageId": "<abc123@example.com>",
-      "inReplyTo": null,
+      "text": {
+        "id": "AAAAAgAAAeETEXT",
+        "encodedSize": {
+          "plain": 52,
+          "html": 78
+        }
+      },
       "attachments": [
         {
           "id": "AAAAAgAAAeEBAAAAAQAAAeE",
           "contentType": "application/pdf",
+          "encodedSize": 45000,
           "filename": "agenda.pdf"
         }
       ]
@@ -76,7 +79,7 @@ curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX" \
 
 `path` takes a folder path or a special-use alias such as `\Sent`. The special value `\All` lists the whole account: every Gmail API and Microsoft Graph account supports it, and so do IMAP accounts whose server has an All Mail folder (Gmail and some others). An IMAP account without one answers 404 and has to be read one folder at a time.
 
-Messages are returned newest first. Which fields an entry carries, and on which backends, is in the [message object reference](/docs/api-reference/messages-api#fields); `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for Graph accounts.
+Messages are returned newest first. A field with nothing to report is left out rather than returned empty, so `unseen`, `flagged`, `answered` and `draft` are present only when they are `true`. Which fields an entry carries, and on which backends, is in the [message object reference](/docs/api-reference/messages-api#fields); `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for Graph accounts.
 
 ### Compact Listing
 
@@ -97,16 +100,13 @@ The entry from the example above becomes:
   "date": "2025-10-13T10:23:45.000Z",
   "subject": "Meeting Tomorrow",
   "from": { "name": "John Doe", "address": "john@example.com" },
-  "unseen": false,
-  "flagged": false,
-  "draft": false,
   "labels": ["\\Inbox"],
   "to": [{ "name": "Jane Smith", "address": "jane@company.com" }],
   "attachments": [{ "id": "AAAAAgAAAeEBAAAAAQAAAeE", "filename": "agenda.pdf", "contentType": "application/pdf" }]
 }
 ```
 
-The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, each only when the full entry has it, plus the first five `to` addresses and the `id`, `filename` and `contentType` of each attachment. Everything else, such as `flags`, `cc`, `size`, `uid`, `messageId`, `inReplyTo` and the `text` ids, is left out. The search endpoint takes the same parameter.
+The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, each only when the full entry has it, plus the first five `to` addresses and the `id`, `filename` and `contentType` of each attachment. Everything else, such as `flags`, `cc`, `size`, `uid`, `messageId`, `inReplyTo` and the `text` ids, is left out. The [search](/docs/receiving/searching) and [conversation](/docs/sending/threading/searching-threads) endpoints take the same parameter.
 
 ### Pagination
 
@@ -170,7 +170,7 @@ console.log(`Total messages: ${allInbox.length}`);
 
 The listing endpoint takes `path`, `cursor`, `page`, `pageSize` and `compact` query parameters and no filters. To filter by flags, use the [search API](/docs/api/post-v-1-account-account-search) instead.
 
-Find unseen messages:
+For example, to find unseen messages:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/account/example/search?path=INBOX" \
@@ -183,51 +183,11 @@ curl -X POST "https://emailengine.example.com/v1/account/example/search?path=INB
   }'
 ```
 
-Find flagged messages:
-
-```bash
-curl -X POST "https://emailengine.example.com/v1/account/example/search?path=INBOX" \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "search": {
-      "flagged": true
-    }
-  }'
-```
-
-**JavaScript Example:**
-
-```javascript
-async function listUnreadMessages(accountId, folderPath) {
-  const params = new URLSearchParams({
-    path: folderPath,
-    pageSize: 100
-  });
-
-  const response = await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/search?${params}`,
-    {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        search: { unseen: true }
-      })
-    }
-  );
-
-  return await response.json();
-}
-```
-
 ## Fetching Messages
 
 ### Get Message by ID
 
-Fetch complete message details using the [get message API](/docs/api/get-v-1-account-account-message-message). Text content is not included by default - add the `textType` query parameter (`plain`, `html`, or `*` for both) to include it:
+Fetch complete message details using the [get message API](/docs/api/get-v-1-account-account-message-message). Text content is not included by default; add the `textType` query parameter to include it:
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/message/AAAAAQAAAeE?textType=*" \
@@ -236,17 +196,18 @@ curl "https://emailengine.example.com/v1/account/example/message/AAAAAQAAAeE?tex
 
 The endpoint takes these query parameters:
 
-| Parameter             | Type    | Default | Description                                                                                                                   |
-| --------------------- | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `textType`            | string  | none    | Which body to include: `plain`, `html`, or `*` for both. Without it no body is returned                                       |
-| `maxBytes`            | integer | none    | Cap on the returned body length. A capped body sets `text.hasMore` to `true`; fetch the rest from the text endpoint            |
-| `webSafeHtml`         | boolean | `false` | Return sanitized HTML ready to render. Forces `textType=*`, `preProcessHtml=true` and `embedAttachedImages=true`               |
-| `preProcessHtml`      | boolean | `false` | Sanitize and repair the HTML without embedding images                                                                          |
-| `embedAttachedImages` | boolean | unset   | Replace `cid:` image references with data URIs. An explicit `false` is honored alongside `webSafeHtml`                        |
-| `markAsSeen`          | boolean | `false` | Add the `\Seen` flag while fetching, if the message is unseen                                                                  |
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `textType` | string | none | Which body to include: `plain`, `html`, `*` for both, or `markdown` for one [Markdown rendering](/docs/receiving/web-safe-html#requesting-markdown) in place of the two (since v2.97.0). Without it no body is returned |
+| `maxBytes` | integer | none | Cap on the length of each text part. A capped body sets `text.hasMore` to `true`; fetch the rest from the [text endpoint](#get-message-text) |
+| `webSafeHtml` | boolean | `false` | Return sanitized HTML ready to render. Sets `textType=*`, `preProcessHtml=true` and `embedAttachedImages=true` |
+| `newContentOnly` | boolean | `false` | Remove quoted history, signatures and disclaimers from the rendered body and report it in `text.removed`. Only with `webSafeHtml=true` or `textType=markdown`, see [Keeping only the new content](/docs/receiving/web-safe-html#keeping-only-the-new-content). Since v2.97.0 |
+| `preProcessHtml` | boolean | `false` | Sanitize and repair the HTML without embedding images |
+| `embedAttachedImages` | boolean | unset | Replace `cid:` image references with data URIs. An explicit `false` is honored alongside `webSafeHtml` |
+| `markAsSeen` | boolean | `false` | Add the `\Seen` flag while fetching, if the message is unseen |
 
-:::tip[Displaying the HTML]
-If you intend to render the HTML body in a web page, request it with `webSafeHtml=true`. See [Web-Safe HTML](/docs/receiving/web-safe-html).
+:::tip[Displaying or processing the body]
+To render the body in a web page, request it with `webSafeHtml=true`. To hand it to a program or a language model, request `textType=markdown`. See [Web-Safe HTML and Markdown](/docs/receiving/web-safe-html).
 :::
 
 **Response:**
@@ -260,9 +221,6 @@ If you intend to render the HTML body in a web page, request it with `webSafeHtm
   "date": "2025-10-13T10:23:45.000Z",
   "flags": ["\\Seen"],
   "labels": ["\\Inbox"],
-  "unseen": false,
-  "flagged": false,
-  "draft": false,
   "size": 45678,
   "subject": "Meeting Tomorrow",
   "from": {
@@ -276,9 +234,8 @@ If you intend to render the HTML body in a web page, request it with `webSafeHtm
     }
   ],
   "messageId": "<abc123@example.com>",
-  "inReplyTo": null,
   "headers": {
-    "date": ["Sun, 13 Oct 2025 10:23:45 +0000"],
+    "date": ["Mon, 13 Oct 2025 10:23:45 +0000"],
     "from": ["John Doe <john@example.com>"],
     "to": ["Jane Smith <jane@company.com>"],
     "subject": ["Meeting Tomorrow"],
@@ -291,7 +248,8 @@ If you intend to render the HTML body in a web page, request it with `webSafeHtm
       "html": 78
     },
     "plain": "Hi Jane,\n\nLet's meet tomorrow at 10am.\n\nBest,\nJohn",
-    "html": "<p>Hi Jane,</p><p>Let's meet tomorrow at 10am.</p><p>Best,<br>John</p>"
+    "html": "<p>Hi Jane,</p><p>Let's meet tomorrow at 10am.</p><p>Best,<br>John</p>",
+    "hasMore": false
   },
   "attachments": [
     {
@@ -330,6 +288,25 @@ console.log(`Subject: ${message.subject}`);
 console.log(`Body: ${message.text?.plain}`);
 ```
 
+### Get Message Text
+
+`text.id`, which every listing entry and message carries, fetches the body on its own with the [message text API](/docs/api/get-v-1-account-account-text-text). Use it for a body that came back with `text.hasMore`, or to read a body straight from a listing:
+
+```bash
+curl "https://emailengine.example.com/v1/account/example/text/AAAAAgAAAeETEXT" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+```json
+{
+  "plain": "Hi Jane,\n\nLet's meet tomorrow at 10am.\n\nBest,\nJohn",
+  "html": "<p>Hi Jane,</p><p>Let's meet tomorrow at 10am.</p><p>Best,<br>John</p>",
+  "hasMore": false
+}
+```
+
+Here `textType` defaults to `*`. `maxBytes`, `webSafeHtml`, `newContentOnly` and `textType=markdown` work as above.
+
 ### Get Message Source
 
 Fetch raw RFC822 message source using the [message source API](/docs/api/get-v-1-account-account-message-message-source). The response body is the message itself with a `message/rfc822` content type, not JSON:
@@ -345,7 +322,7 @@ curl "https://emailengine.example.com/v1/account/example/message/AAAAAQAAAeE/sou
 From: John Doe <john@example.com>
 To: Jane Smith <jane@company.com>
 Subject: Meeting Tomorrow
-Date: Sun, 13 Oct 2025 10:23:45 +0000
+Date: Mon, 13 Oct 2025 10:23:45 +0000
 Message-ID: <abc123@example.com>
 Content-Type: text/plain; charset=utf-8
 
@@ -355,24 +332,6 @@ Let's meet tomorrow at 10am.
 
 Best,
 John
-```
-
-**JavaScript Example:**
-
-```javascript
-async function getMessageSource(accountId, messageId) {
-  const response = await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}/source`,
-    {
-      headers: { 'Authorization': 'Bearer YOUR_ACCESS_TOKEN' }
-    }
-  );
-
-  return await response.text();
-}
-
-const source = await getMessageSource('example', 'AAAAAQAAAeE');
-console.log(source);
 ```
 
 ## Uploading Messages
@@ -407,7 +366,9 @@ curl -X POST "https://emailengine.example.com/v1/account/example/message" \
 }
 ```
 
-`uid`, `uidValidity` and `seq` are present on IMAP accounts only; `messageId` is the generated or supplied Message-ID. With `reference`, the upload becomes a reply or forward of a stored message, with `In-Reply-To` and `References` derived from it the way a [reply submission](/docs/sending/replies-forwards) derives them, and the response adds `reference.success`, which is `false` with `reference.error` when the referenced message was not found.
+`uid`, `uidValidity` and `seq` are present on IMAP accounts only, and only when the server reports them; `messageId` is the generated or supplied Message-ID. With `reference`, the upload becomes a reply or forward of a stored message, with `In-Reply-To` and `References` derived from it the way a [reply submission](/docs/sending/replies-forwards) derives them, and the response adds `reference.success`, which is `false` with `reference.error` when the referenced message was not found.
+
+An address that cannot be used, such as one with an invisible character in it, is refused with a 400 and the code `EENVELOPE` (since v2.99.0).
 
 What is stored depends on the backend:
 
@@ -668,10 +629,20 @@ An IMAP account reports each operation as `true` or `false`. Gmail API and Graph
 
 ### Common Flag Operations
 
-**Mark as read:**
+| Operation | Request body |
+| --- | --- |
+| Mark as read | `{ "flags": { "add": ["\\Seen"] } }` |
+| Mark as unread | `{ "flags": { "delete": ["\\Seen"] } }` |
+| Star | `{ "flags": { "add": ["\\Flagged"] } }` |
+| Remove the star | `{ "flags": { "delete": ["\\Flagged"] } }` |
+| Mark as answered (IMAP accounts) | `{ "flags": { "add": ["\\Answered"] } }` |
+
+Gmail API and MS Graph accounts apply `\Seen` and `\Flagged` only and ignore other flags.
+
+**JavaScript Example:**
 
 ```javascript
-async function markAsRead(accountId, messageId) {
+async function updateMessage(accountId, messageId, update) {
   const response = await fetch(
     `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
     {
@@ -680,82 +651,19 @@ async function markAsRead(accountId, messageId) {
         'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({
-        flags: {
-          add: ['\\Seen']
-        }
-      })
+      body: JSON.stringify(update)
     }
   );
 
+  if (!response.ok) {
+    throw new Error(`Failed to update message: ${response.statusText}`);
+  }
+
   return await response.json();
 }
-```
 
-**Mark as unread:**
-
-```javascript
-async function markAsUnread(accountId, messageId) {
-  return await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
-    {
-      method: 'PUT',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        flags: {
-          delete: ['\\Seen']
-        }
-      })
-    }
-  ).then(r => r.json());
-}
-```
-
-**Toggle flag/star:**
-
-```javascript
-async function toggleFlag(accountId, messageId, currentlyFlagged) {
-  return await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
-    {
-      method: 'PUT',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        flags: currentlyFlagged
-          ? { delete: ['\\Flagged'] }
-          : { add: ['\\Flagged'] }
-      })
-    }
-  ).then(r => r.json());
-}
-```
-
-**Mark as answered:**
-
-```javascript
-async function markAsAnswered(accountId, messageId) {
-  return await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
-    {
-      method: 'PUT',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        flags: {
-          add: ['\\Answered']
-        }
-      })
-    }
-  ).then(r => r.json());
-}
+// Mark as read
+await updateMessage('example', 'AAAAAQAAAeE', { flags: { add: ['\\Seen'] } });
 ```
 
 ### Batch Flag Updates
@@ -828,7 +736,7 @@ curl -X PUT "https://emailengine.example.com/v1/account/gmail-account/message/AA
   }'
 ```
 
-**Example - Add categories to an Outlook message:**
+MS Graph, by category name:
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/account/outlook-account/message/AAMkADU" \
@@ -845,24 +753,17 @@ A category name that the mailbox has not seen before is written to the message a
 
 ### Remove Labels/Categories
 
-```javascript
-async function removeLabel(accountId, messageId, label) {
-  return await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
-    {
-      method: 'PUT',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        labels: {
-          delete: [label]
-        }
-      })
+Send the same values under `delete`:
+
+```bash
+curl -X PUT "https://emailengine.example.com/v1/account/example/message/AAAAAQAAAeE" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "labels": {
+      "delete": ["Work"]
     }
-  ).then(r => r.json());
-}
+  }'
 ```
 
 ### Set Labels/Categories (Replace All)
@@ -887,22 +788,9 @@ async function setLabels(accountId, messageId, labels) {
   const labelIds = new Map((await listMailboxes(accountId)).map(f => [f.path, f.id]));
   const toId = name => (name.startsWith('\\') ? name : labelIds.get(name) || name);
 
-  return await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}`,
-    {
-      method: 'PUT',
-      headers: {
-        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        labels: {
-          add: toAdd.map(toId),
-          delete: toRemove.map(toId)
-        }
-      })
-    }
-  ).then(r => r.json());
+  return await updateMessage(accountId, messageId, {
+    labels: { add: toAdd.map(toId), delete: toRemove.map(toId) }
+  });
 }
 
 // Set exact labels (replaces all existing)
@@ -915,35 +803,42 @@ On a Gmail account the system labels come back as special-use flags (`\Inbox`, `
 
 ### Process Unread Messages
 
+Search for unseen messages, handle each one, and mark it as read once that succeeded, so a failed message is picked up by the next run:
+
 ```javascript
 async function processUnreadMessages(accountId, processor) {
-  const unread = await listUnreadMessages(accountId, 'INBOX');
+  const params = new URLSearchParams({ path: 'INBOX', pageSize: 100 });
 
-  for (const message of unread.messages) {
+  const response = await fetch(
+    `https://emailengine.example.com/v1/account/${accountId}/search?${params}`,
+    {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ search: { unseen: true } })
+    }
+  );
+
+  const unread = await response.json();
+
+  for (const entry of unread.messages) {
     try {
-      // Get full message content
-      const fullMessage = await getMessage(accountId, message.id);
-
-      // Process the message
-      await processor(fullMessage);
-
-      // Mark as read
-      await markAsRead(accountId, message.id);
-
-      console.log(`Processed message: ${message.subject}`);
+      await processor(await getMessage(accountId, entry.id));
+      await updateMessage(accountId, entry.id, { flags: { add: ['\\Seen'] } });
     } catch (err) {
-      console.error(`Failed to process ${message.id}:`, err);
+      console.error(`Failed to process ${entry.id}:`, err);
     }
   }
 }
 
-// Usage
-await processUnreadMessages('example', async (message) => {
-  // Your processing logic
+await processUnreadMessages('example', async message => {
   console.log(`Processing: ${message.subject}`);
-  // Extract data, send to API, etc.
 });
 ```
+
+To react to mail as it arrives instead of polling for it, use the [`messageNew` webhook](/docs/webhooks/messagenew).
 
 ### Auto-Archive Old Messages
 
@@ -985,31 +880,10 @@ async function autoArchiveOldMessages(accountId, daysOld = 90) {
 await autoArchiveOldMessages('example', 90);
 ```
 
-### Sync Flags to Database
-
-```javascript
-async function syncMessageFlags(accountId, folderPath, db) {
-  const messages = await listAllMessages(accountId, folderPath);
-
-  for (const message of messages) {
-    await db.updateMessage({
-      accountId: accountId,
-      messageId: message.id,
-      flags: message.flags,
-      unseen: message.unseen,
-      flagged: message.flagged,
-      answered: message.flags.includes('\\Answered')
-    });
-  }
-
-  console.log(`Synced ${messages.length} message flags`);
-}
-```
-
 ## See Also
 
 - [Searching messages](/docs/receiving/searching) - Finding the messages to operate on
 - [Attachments](/docs/receiving/attachments) - Downloading what a message carries
-- [Web-safe HTML](/docs/receiving/web-safe-html) - Rendering a body in your own UI
+- [Web-safe HTML and Markdown](/docs/receiving/web-safe-html) - A body to show in your own UI, or to hand to a program
 - [Message IDs](/docs/receiving/ids-explained) - Which identifier survives a move, and which does not
 - [Messages API](/docs/api-reference/messages-api) - The endpoint reference

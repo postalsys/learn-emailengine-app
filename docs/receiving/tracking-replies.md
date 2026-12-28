@@ -1,7 +1,7 @@
 ---
 title: Tracking Email Replies
 sidebar_position: 8
-description: "Detect and track email replies using Message-ID and In-Reply-To headers with EmailEngine"
+description: "Detect when a recipient answers a message you sent: store the Message-ID, match it in the messageNew webhook, and leave out automatic replies"
 keywords:
   - email replies
   - tracking replies
@@ -12,110 +12,31 @@ keywords:
 
 # Tracking Email Replies
 
-Reply tracking is how an integration learns that a recipient answered a message it sent. This guide shows how to send messages whose replies can be recognized, and how to match a reply in a `messageNew` webhook back to the message it answers.
+Reply tracking is how an integration learns that a recipient answered a message it sent: to update a lead, route an answer to its ticket, or stop a follow-up sequence. It takes three steps:
 
-## Why Track Replies?
+1. Send the message and store its Message-ID
+2. Receive a `messageNew` webhook for every incoming message
+3. Look up the Message-IDs the incoming message refers to among the stored ones
 
-**Lead Management**
-- Identify leads who respond quickly
-- Track engagement with sales emails
-- Automate follow-ups based on responses
+## How Replies Refer to a Message
 
-**Customer Support**
-- Route replies to the correct ticket
-- Track response times
-- Close tickets automatically
+| Header | Meaning | In EmailEngine |
+| --- | --- | --- |
+| `Message-ID` | Unique identifier of a message | `messageId` |
+| `In-Reply-To` | The Message-ID of the message being answered | `inReplyTo` |
+| `References` | The Message-IDs of the whole thread so far | `headers.references` |
 
-**Email Campaigns**
-- Measure actual engagement (not just opens)
-- Identify interested prospects
-- Segment by response behavior
+When someone replies, their mail client sets `In-Reply-To` to your Message-ID and appends it to `References`. A reply to a reply, or a reply from a client that threads loosely, may carry your Message-ID only in `References`, so check both.
 
-**Workflow Automation**
-- Trigger actions when replies arrive
-- Update CRM records
-- Send notifications to a team
+## Step 1: Send and Store the Message-ID
 
-## How Reply Tracking Works
-
-Email threading uses standard headers:
-
-**Message-ID** - Unique identifier of a message. You can set it when sending
-```
-Message-ID: <1697123456.k2x9p.eyJsZWFkSWQiOiJsZWFkLTQ1NiJ9@yourdomain.com>
-```
-
-**In-Reply-To** - The Message-ID of the message being replied to
-```
-In-Reply-To: <1697123456.k2x9p.eyJsZWFkSWQiOiJsZWFkLTQ1NiJ9@yourdomain.com>
-```
-
-**References** - The Message-IDs of the whole thread so far
-```
-References: <original@domain.com> <1697123456.k2x9p.eyJsZWFkSWQiOiJsZWFkLTQ1NiJ9@yourdomain.com>
-```
-
-When someone replies, their mail client sets `In-Reply-To` to your Message-ID and appends it to `References`. EmailEngine exposes the In-Reply-To value as `inReplyTo` on every message it reports, in the `messageNew` webhook and in the [get message](/docs/api/get-v-1-account-account-message-message) response, so a reply can be matched to the message it answers. The References header is available through `headers`.
-
-## Sending Trackable Messages
-
-### Step 1: Generate Unique Message-ID
-
-Create a unique Message-ID when sending. The example packs tracking data into the local part, separated by dots; base64url output never contains a dot, so the parts can be split apart again:
+The [submit endpoint](/docs/api/post-v-1-account-account-submit) returns the Message-ID of the queued message as `messageId`. Store it with whatever you need to know when the reply arrives:
 
 ```javascript
-function generateMessageId(customData = {}) {
-  const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+// In-memory stand-in for a database table with an index on messageId
+const trackedEmails = new Map();
 
-  // Include any data you want to track
-  const data = Buffer.from(JSON.stringify(customData)).toString('base64url');
-
-  return `<${timestamp}.${random}.${data}@yourdomain.com>`;
-}
-
-function extractMetadata(messageId) {
-  const match = messageId.match(/^<[^.@]+\.[^.@]+\.([^@]+)@/);
-  if (!match) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(Buffer.from(match[1], 'base64url').toString());
-  } catch (err) {
-    return {};
-  }
-}
-
-// Generate Message-ID for a sales email
-const messageId = generateMessageId({
-  campaignId: 'sales-2025-q4',
-  leadId: 'lead-456',
-  userId: 'user-789'
-});
-
-console.log(messageId);
-// <1697123456789.k2x9p3.eyJjYW1wYWlnbklkIjoic2FsZXMtMjAyNS1xNCIsImxlYWRJZCI6ImxlYWQtNDU2IiwidXNlcklkIjoidXNlci03ODkifQ@yourdomain.com>
-
-console.log(extractMetadata(messageId).leadId);
-// lead-456
-```
-
-Use a domain you control after the `@`. Message-IDs are supposed to be globally unique, and the domain is what makes yours distinguishable from everyone else's.
-
-### Step 2: Send with Message-ID
-
-Send the email with your generated Message-ID through the [submit endpoint](/docs/api/post-v-1-account-account-submit). `messageId` sets the Message-ID header, and `headers` adds any further headers:
-
-```javascript
-async function sendTrackedEmail(accountId, recipient, subject, content, customData = {}) {
-  // Generate unique Message-ID
-  const messageId = generateMessageId({
-    ...customData,
-    recipient: recipient
-  });
-
-  // Send email
+async function sendTrackedEmail(accountId, recipient, subject, html, context) {
   const response = await fetch(
     `https://emailengine.example.com/v1/account/${accountId}/submit`,
     {
@@ -125,81 +46,47 @@ async function sendTrackedEmail(accountId, recipient, subject, content, customDa
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: {
-          name: 'Sales Team',
-          address: 'sales@yourcompany.com'
-        },
-        to: [{
-          address: recipient
-        }],
-        subject: subject,
-        html: content,
-        messageId: messageId,
-        headers: {
-          // Ask Exchange and Outlook not to send out-of-office replies
-          'X-Auto-Response-Suppress': 'OOF, AutoReply'
-        }
+        to: [{ address: recipient }],
+        subject,
+        html
       })
     }
   );
 
-  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(`Submission failed: ${response.status}`);
+  }
 
-  // Store Message-ID in your database
-  await storeTrackedEmail({
-    messageId: messageId,
-    accountId: accountId,
-    recipient: recipient,
-    subject: subject,
-    sentAt: new Date()
+  const { messageId } = await response.json();
+
+  trackedEmails.set(messageId, {
+    messageId,
+    accountId,
+    recipient,
+    context,
+    sentAt: new Date(),
+    repliedAt: null
   });
 
-  return {
-    messageId,
-    queueId: result.queueId
-  };
+  return messageId;
 }
 
-// Send tracked email
-const sent = await sendTrackedEmail(
+await sendTrackedEmail(
   'example',
   'customer@example.com',
-  'Special Offer for You',
-  '<p>Hi, we have a special offer for you.</p>',
-  { campaignId: 'sales-2025-q4', leadId: 'lead-456' }
+  'Your quote',
+  '<p>Hi, here is the quote you asked for.</p>',
+  { leadId: 'lead-456' }
 );
-
-console.log(`Sent with Message-ID: ${sent.messageId}`);
 ```
 
-The response's `queueId` identifies the queued submission; `messageId` is what the reply will reference.
+Send one message per recipient when you need to know who answered. To choose the Message-ID yourself, set `messageId` in the request, with a domain you control after the `@`.
 
-### Step 3: Store Message-IDs
+Some mail servers replace the Message-ID when they accept a message, and the reply then refers to the new one. The [`messageSent`](/docs/webhooks/messagesent#messageid-vs-originalmessageid) webhook reports it: `messageId` is the value in use, and `originalMessageId` the one you stored. The handler in the next step takes care of it.
 
-Store Message-IDs in your database for matching:
+## Step 2: Receive Incoming Messages
 
-```javascript
-// In-memory stand-in for a database table keyed by Message-ID
-const trackedEmails = new Map();
-
-async function storeTrackedEmail(data) {
-  trackedEmails.set(data.messageId, {
-    ...data,
-    replied: false,
-    replyReceivedAt: null
-  });
-}
-
-async function getTrackedEmail(messageId) {
-  return trackedEmails.get(messageId);
-}
-```
-
-## Detecting Replies
-
-### Step 1: Configure Webhooks
-
-Enable webhooks for new message events and include the threading headers in the payload:
+Subscribe to `messageNew` and `messageSent`, and add the `References` header to the payload:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/settings" \
@@ -208,363 +95,139 @@ curl -X POST "https://emailengine.example.com/v1/settings" \
   -d '{
     "webhooks": "https://your-app.com/webhooks/emailengine",
     "webhooksEnabled": true,
-    "webhookEvents": ["messageNew"],
-    "notifyHeaders": ["in-reply-to", "references", "message-id"]
+    "webhookEvents": ["messageNew", "messageSent"],
+    "notifyHeaders": ["references", "list-id", "precedence"]
   }'
 ```
 
-`data.inReplyTo` is in the payload regardless of `notifyHeaders`. Listing the headers puts the raw values into `data.headers` as well, which is where `references` comes from. Header names in the payload are lower case.
-
-### Step 2: Handle Webhook Events
-
-Process incoming `messageNew` webhooks:
+`data.inReplyTo` is in the payload regardless of `notifyHeaders`. The header names in the payload are in lower case, and each value is an array.
 
 ```javascript
 const express = require('express');
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
 
 app.post('/webhooks/emailengine', async (req, res) => {
-  const event = req.body;
+  const { event, account, data } = req.body;
 
-  // Acknowledge immediately
-  res.status(200).json({ success: true });
-
-  // Process asynchronously
-  if (event.event === 'messageNew') {
-    await handleNewMessage(event);
-  }
-});
-
-async function handleNewMessage(event) {
-  // The folder path lives at the payload root, not inside the data object
-  const { account, path, data } = event;
-
-  // A reply references at least one earlier message
-  const referenced = new Set();
-  if (data.inReplyTo) {
-    referenced.add(data.inReplyTo);
-  }
-  for (const value of (data.headers && data.headers.references) || []) {
-    for (const id of value.split(/\s+/)) {
-      if (id) {
-        referenced.add(id);
-      }
+  if (event === 'messageSent' && data.originalMessageId && data.originalMessageId !== data.messageId) {
+    // The mail server replaced the Message-ID, so replies will refer to the new one
+    const original = trackedEmails.get(data.originalMessageId);
+    if (original) {
+      trackedEmails.set(data.messageId, original);
     }
   }
 
-  if (referenced.size) {
-    await handlePotentialReply(account, path, data, referenced);
+  if (event === 'messageNew') {
+    const original = findOriginal(data);
+    if (original && isGenuineReply(data)) {
+      await handleReply(account, original, data);
+    }
   }
-}
+
+  res.json({ success: true });
+});
 
 app.listen(3000);
 ```
 
-### Step 3: Match Replies
-
-Match the referenced Message-IDs to your stored ones:
+## Step 3: Match the Reply
 
 ```javascript
-async function handlePotentialReply(accountId, path, message, referenced) {
-  // Check if replying to one of our tracked messages. In-Reply-To is checked
-  // first; References catches a reply to a reply, and clients that thread loosely
-  let original = null;
-  for (const messageId of referenced) {
-    original = await getTrackedEmail(messageId);
-    if (original) {
-      break;
+function findOriginal(message) {
+  const references = (message.headers?.references || []).flatMap(value => value.split(/\s+/));
+
+  // In-Reply-To first, then the thread from its newest message to its oldest
+  for (const messageId of [message.inReplyTo, ...references.reverse()]) {
+    if (messageId && trackedEmails.has(messageId)) {
+      return trackedEmails.get(messageId);
     }
   }
 
-  if (!original) {
-    // Not replying to a tracked message
-    return;
-  }
-
-  // Ignore replies that landed in spam or trash
-  const isInInbox = (
-    path === 'INBOX' ||
-    (message.labels && message.labels.includes('\\Inbox'))
-  );
-
-  if (!isInInbox) {
-    console.log('Reply not in inbox, ignoring');
-    return;
-  }
-
-  // Filter out auto-responses
-  if (isAutoResponse(message)) {
-    console.log('Auto-response detected, ignoring');
-    return;
-  }
-
-  // Fetch the full message, including the body
-  const fullMessage = await getMessage(accountId, message.id);
-
-  // This is a genuine reply
-  await handleReply(original, fullMessage);
+  return null;
 }
 
-async function getMessage(accountId, messageId) {
-  const response = await fetch(
-    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}?textType=*`,
-    {
-      headers: { 'Authorization': 'Bearer YOUR_ACCESS_TOKEN' }
-    }
-  );
+function isGenuineReply(message) {
+  // Your own later messages in the thread, and replies that landed in Junk or Trash
+  if (message.messageSpecialUse !== '\\Inbox') {
+    return false;
+  }
 
-  return await response.json();
+  // Out of office, vacation responder, and similar
+  if (message.isAutoReply) {
+    return false;
+  }
+
+  // A delivery failure report refers to your message too
+  if (message.isBounce) {
+    return false;
+  }
+
+  // Mailing list and bulk traffic
+  const precedence = message.headers?.precedence?.[0] || '';
+  return !message.headers?.['list-id'] && !/^(bulk|junk|list)$/i.test(precedence);
+}
+
+async function handleReply(accountId, original, message) {
+  original.repliedAt = original.repliedAt || new Date();
+
+  console.log(`${message.from.address} answered lead ${original.context.leadId}`);
+  console.log(await getReplyText(accountId, message.id));
 }
 ```
+
+A reply can come from another address than the one you wrote to, for example from a colleague or a shared mailbox. Treat a mismatch as a signal to review rather than a reason to drop the reply.
+
+`messageSpecialUse` names the role of the folder on every account type. On Gmail API accounts `path` is always `\All`, so it cannot be used for this.
+
+### Read Only the New Text
+
+Most replies quote the message they answer. `textType=markdown` with `newContentOnly=true` (since v2.97.0) returns the text the sender wrote this time, without the quoted history and recognized signatures:
+
+```javascript
+async function getReplyText(accountId, messageId) {
+  const response = await fetch(
+    `https://emailengine.example.com/v1/account/${accountId}/message/${messageId}?textType=markdown&newContentOnly=true`,
+    { headers: { 'Authorization': 'Bearer YOUR_ACCESS_TOKEN' } }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Fetching the message failed: ${response.status}`);
+  }
+
+  const message = await response.json();
+  return message.text?.markdown || '';
+}
+```
+
+The [`notifyMarkdown` and `notifyNewContentOnly`](/docs/receiving/web-safe-html#in-webhooks) settings put the same text into the webhook, which saves the request.
 
 ## Filtering Auto-Responses
 
-### Use EmailEngine's Detection
+EmailEngine sets `isAutoReply: true` on a message that looks like an automatic reply. It decides from the subject and the headers:
 
-Every message EmailEngine reports carries `isAutoReply: true` when it looks like an automatic reply. The subject check matches a subject that starts with `Auto` or `Automatic` followed by `reply` or `response`, with or without a space between them (`Automatic reply`, `Auto response` and `Autoreply` all match), or with `Out of Office`, `Out of the Office`, `OOF:` or `OOO:`, and one that starts with `Auto:` when the message also carries an In-Reply-To header. The header check matches `Precedence` containing `auto_reply`, `auto-reply` or `autoreply`, `Auto-Submitted` containing `auto-replied` (the `auto_replied` and `autoreplied` spellings count too), and any value at all in `X-Auto-Response-Suppress`, `X-Autoresponder`, `X-Autorespond` or `X-Autoreply`. The flag is set on every account type. The get message response reads every header; for the `messageNew` payload EmailEngine always fetches `Precedence`, `Auto-Submitted`, `X-Autoreply` and `X-Autorespond`, while `X-Auto-Response-Suppress` and `X-Autoresponder` only count there when `notifyHeaders` includes them or is `["*"]`.
+| Source | Matches |
+| --- | --- |
+| Subject | Starts with `Auto` or `Automatic` followed by `reply` or `response`, with or without a space (`Automatic reply`, `Autoreply`), or with `Out of Office`, `Out of the Office`, `OOF:` or `OOO:` |
+| Subject and `In-Reply-To` | Starts with `Auto:`, on a message that has an `In-Reply-To` header |
+| `Precedence` | Contains `auto_reply`, `auto-reply` or `autoreply` |
+| `Auto-Submitted` | Contains `auto-replied`, `auto_replied` or `autoreplied` |
+| `X-Autoreply`, `X-Autorespond` | Any value |
+| `X-Auto-Response-Suppress`, `X-Autoresponder` | Any value. In a `messageNew` payload these two count only when `notifyHeaders` includes them or is `["*"]` |
 
-Bounces and mailing list traffic are not auto-replies in this sense, so check for those separately:
+To reduce the number of automatic replies in the first place, send your message with an `X-Auto-Response-Suppress: OOF, AutoReply` header, which asks Exchange and Outlook not to answer it. Add it under `headers` in the submit request.
 
-```javascript
-function isAutoResponse(message) {
-  if (message.isAutoReply) {
-    return true; // Out of office, vacation responder, and similar
-  }
+Bounces are not automatic replies in this sense. A delivery failure report in the Inbox carries `isBounce: true`, and EmailEngine also reports it as a [`messageBounce`](/docs/webhooks/messagebounce) event.
 
-  const headers = message.headers || {};
+## Getting the Whole Conversation
 
-  // A null return path marks a bounce
-  if (headers['return-path'] && headers['return-path'][0] === '<>') {
-    return true;
-  }
-
-  // Mailing list traffic
-  if (headers['list-id'] || headers['list-unsubscribe']) {
-    return true;
-  }
-
-  // Bulk mail
-  const precedence = headers['precedence'] && headers['precedence'][0];
-  if (precedence && ['bulk', 'junk', 'list'].includes(precedence.toLowerCase())) {
-    return true;
-  }
-
-  return false; // Appears to be a genuine reply
-}
-```
-
-The header checks need those headers in the payload: add `return-path`, `list-id`, `list-unsubscribe` and `precedence` to `notifyHeaders`, or use `["*"]` to include every header. Bounces that EmailEngine itself recognizes also arrive as [`messageBounce`](/docs/webhooks/messagebounce) events.
-
-### Check Sender
-
-Verify the reply is from the expected recipient:
-
-```javascript
-function isValidReplySender(original, reply) {
-  const originalRecipient = original.recipient.toLowerCase();
-  const replyFrom = reply.from.address.toLowerCase();
-
-  // Check if reply is from original recipient
-  return replyFrom === originalRecipient;
-}
-```
-
-Forwarded threads and shared mailboxes produce legitimate replies from other addresses, so treat a mismatch as a signal to review rather than a reason to drop the reply.
-
-## Processing Replies
-
-### Update Database
-
-Mark message as replied:
-
-```javascript
-async function handleReply(original, reply) {
-  // Update database
-  await updateTrackedEmail(original.messageId, {
-    replied: true,
-    replyReceivedAt: new Date(),
-    replyFrom: reply.from.address,
-    replySubject: reply.subject,
-    replyId: reply.id
-  });
-
-  console.log(`Reply received for ${original.messageId}`);
-  console.log(`Original: ${original.subject}`);
-  console.log(`Reply: ${reply.subject}`);
-
-  // Trigger additional actions
-  await onReplyReceived(original, reply);
-}
-
-async function updateTrackedEmail(messageId, updates) {
-  const existing = trackedEmails.get(messageId);
-  if (existing) {
-    trackedEmails.set(messageId, { ...existing, ...updates });
-  }
-}
-```
-
-### Trigger Actions
-
-Perform actions when replies are received. The fetched message carries its bodies under `text.plain` and `text.html`:
-
-```javascript
-async function onReplyReceived(original, reply) {
-  // Extract metadata from Message-ID
-  const metadata = extractMetadata(original.messageId);
-
-  if (metadata.campaignId === 'sales-2025-q4') {
-    // Update CRM: Mark lead as engaged
-    await updateCRM(metadata.leadId, {
-      status: 'hot',
-      lastEngagement: new Date(),
-      responseTime: Date.now() - original.sentAt.getTime()
-    });
-
-    // Notify sales team
-    await sendNotification({
-      type: 'lead-replied',
-      lead: metadata.leadId,
-      from: reply.from.address,
-      subject: reply.subject
-    });
-  }
-
-  // Store reply content for analysis
-  await storeReplyContent({
-    originalId: original.messageId,
-    replyId: reply.id,
-    content: reply.text && reply.text.plain,
-    html: reply.text && reply.text.html
-  });
-}
-```
-
-`updateCRM`, `sendNotification` and `storeReplyContent` stand for your own application's functions.
-
-## Putting It Together
-
-The three steps above are the whole mechanism. What ties them together is a single stored row per sent message:
-
-| Column | Written when | Used for |
-|--------|--------------|----------|
-| `messageId` | Sending | The join key. Matched against `inReplyTo` and the `references` header on incoming mail |
-| `recipient`, `subject`, `sentAt` | Sending | Reporting, and calculating response time |
-| `repliedAt`, `replyFrom` | On a matching `messageNew` | Marking the thread answered |
-
-Two details decide whether this works in production:
-
-- **Index on `messageId`.** Every inbound message triggers a lookup, so a table scan per webhook does not survive contact with a busy mailbox.
-- **Check `references` as well as `inReplyTo`.** A reply from a client that threads loosely, or a reply to a reply, may carry your Message-ID only in `references`. Matching on `inReplyTo` alone silently misses those. `references` is a header, so it has to be requested with `notifyHeaders`.
-
-Filter auto-responses before recording a reply, or vacation autoresponders will close out threads nobody read. See [Filtering Auto-Responses](#filtering-auto-responses) above.
-
-## Advanced Patterns
-
-### Track Multiple Recipients
-
-Send one message per recipient so each gets its own Message-ID:
-
-```javascript
-async function sendTrackedToMultiple(accountId, recipients, subject, html) {
-  const messageIds = [];
-
-  for (const recipient of recipients) {
-    const { messageId } = await sendTrackedEmail(
-      accountId,
-      recipient,
-      subject,
-      html
-    );
-
-    messageIds.push({ recipient, messageId });
-  }
-
-  return messageIds;
-}
-
-// Track who replied
-const tracking = await sendTrackedToMultiple('example', [
-  'customer1@example.com',
-  'customer2@example.com',
-  'customer3@example.com'
-], 'Product Update', '<p>New features are available.</p>');
-
-// Later, check replies
-for (const { recipient, messageId } of tracking) {
-  const tracked = trackedEmails.get(messageId);
-  console.log(`${recipient}: ${tracked.replied ? 'REPLIED' : 'No reply yet'}`);
-}
-```
-
-### Calculate Response Time
-
-Track how quickly recipients respond:
-
-```javascript
-function calculateResponseTime(original, reply) {
-  const sentTime = new Date(original.sentAt).getTime();
-  const replyTime = new Date(reply.date).getTime();
-  const responseTimeMs = replyTime - sentTime;
-
-  const hours = Math.floor(responseTimeMs / (1000 * 60 * 60));
-  const minutes = Math.floor((responseTimeMs % (1000 * 60 * 60)) / (1000 * 60));
-
-  return {
-    milliseconds: responseTimeMs,
-    hours,
-    minutes,
-    formatted: `${hours}h ${minutes}m`
-  };
-}
-
-// When reply received
-const responseTime = calculateResponseTime(original, reply);
-console.log(`Response time: ${responseTime.formatted}`);
-```
-
-`reply.date` is the time the mail server received the reply, not the time the sender's client stamped on it.
-
-### Thread Multiple Replies
-
-Track conversation threads:
-
-```javascript
-const threads = new Map();
-
-async function recordInThread(original, reply) {
-  let thread = threads.get(original.messageId);
-
-  if (!thread) {
-    thread = {
-      originalId: original.messageId,
-      originalSubject: original.subject,
-      messages: [
-        { id: original.messageId, type: 'sent', date: original.sentAt }
-      ]
-    };
-    threads.set(original.messageId, thread);
-  }
-
-  thread.messages.push({
-    id: reply.id,
-    type: 'reply',
-    from: reply.from.address,
-    date: reply.date,
-    subject: reply.subject
-  });
-
-  console.log(`Thread has ${thread.messages.length} messages`);
-}
-```
-
-Where the server assigns thread IDs (Gmail, Microsoft Graph, and IMAP servers with the OBJECTID extension), `threadId` on the reply lets you fetch the whole conversation in one search instead of assembling it yourself. See [Searching threads](/docs/sending/threading/searching-threads).
+Where the server assigns thread IDs (Gmail, Microsoft Graph, and IMAP servers with the OBJECTID extension), the `threadId` of the reply returns every message of the conversation in one request, see [Searching threads](/docs/sending/threading/searching-threads#get-a-whole-conversation).
 
 ## See Also
 
 - [Threading](/docs/sending/threading) - The headers that make a reply a reply
 - [messageNew](/docs/webhooks/messagenew) - The event a reply arrives on
 - [Replies and forwards](/docs/sending/replies-forwards) - Answering from your own application
+- [Continuous processing](/docs/receiving/continuous-processing) - Queueing the events so that no reply is lost
 - [Searching messages](/docs/receiving/searching) - Finding the original a reply refers to

@@ -1,20 +1,14 @@
 ---
 title: Translations
 sidebar_position: 7
-description: Configure language settings for public-facing pages and contribute translations
+description: The languages of EmailEngine's hosted pages and API validation errors, how the language is chosen, and how to contribute a translation
 ---
 
 # Translations
 
-EmailEngine supports multiple languages for public-facing pages. This includes hosted authentication forms, error pages, unsubscribe pages, and other user-facing content.
-
-:::note[Admin Interface Not Translated]
-The admin dashboard and configuration interface are only available in English. Translations apply only to public pages that end users interact with.
-:::
+The pages end users see - the hosted authentication form, the unsubscribe page, and the error and redirect pages around them - and the validation errors of the API are available in several languages. The admin interface is in English only.
 
 ## Supported Languages
-
-EmailEngine includes translations for the following languages:
 
 | Language | Locale Code |
 | -------- | ----------- |
@@ -32,138 +26,66 @@ EmailEngine includes translations for the following languages:
 | Finnish  | `fi`        |
 | Latvian  | `lv`        |
 | Lithuanian | `lt`      |
+| Russian  | `ru`        |
+| Ukrainian | `uk`       |
 
-Swedish, Spanish, Italian and Turkish were added in EmailEngine v2.81.0, and Finnish, Latvian and Lithuanian in v2.95.0. The same languages are available for API validation messages.
+Swedish, Spanish, Italian and Turkish were added in EmailEngine v2.81.0, Finnish, Latvian and Lithuanian in v2.95.0, and Russian and Ukrainian in v2.98.0. The same languages are available for API validation messages.
 
 ## Language Selection
 
-EmailEngine determines the language to use based on the following priority order:
+The first of these that names a supported language wins:
 
-1. **Query parameter** - `?locale=fr`
-2. **Custom header** - `X-EE-Locale: fr`
-3. **Session cookie** - Stored from previous query/header selection
-4. **Accept-Language header** - Browser's language preference
-5. **Default locale** - Server-wide setting
+| Order | Source | Example | Remembered |
+| ----- | ------ | ------- | ---------- |
+| 1 | `locale` query parameter | `?locale=fr` | Yes, in a session cookie |
+| 2 | `X-EE-Locale` request header | `X-EE-Locale: fr` | Yes, in a session cookie |
+| 3 | The session cookie set by an earlier choice | | |
+| 4 | `Accept-Language` header, which the browser sends | `Accept-Language: de-DE,de;q=0.9,en;q=0.8` | No |
+| 5 | The `locale` setting, the default language of the instance | | |
 
-### Per-Request Language (Query Parameter)
+The cookie is set only for pages. An API request (a path starting with `/v1/`) has to name its language every time.
 
-Append `locale=<code>` to the query string of any public page URL, for example a hosted authentication form URL returned by `POST /v1/authentication/form`:
+### Hosted Form in a Chosen Language
+
+Generate the form URL with [`POST /v1/authentication/form`](/docs/api/post-v-1-authentication-form) as usual, then append `&locale=<code>` to the returned `url` before redirecting the user:
 
 ```text
 https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50Ijoi...&sig=Ah0z...&locale=fr
 ```
 
-When set via query parameter, the language selection is stored in a session cookie and persists until the browser session ends or a different language is selected.
+The rest of the setup, from the first step to the result page, stays in that language.
 
-### Per-Request Language (Header)
+### Default Language
 
-Set the `X-EE-Locale` header in your request. Here `FORM_URL` is the `url` returned by `POST /v1/authentication/form`:
-
-```bash
-curl "$FORM_URL" \
-  -H "X-EE-Locale: de"
-```
-
-Like the query parameter, this also sets a session cookie to persist the selection.
-
-### Browser Language Detection
-
-If no explicit locale is set, EmailEngine uses the browser's `Accept-Language` header to negotiate the best available language. For example, a browser sending `Accept-Language: de-DE,de;q=0.9,en;q=0.8` would see German if available.
-
-### Default Language (Server-Wide)
-
-Set the server-wide default locale that applies when no other language preference is detected.
-
-**Via API:**
+Set it under **Configuration** > **General**, as **Default language** in the **Language** card, or with the `locale` setting:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/settings \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "locale": "fr"
-  }'
+  -d '{"locale": "fr"}'
 ```
 
-**Via Web Interface:**
+## What Is Translated
 
-1. Open the EmailEngine admin dashboard
-2. Navigate to **Configuration** > **General**
-3. Find the **Default language** setting in the **Language** card
-4. Select your preferred language from the dropdown
-5. Click **Save changes**
+### Pages
 
-### Pre-selecting Language in Hosted Authentication
-
-When generating authentication form URLs, you can include the locale parameter to display the form in a specific language:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "account": "user123",
-    "redirectUrl": "https://myapp.com/settings"
-  }'
-```
-
-Then append `&locale=fr` to the returned `url` before redirecting the user:
-
-```text
-https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50Ijoi...&sig=Ah0z...&locale=fr
-```
-
-## What Gets Translated
-
-### Public UI Pages
-
-Translations apply to public-facing pages:
-
-**Hosted Authentication Forms:**
-
-- Account type selection ("Choose your email account provider")
-- IMAP/SMTP configuration form labels and buttons ("Verify connection", "Save and continue")
-- Connection test results ("Couldn't connect to IMAP server", "Server response:")
-- Expired or invalid setup links ("Invalid or expired account setup URL")
-
-**Unsubscribe Pages:**
-
-- Unsubscribe confirmation
-- Re-subscribe option
-- Status messages
-
-**Error Pages:**
-
-- OAuth2 failures ("OAuth2 authentication failed") and missing-scope explanations
-- Connection errors ("Could not connect to server")
-
-**Redirect Pages:**
-
-- "Click here to continue" messages
+- **Hosted authentication form:** every step, the labels, hints and buttons, the connection test results, and the page for an expired or invalid link
+- **Unsubscribe page:** the confirmation, the option to subscribe again, and the status messages
+- **Error pages:** OAuth2 failures, missing scopes, and connection errors
+- **Redirect pages**
 
 ### API Validation Errors
 
-API validation error messages are also translated. The same language selection mechanism applies to API requests:
-
-**Triggers for API response translation:**
-
-| Method                 | Example                      | Persists |
-| ---------------------- | ---------------------------- | -------- |
-| Query parameter        | `POST /v1/account?locale=fr` | No       |
-| Custom header          | `X-EE-Locale: fr`            | No       |
-| Accept-Language header | `Accept-Language: fr`        | No       |
-
-**Example - German validation error:**
+The messages of a `400` validation error are translated too. Name the language with the query parameter or one of the two headers:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "X-EE-Locale: de" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
-
-Response with German error messages:
 
 ```json
 {
@@ -173,21 +95,19 @@ Response with German error messages:
   "fields": [
     {
       "message": "\"account\" ist erforderlich",
-      "key": "account"
+      "key": "account",
+      "path": "account"
     },
     {
       "message": "\"name\" ist erforderlich",
-      "key": "name"
+      "key": "name",
+      "path": "name"
     }
   ]
 }
 ```
 
-:::note[Cookie Persistence]
-For API requests (paths starting with `/v1/`) and for `/health`, locale selection via query parameter or header does **not** set a session cookie. Each API request must explicitly specify the desired locale. Cookies are only set for UI page requests, and only from the query parameter or the `X-EE-Locale` header, never from `Accept-Language`.
-:::
-
-## Contributing a translation
+## Contributing a Translation {#contributing-a-translation}
 
 The catalogs live in the [`translations/`](https://github.com/postalsys/emailengine/tree/master/translations) directory of the EmailEngine repository. `messages.pot` is the template listing every translatable string, each `<locale>.po` holds one language, and the `<locale>.mo` beside it is the compiled form EmailEngine loads at runtime. A locale is served only if it is also listed in `locales.json`.
 
@@ -204,6 +124,6 @@ Validation error messages come from a separate package. Their translations are m
 ## See Also
 
 - [Hosted Authentication](/docs/accounts/hosted-authentication) - The public forms that translations apply to
-- [Virtual Mailing Lists](/docs/sending/deliverability/suppression-lists) - The hosted unsubscribe page, another localized public page
+- [Suppression Lists](/docs/sending/deliverability/suppression-lists) - The hosted unsubscribe page, another localized public page
 - [API Reference Overview](/docs/api-reference#error-handling) - The shape of the validation errors that are translated
 - [Settings Reference](/docs/configuration/settings) - The `locale` setting among all the others

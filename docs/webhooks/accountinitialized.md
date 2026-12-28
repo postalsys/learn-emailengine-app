@@ -47,23 +47,7 @@ There is no event ID in the body. EmailEngine sends it in the `X-EE-Wh-Event-Id`
 {
   "serviceUrl": "https://emailengine.example.com",
   "account": "user123",
-  "date": "2025-10-17T06:50:45.321Z",
-  "event": "accountInitialized",
-  "data": {
-    "initialized": true
-  }
-}
-```
-
-## Example Payload (Without Service URL)
-
-When no service URL is configured:
-
-```json
-{
-  "serviceUrl": null,
-  "account": "gmail-user456",
-  "date": "2025-10-17T08:16:15.000Z",
+  "date": "2026-12-15T10:24:18.412Z",
   "event": "accountInitialized",
   "data": {
     "initialized": true
@@ -112,15 +96,6 @@ The [Flush Account API](/docs/api/put-v-1-account-account-flush) resets the conn
 2. A new `accountInitialized` event fires when it reaches `connected` again
 
 Flushing is the way to re-run the initial sync after a configuration change without deleting and re-adding the account.
-
-## Differences from Other Account Events
-
-| Event | When Triggered | What It Means |
-|-------|----------------|---------------|
-| `accountAdded` | After account creation | Account config is stored, connection not yet attempted |
-| `authenticationSuccess` | After successful authentication | Account can connect to mail server |
-| `accountInitialized` | On the first `connected` state | Account is operational (this event) |
-| `accountDeleted` | When account is removed | Account has been deleted from EmailEngine |
 
 ## Related Events
 

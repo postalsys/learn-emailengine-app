@@ -1,580 +1,253 @@
 ---
 title: Docker Installation
-description: Run EmailEngine in Docker containers with Docker Compose
+description: Run EmailEngine and Redis in Docker with the official Compose file or with docker run, and choose an image tag to pin
 sidebar_position: 5
 ---
-
-# Running EmailEngine in Docker
-
-Running EmailEngine and its Redis from containers, with a single `docker run` or with Compose.
-
-## Overview
-
-EmailEngine provides official Docker images for easy deployment:
-
-- **Pre-built images**: Published to Docker Hub (`postalsys/emailengine`) and GitHub Container Registry (`ghcr.io/postalsys/emailengine`) by the same workflow
-- **Multi-architecture**: `linux/amd64` and `linux/arm64` manifests, each built on a runner of that architecture
-- **Self-contained**: A Node.js 24 Alpine base (since v2.79.9; earlier images ran on Node.js 22), pinned by digest, so each release fixes the Node.js version inside it; v2.87.0 moved it to Node.js 24.22.2 for [CVE-2026-111497](/docs/deployment/security#cve-2026-111497-brotli-decoder) with the application and its production dependencies. npm is removed from the runtime image, so nothing inside the container can install packages. Redis is not included
-- **Preset for containers**: The image sets `EENGINE_HOST=0.0.0.0` so the API listens on the container's interfaces, and `EENGINE_API_PROXY=true` so client addresses are read from `X-Forwarded-For`. It runs as an unprivileged user under `dumb-init`
-- **Built-in health check**: Since v2.87.1 the image declares a `HEALTHCHECK` that runs `node /emailengine/bin/healthcheck.js` every 30 seconds. It requests the liveness endpoint `/health/live` on the API's own port, bind address and TLS setting, so an orchestrator restarts the container only when the process stops answering HTTP. Readiness (workers and Redis) is `/health/ready`
-
-## Quick Start
-
-### Basic Docker Run
-
-Run EmailEngine with an external Redis instance:
-
-```bash
-docker run -d \
-  --name emailengine \
-  -p 3000:3000 \
-  -e EENGINE_REDIS="redis://redis-host:6379/8" \
-  -e EENGINE_SECRET="your-secret-key-at-least-32-chars" \
-  postalsys/emailengine:v2
-```
-
-Test the installation:
-
-```bash
-curl http://localhost:3000/health
-# Should return: {"success":true}
-```
-
-Access web interface at: `http://localhost:3000`
-
-## Docker Compose (Recommended)
-
-Use Docker Compose to run EmailEngine with Redis.
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
+# Running EmailEngine in Docker
+
+EmailEngine is published as a container image for `linux/amd64` and `linux/arm64`. The official Compose file runs it together with Redis and is the shortest way to a working instance.
+
+## Docker Compose (Recommended)
+
 <Tabs>
-<TabItem value="official" label="Official Configuration" default>
+<TabItem value="official" label="Official Compose file" default>
 
-### Quick Start with Official docker-compose.yml
-
-Download and run the official configuration:
+Download the file, generate the encryption secret, and start both containers:
 
 ```bash
-# Download official docker-compose.yml
+mkdir emailengine && cd emailengine
 curl -LO https://go.emailengine.app/docker-compose.yml
 
-# Generate a secure encryption secret
 echo "EENGINE_SECRET=$(openssl rand -hex 32)" > .env
-
-# Start EmailEngine
 docker compose up -d
 ```
 
-The URL redirects to the `docker-compose.yml` on the master branch of the EmailEngine repository, so what you download tracks the current file rather than a release.
+Keep a copy of `EENGINE_SECRET`: the credentials EmailEngine stores can only be decrypted with it. Compose refuses to start without the variable (since v2.79.8; earlier files fell back to a published default secret).
 
-#### What's Included
+The URL serves the `docker-compose.yml` on the master branch of the EmailEngine repository. It defines two services:
 
-The shipped configuration defines two services on a private bridge network:
+- **`emailengine`**, from `postalsys/emailengine:latest`. The API and admin interface (port 3000), the SMTP server (2525), and the IMAP proxy (9993) are published on `127.0.0.1` only
+- **`redis`**, from `redis:7-alpine`, with `maxmemory-policy noeviction`, no memory limit, snapshots to disk, and the named volume `redis-data`. Its port is not published
 
-- **EmailEngine** from `postalsys/emailengine:latest` (override with `EMAILENGINE_VERSION`), with the API, SMTP submission, and IMAP proxy ports published on `127.0.0.1` only
-- **Redis** from `redis:7-alpine` with `maxmemory-policy noeviction`, no memory limit, and a named `redis-data` volume. With `REDIS_PASSWORD` set it also passes explicit RDB snapshot rules (`save 900 1`, `save 300 10`, `save 60 10000`); without it Redis runs with its built-in defaults, which also snapshot to disk
-- **Health checks** on both services (`wget --spider http://127.0.0.1:3000/health` for EmailEngine, `redis-cli ping` for Redis), and EmailEngine waits for Redis to report healthy before starting. Since v2.81.0 the EmailEngine check addresses `127.0.0.1` rather than `localhost`: BusyBox `wget` on the Alpine image resolves `localhost` to `::1` first and does not fall back to IPv4, while EmailEngine listens on IPv4 only, so the earlier check never passed and anything waiting on `service_healthy` waited forever
-- **Every value read from `.env`**, with a default for each except `EENGINE_SECRET`, which Compose refuses to start without (since v2.79.8; earlier files fell back to a published default secret, which encrypted every stored credential with a key anyone could read)
-- **`EENGINE_API_PROXY_ADDRESSES`** passed through from `.env`. The image trusts `X-Forwarded-For`, so name the proxy here; see [Trusted Proxy Addresses](/docs/configuration/environment-variables#trusted-proxy-addresses)
-- **json-file logging** with rotation (`100m`, 10 files) and compression
-
-The header of the file states its own sizing: 8 GB of memory and 4 cores as the production minimum, 16 GB and 8 cores recommended, because Redis in the same file gets no memory limit.
-
-#### Access Points
-
-After starting:
-
-- **Web UI & API:** http://localhost:3000
-- **SMTP Server:** localhost:2525. The port is published, but the SMTP submission server is off until enabled: the `.env.production` template in the repository does it through `EENGINE_SETTINGS` (see below), or use **Configuration > SMTP server** in the admin UI
-- **IMAP Proxy:** localhost:9993. Published the same way, and likewise off until `imapProxyServerEnabled` is set, or **Configuration > IMAP proxy** turns it on
-
-#### Environment Configuration
-
-Customize settings in `.env` file:
-
-```bash
-# Required: Encryption secret (generate with: openssl rand -hex 32).
-# Compose refuses to start without it
-EENGINE_SECRET=your-generated-secret-here
-
-# Recommended: Redis password. Setting it only configures the Redis container;
-# EmailEngine's own connection URL must carry the same password, so set both.
-# The default EENGINE_REDIS is redis://redis:6379/2 (database 2)
-REDIS_PASSWORD=your-redis-password
-EENGINE_REDIS=redis://:your-redis-password@redis:6379/2
-
-# Optional: Version pinning (default: latest)
-EMAILENGINE_VERSION=latest
-REDIS_VERSION=7-alpine
-
-# Optional: Custom port bindings (default: 127.0.0.1)
-EMAILENGINE_API_BIND=0.0.0.0
-EMAILENGINE_API_PORT=3000
-EMAILENGINE_SMTP_BIND=0.0.0.0
-EMAILENGINE_SMTP_PORT=2525
-EMAILENGINE_IMAP_BIND=0.0.0.0
-EMAILENGINE_IMAP_PORT=9993
-
-# Recommended behind a reverse proxy: the peers allowed to set X-Forwarded-For.
-# The image trusts the header (EENGINE_API_PROXY=true); without this list any
-# client that reaches the port directly can pick its own source address. Use the
-# proxy container's address, or the gateway of the Compose network for a proxy
-# on the host (docker network inspect emailengine_emailengine-network)
-EENGINE_API_PROXY_ADDRESSES=172.18.0.1
-
-# Optional: Settings written to the instance on startup. This is how the
-# repository's .env.production template turns on the SMTP submission server
-EENGINE_SETTINGS={"smtpServerEnabled": true, "smtpServerPort": 2525, "smtpServerHost": "0.0.0.0", "smtpServerAuthEnabled": true, "smtpServerPassword": "change-me"}
-
-# Optional: Performance tuning
-EENGINE_WORKERS=4
-EENGINE_LOG_LEVEL=info
-
-# Optional: Restart policy and health check timing
-RESTART_POLICY=unless-stopped
-HEALTHCHECK_START_PERIOD=40s
-```
-
-The repository ships two templates for this file, `.env.development` (binds to all interfaces, no Redis password, the default secret) and `.env.production` (localhost binding, password required), plus `setup-production.sh`, which generates the secrets and writes `.env` for you.
+The header of the file asks for at least 8 GB of memory and 4 cores in production, because Redis shares the host with EmailEngine.
 
 </TabItem>
-<TabItem value="custom" label="Custom Configuration">
+<TabItem value="custom" label="Your own Compose file">
 
-### Custom docker-compose.yml
-
-If you prefer to create your own configuration:
-
-Create `docker-compose.yml`:
+A minimal file to start from. Put the output of `openssl rand -hex 32` in a `.env` file next to it, as `EENGINE_SECRET=...`:
 
 ```yaml
 services:
   redis:
     image: redis:7-alpine
-    container_name: emailengine-redis
     command: redis-server --maxmemory-policy noeviction --save 900 1 --save 300 10 --save 60 10000
     volumes:
       - redis-data:/data
-    networks:
-      - emailengine
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      interval: 10s
 
   emailengine:
     image: postalsys/emailengine:v2
-    container_name: emailengine
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      - EENGINE_REDIS=redis://redis:6379
-      - EENGINE_SECRET=change-this-to-a-random-secret-at-least-32-chars
-      - EENGINE_WORKERS=4
+      - EENGINE_REDIS=redis://redis:6379/8
+      - EENGINE_SECRET=${EENGINE_SECRET:?set EENGINE_SECRET in .env}
       - EENGINE_LOG_LEVEL=info
     depends_on:
       redis:
         condition: service_healthy
-    networks:
-      - emailengine
     restart: unless-stopped
-    healthcheck:
-      # 127.0.0.1, not localhost: BusyBox wget on Alpine tries ::1 first and does not fall back
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-networks:
-  emailengine:
-    driver: bridge
 
 volumes:
   redis-data:
-    driver: local
 ```
-
-**Generate secure secret:**
 
 ```bash
-openssl rand -hex 32
+docker compose up -d
 ```
-
-Update `EENGINE_SECRET` in the docker-compose.yml with the generated value.
 
 </TabItem>
 </Tabs>
 
-### Start Services
+Check that it runs:
 
 ```bash
-# Start in background
-docker compose up -d
-
-# View logs
-docker compose logs -f
-
-# View specific service logs
-docker compose logs -f emailengine
-docker compose logs -f redis
-
-# Check status
-docker compose ps
+curl http://localhost:3000/health
+# {"success":true}
 ```
 
-The commands use the Compose plugin (`docker compose`). The standalone `docker-compose` binary reads the same file.
+Open `http://localhost:3000` and continue with [After Installation](/docs/installation#after-installation).
 
-### Stop Services
+## Configuring the Official Compose File
+
+The file takes its values from `.env`. Every variable except `EENGINE_SECRET` has a default:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `EENGINE_SECRET` | none, required | Encryption secret for stored credentials |
+| `EMAILENGINE_VERSION` | `latest` | [Image tag](#image-tags) to run |
+| `EENGINE_REDIS` | `redis://redis:6379/2` | Redis connection URL |
+| `REDIS_PASSWORD` | none | Password the Redis container asks for. `EENGINE_REDIS` has to carry the same password |
+| `EENGINE_WORKERS` | `4` | Account worker threads |
+| `EENGINE_LOG_LEVEL` | `info` | [Log level](/docs/advanced/logging#setting-the-log-level) |
+| `EENGINE_API_PROXY_ADDRESSES` | none | Addresses of the reverse proxies allowed to set `X-Forwarded-For` |
+| `EENGINE_SETTINGS` | none | JSON object of [settings](/docs/configuration/prepared-settings) applied on every start |
+| `EMAILENGINE_API_BIND`, `EMAILENGINE_API_PORT` | `127.0.0.1`, `3000` | Host address and port of the API and admin interface |
+| `EMAILENGINE_SMTP_BIND`, `EMAILENGINE_SMTP_PORT` | `127.0.0.1`, `2525` | Host address and port of the SMTP server |
+| `EMAILENGINE_IMAP_BIND`, `EMAILENGINE_IMAP_PORT` | `127.0.0.1`, `9993` | Host address and port of the IMAP proxy |
+| `REDIS_VERSION` | `7-alpine` | Tag of the Redis image |
+| `RESTART_POLICY` | `unless-stopped` | Restart policy of both containers |
+
+A `.env` for production, with a Redis password and a fixed release:
 
 ```bash
-# Stop containers
-docker compose stop
-
-# Stop and remove containers
-docker compose down
-
-# Stop and remove containers and volumes
-docker compose down -v
-```
-
-## Production Deployment
-
-For production deployments, we recommend using the official docker-compose.yml (see "Official Configuration" tab above) with a properly configured `.env` file.
-
-### Production Environment Configuration
-
-Create a production-ready `.env` file:
-
-```bash
-# Required: Encryption secret (generate with: openssl rand -hex 32)
-EENGINE_SECRET=your-generated-secret-here
-
-# Recommended: Redis password, and the connection URL that carries it
-REDIS_PASSWORD=your-secure-redis-password
-EENGINE_REDIS=redis://:your-secure-redis-password@redis:6379/2
-
-# Version pinning for stability
-EMAILENGINE_VERSION=v2.95.0
-
-# Bind to all interfaces (if behind reverse proxy)
-EMAILENGINE_API_BIND=0.0.0.0
-EMAILENGINE_SMTP_BIND=0.0.0.0
-EMAILENGINE_IMAP_BIND=0.0.0.0
-
-# Performance tuning (adjust based on server resources)
-EENGINE_WORKERS=8
-EENGINE_LOG_LEVEL=warn
-
-# Automatic restart policy
-RESTART_POLICY=unless-stopped
-```
-
-### Security Recommendations
-
-1. **Use Redis password:** Set `REDIS_PASSWORD` for production
-2. **Pin versions:** Specify exact versions (e.g., `EMAILENGINE_VERSION=v2.95.0`)
-3. **Bind to localhost:** If using reverse proxy, keep default `127.0.0.1` binding
-4. **Restrict access:** Use firewall rules to limit port access
-5. **Enable TLS:** Use reverse proxy (Nginx/Caddy) with HTTPS
-
-### Resource Requirements
-
-The [general figures](/docs/installation#system-requirements) apply to the EmailEngine container: 2 GB of memory to evaluate, 4 to 8 GB for production, and more once the account count climbs. Redis in the same compose file competes for the same memory and has no limit of its own, which is why the shipped file's header asks for 8 GB and 4 cores as a production minimum. Size for both.
-
-Watch what the container actually uses before deciding: `docker stats emailengine`
-
-### Volumes and Persistence
-
-With the official configuration, redis data is stored in `redis-data` volume:
-
-```yaml
-volumes:
-  redis-data:
-    driver: local
-```
-
-To backup redis data:
-
-```bash
-# Create backup (add -a with the password when REDIS_PASSWORD is set)
-docker compose exec redis redis-cli SAVE
-docker compose cp redis:/data/dump.rdb ./backup-$(date +%Y%m%d).rdb
-
-# Restore backup
-docker compose stop redis
-docker compose cp ./backup-20231201.rdb redis:/data/dump.rdb
-docker compose start redis
-```
-
-`docker compose cp` addresses the service by name, so it works whether the container is called `emailengine-redis-1` (the shipped file) or `emailengine-redis` (the custom file above).
-
-### With Custom Redis Configuration
-
-Create `redis.conf`:
-
-```conf
-# Persistence. RDB snapshots rather than AOF, see the Redis page for why
-save 900 1
-save 300 10
-save 60 10000
-stop-writes-on-bgsave-error yes
-
-# Memory
-maxmemory-policy noeviction
-
-# Performance
-tcp-backlog 511
-timeout 300
-tcp-keepalive 300
-
-# Limits
-maxclients 10000
-
-# Security (if needed)
-# requirepass your-redis-password
-```
-
-If using Redis password, update `.env` (keep the database number the shipped file uses):
-
-```bash
+# Generate each value with: openssl rand -hex 32
+EENGINE_SECRET=your-generated-secret
+REDIS_PASSWORD=your-redis-password
 EENGINE_REDIS=redis://:your-redis-password@redis:6379/2
+
+EMAILENGINE_VERSION=v2.99.0
+EENGINE_WORKERS=8
+
+# The proxy in front of EmailEngine, here the gateway of the Compose network
+EENGINE_API_PROXY_ADDRESSES=172.18.0.1
 ```
 
-### With Reverse Proxy (Nginx)
+Use hexadecimal or alphanumeric characters for the Redis password, because it becomes part of a URL. The EmailEngine repository has a script, `setup-production.sh`, that generates the secrets and writes such a file.
 
-Add an `nginx` service next to `redis` and `emailengine` in `docker-compose.yml`:
+### Other Environment Variables
+
+The container gets only the `EENGINE_*` variables from the table above. Any other [environment variable](/docs/configuration/environment-variables) in `.env` is ignored until you pass it on in a `docker-compose.override.yml`, which Compose merges into the official file:
 
 ```yaml
 services:
-  nginx:
-    image: nginx:alpine
-    container_name: emailengine-nginx
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
-    depends_on:
-      - emailengine
-    networks:
-      - emailengine
-    restart: unless-stopped
+  emailengine:
+    environment:
+      EENGINE_MAX_SIZE: 25M
+      EENGINE_ADMIN_ACCESS_ADDRESSES: 203.0.113.0/24
 ```
 
-For `nginx.conf`, use the server block on the [Nginx reverse proxy](/docs/deployment/nginx-proxy) page with one change: the upstream is the Compose service name, so `proxy_pass http://emailengine:3000;` instead of `http://localhost:3000`. That page also carries the settings the `/admin/changes` and `/v1/changes` EventSource streams need, which a plain proxy block breaks.
+### SMTP Server and IMAP Proxy
 
-## Docker Images
-
-### Available Tags
-
-Every release publishes four tags, and master publishes one:
-
-| Tag | Points at | Use it when |
-|-----|-----------|-------------|
-| `v2.95.0` | One exact release | You want the image to change only when you change it. The safest choice for production |
-| `v2.95` | Newest patch of that minor | You want patch fixes automatically, without minor upgrades |
-| `v2` | Newest release of the v2 line | You want releases automatically. There is no v3, so this is currently the newest stable build |
-| `latest` | Newest release, same build as `v2` today | Convenience. It will follow a future major version, so avoid pinning production to it |
-| `edge` | Latest commit on master | Testing unreleased changes. Not for production |
-
-:::warning[`edge` is the development tag, not `latest`]
-`latest` is published by the release workflow and always points at a tagged release. Builds from master are published as `edge`. If you want to try unreleased work, pull `edge` explicitly.
-:::
-
-### Image Sources
-
-**Docker Hub (primary):**
+The ports are published, but both servers are off until you enable them under **Configuration** > **SMTP server** and **Configuration** > **IMAP proxy**. Set **Listen address** to `0.0.0.0` there: a server that listens on `127.0.0.1` inside the container cannot be reached through the published port. The same for the SMTP server in `EENGINE_SETTINGS`, on one line:
 
 ```bash
-docker pull postalsys/emailengine:v2
-docker pull postalsys/emailengine:v2.95.0
+EENGINE_SETTINGS={"smtpServerEnabled":true,"smtpServerPort":2525,"smtpServerHost":"0.0.0.0","smtpServerAuthEnabled":true,"smtpServerPassword":"change-me"}
 ```
 
-**GitHub Container Registry (alternative):**
+## Docker Run
+
+To use a Redis that already exists, run the image alone:
 
 ```bash
-docker pull ghcr.io/postalsys/emailengine:v2
-```
-
-### Multi-Architecture Support
-
-Images support both AMD64 and ARM64 architectures:
-
-- Intel/AMD processors (x86_64)
-- Apple Silicon (M1 and newer)
-- ARM servers
-
-Docker automatically pulls the correct architecture.
-
-## Docker Commands
-
-### Container Management
-
-```bash
-# View running containers
-docker ps
-
-# View all containers
-docker ps -a
-
-# Start container
-docker start emailengine
-
-# Stop container
-docker stop emailengine
-
-# Restart container
-docker restart emailengine
-
-# Remove container
-docker rm emailengine
-
-# View logs
-docker logs emailengine
-docker logs -f emailengine  # Follow logs
-docker logs --tail 100 emailengine  # Last 100 lines
-```
-
-### Image Management
-
-```bash
-# List images
-docker images
-
-# Pull latest tagged release
-docker pull postalsys/emailengine:v2
-
-# Pull specific version
-docker pull postalsys/emailengine:v2.95.0
-
-# Remove image
-docker rmi postalsys/emailengine:v2
-
-# Remove unused images
-docker image prune
-```
-
-### Inspect Container
-
-```bash
-# View container details
-docker inspect emailengine
-
-# View environment variables
-docker exec emailengine env
-
-# Access container shell
-docker exec -it emailengine sh
-
-# Test health endpoint from inside container (the Alpine image has wget, not curl)
-docker exec emailengine wget -qO- http://127.0.0.1:3000/health
-```
-
-## Upgrading
-
-### Docker Compose Upgrade
-
-```bash
-# Pull latest tagged release
-docker compose pull
-
-# Restart with new image
-docker compose up -d
-
-# View logs to verify
-docker compose logs -f emailengine
-```
-
-### Docker Run Upgrade
-
-```bash
-# Pull latest tagged release
-docker pull postalsys/emailengine:v2
-
-# Stop and remove old container
-docker stop emailengine
-docker rm emailengine
-
-# Start new container with same configuration
 docker run -d \
   --name emailengine \
-  -p 3000:3000 \
+  --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 \
   -e EENGINE_REDIS="redis://redis-host:6379/8" \
-  -e EENGINE_SECRET="your-secret-key" \
+  -e EENGINE_SECRET="your-secret-key-at-least-32-chars" \
+  -e EENGINE_LOG_LEVEL=info \
   postalsys/emailengine:v2
 ```
 
-### Specific Version
+For a Redis on the Docker host itself, use `host.docker.internal` as the host name. On Linux that also needs `--add-host=host.docker.internal:host-gateway`, and Redis has to accept connections from the Docker network.
+
+## Reverse Proxy
+
+Put a proxy with HTTPS in front of the container, and leave port 3000 on `127.0.0.1`. Docker writes its own firewall rules, so a port published on all interfaces is open to the network even when `ufw` denies it.
+
+The image sets `EENGINE_API_PROXY=true`, which makes EmailEngine read client addresses from `X-Forwarded-For`. Name the proxy in `EENGINE_API_PROXY_ADDRESSES`, otherwise any client that reaches the port can claim any address; see [Trusted Proxy Addresses](/docs/configuration/environment-variables#trusted-proxy-addresses). The address depends on where the proxy runs:
+
+- **On the Docker host:** the gateway of the container network. `docker network inspect emailengine_emailengine-network` shows it for the official file
+- **In a container on the same network:** the address of that container, or the subnet of the network
+
+The server block is on [Nginx Reverse Proxy](/docs/deployment/nginx-proxy). For an Nginx in the same Compose project, use the service name as the upstream: `proxy_pass http://emailengine:3000;`.
+
+## Image Tags
+
+Every release publishes the first four tags. The master branch publishes `edge`.
+
+| Tag | Points at | Use it when |
+|-----|-----------|-------------|
+| `v2.99.0` | One release | The version changes only when you change it. Recommended for production |
+| `v2.99` | The newest patch of that minor version | You want patch releases without minor upgrades |
+| `v2` | The newest v2 release | You want every release |
+| `latest` | The newest release, today the same as `v2` | Evaluation. It will move to the next major version |
+| `edge` | The latest commit on master | You want to test unreleased changes. Not for production |
+
+Docker Hub (`postalsys/emailengine`) and the GitHub Container Registry (`ghcr.io/postalsys/emailengine`) carry the same tags.
+
+## What the Image Contains
+
+- **Node.js 24** on Alpine Linux (since v2.79.9; earlier images ran Node.js 22), pinned by digest, so each release fixes the Node.js version inside it. A Node.js security fix arrives with a new release; see [Node.js Runtime](/docs/deployment/security#nodejs-runtime)
+- **No npm and no Redis.** The application files belong to root, and EmailEngine runs as an unprivileged user (UID 101) under `dumb-init`
+- **Container defaults:** `EENGINE_HOST=0.0.0.0`, `EENGINE_API_PROXY=true`, and `NODE_OPTIONS=--max-semi-space-size=16`. A `NODE_OPTIONS` of your own replaces the last one; see [Node.js Heap](/docs/advanced/performance-tuning#nodejs-heap)
+- **A health check** that requests `/health/live` every 30 seconds, so the container turns unhealthy when the process stops answering HTTP, not when Redis is away. It follows the port, bind address, and TLS setting of the API since v2.87.1. The official Compose file replaces it with a check of `/health`, which also covers the workers and Redis
+
+## Operating the Containers
+
+### Logs and Commands
 
 ```bash
-# Use specific version tag
-docker pull postalsys/emailengine:v2.95.0
+docker compose ps
+docker compose logs -f emailengine
 
-# In docker-compose.yml
-services:
-  emailengine:
-    image: postalsys/emailengine:v2.95.0
+# The EmailEngine CLI
+docker compose exec emailengine node bin/emailengine.js --help
+
+# Memory and CPU use
+docker stats
 ```
 
-## Environment Variables
+For a container started with `docker run`, use `docker logs -f emailengine` and `docker exec emailengine node bin/emailengine.js --help`. The [CLI reference](/docs/configuration/cli) lists the commands.
 
-### Required Variables
+### Upgrade
+
+With Compose, set `EMAILENGINE_VERSION` in `.env` to the new version if you pin it, then:
 
 ```bash
-EENGINE_REDIS=redis://redis:6379
-EENGINE_SECRET=your-secret-key-at-least-32-chars
+docker compose pull emailengine
+docker compose up -d emailengine
 ```
 
-### Optional Variables
+With `docker run`, pull the new image, remove the container, and start it again with the same options. The data is in Redis, so nothing is lost with the container:
 
 ```bash
-# Performance
-EENGINE_WORKERS=4              # Number of worker processes
-
-# API settings
-EENGINE_PORT=3000              # HTTP port
-EENGINE_HOST=0.0.0.0          # Bind address (already set to 0.0.0.0 in the image)
-EENGINE_API_PROXY=true        # Trust X-Forwarded-For (already set in the image)
-EENGINE_API_PROXY_ADDRESSES=172.18.0.1  # Peers allowed to set X-Forwarded-For
-
-# Logging
-EENGINE_LOG_LEVEL=info        # trace, debug, info, warn, error, fatal, silent
-EENGINE_LOG_RAW=false         # Log raw IMAP/SMTP traffic
-
-# Max attachment size (default: 5MB)
-EENGINE_MAX_SIZE=5M
+docker pull postalsys/emailengine:v2
+docker stop emailengine
+docker rm emailengine
 ```
 
-See [Configuration Options](/docs/configuration) for complete list.
+### Backup
 
-## Volume Management
-
-### Persistent Data
-
-Redis data is stored in Docker volumes to persist across container restarts.
+All data is in Redis, and the credentials in it are encrypted with `EENGINE_SECRET`. Back up both. With `REDIS_PASSWORD` set, add `-a` and the password to the `redis-cli` command:
 
 ```bash
-# List volumes
-docker volume ls
-
-# Inspect volume
-docker volume inspect emailengine_redis-data
-
-# Backup volume
-docker run --rm -v emailengine_redis-data:/data -v $(pwd):/backup alpine tar czf /backup/redis-backup.tar.gz /data
-
-# Restore volume
-docker run --rm -v emailengine_redis-data:/data -v $(pwd):/backup alpine tar xzf /backup/redis-backup.tar.gz -C /
+docker compose exec redis redis-cli SAVE
+docker compose cp redis:/data/dump.rdb ./emailengine-$(date +%Y%m%d).rdb
 ```
+
+To restore, stop both containers first, so that Redis does not overwrite the file:
+
+```bash
+docker compose stop
+docker compose cp ./emailengine-20261228.rdb redis:/data/dump.rdb
+docker compose start
+```
+
+`docker compose down` removes the containers and keeps the data. `docker compose down -v` deletes the `redis-data` volume, and with it every account.
 
 ## See Also
 
-- [Installation overview](/docs/installation) - Every other way to run EmailEngine
-- [Kubernetes](/docs/deployment/kubernetes) - Running the same image under an orchestrator
-- [Redis configuration](/docs/configuration/redis) - Persistence, memory policy, and connection URLs
-- [Environment variables](/docs/configuration/environment-variables) - Everything configurable at startup
+- [After Installation](/docs/installation#after-installation) - Password, license, Service URL, and the first account
+- [Kubernetes](/docs/deployment/kubernetes) - Running the same image in a cluster
+- [Redis Configuration](/docs/configuration/redis) - Persistence, memory policy, and connection URLs
+- [Environment Variables](/docs/configuration/environment-variables) - Everything configurable at startup
 - [Security](/docs/deployment/security) - Hardening a production deployment

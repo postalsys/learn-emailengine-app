@@ -1,5 +1,6 @@
 ---
 title: EmailEngine vs Nylas - Best Nylas Alternative 2026
+sidebar_label: EmailEngine vs Nylas
 description: Detailed comparison of EmailEngine and Nylas email APIs. Self-hosted vs managed, plan pricing vs per-mailbox, feature comparison, and which to choose for your use case.
 sidebar_position: 1
 keywords:
@@ -15,355 +16,89 @@ import Price from '@site/src/components/Price';
 
 # EmailEngine vs Nylas: Which Email API is Right for You?
 
-This comparison covers features, pricing models, and deployment options for two ways of putting an email API in front of your users' mailboxes: EmailEngine, which you host, and Nylas, which is hosted for you.
+EmailEngine and Nylas both put one REST API in front of your users' mailboxes. EmailEngine is software you run on your own servers, priced by plan. Nylas is a managed service, priced by connected account. This page compares features, data handling and pricing models. The main site has [a shorter version](https://emailengine.app/nylas-alternative).
 
-A shorter, decision-focused version, covering architecture, pricing arithmetic, and where each product wins, is on the main site: [EmailEngine vs Nylas](https://emailengine.app/nylas-alternative).
-
-:::info[About the Nylas figures on this page]
-Statements about Nylas describe its public [product page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 26 August 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.96.0.
+:::info[About the Nylas statements on this page]
+Statements about Nylas describe its public [Email API page](https://www.nylas.com/products/email-api/) and [pricing page](https://www.nylas.com/pricing/) as read on 28 December 2026. Nylas revises both, and this page is not updated when it does. Statements about EmailEngine describe version 2.99.0.
 :::
 
-:::info[Summary]
+## At a Glance
 
-- **Nylas:** Fully managed SaaS with a wider feature set and a per-account price
-- **EmailEngine:** Self-hosted, priced by plan with no per-mailbox charge on Business, mailbox data stays on your infrastructure
+| | EmailEngine | Nylas |
+| --- | --- | --- |
+| **Hosting** | Your own servers | Managed cloud service |
+| **Mailbox data** | Stays at the mail provider; IDs and flags are kept in your Redis | Synced between Nylas and the provider |
+| **Pricing model** | Plan fee; Business has no mailbox limit<Price /> | Monthly fee per plan with a number of included accounts, then a charge for each additional one |
+| **To get started** | Install an instance | Sign up |
+| **Compliance** | Your own controls and audits | SOC 2 Type II, ISO 27001 and HIPAA listed |
+| **Uptime** | Depends on your infrastructure | 99.99% SLA on annual enterprise contracts |
+| **Support** | Email on paid plans, from the developers; no guaranteed response time | Community forum on every plan, email support with annual contracts, support SLAs as an enterprise add-on |
 
-Choose based on your priorities: operational overhead vs control and cost.
-:::
+**Choose EmailEngine** when mailbox data must not pass through a third party, when the number of mailboxes makes a per-account price the larger cost, or when you already run servers and want to control the deployment.
 
-## Quick Comparison Table
+**Choose Nylas** when you do not want to operate anything yourself, when you need a vendor's certifications or an uptime guarantee, or when you need its scheduling and meeting recording products.
 
-| Feature                  | EmailEngine                 | Nylas                              |
-| ------------------------ | --------------------------- | ---------------------------------- |
-| **Hosting**              | Self-hosted                 | Fully managed SaaS                 |
-| **Data Storage**         | Metadata only, in your Redis | Mailbox data synced into Nylas infrastructure |
-| **Pricing Model**        | Plans: free Developer plan, Starter, Business with no mailbox limit<Price /> | Monthly base fee per plan, plus a charge per connected account above the included ones |
-| **Getting started**      | Install and configure an instance | Sign up                     |
-| **Data Residency**       | Your infrastructure         | Nylas cloud                        |
-| **Read Performance**     | On demand from the mail server | Served from the synced copy     |
-| **Parallelism**          | One IMAP connection per mailbox, requests queued | Parallel at the API layer |
-| **AI features**          | MCP endpoint for AI agents; summary and sentiment of incoming messages through your own OpenAI API key, or a compatible endpoint you configure | AI message cleaning, threading, bounce detection |
-| **Compliance**           | Your controls, your audits  | SOC 2 Type II, ISO 27001, HIPAA, GDPR and CCPA listed |
-| **Support**              | Direct from the developers  | Tiered, enterprise plans with SLAs |
+## Hosting and Data
 
-## Key Architectural Differences
+**EmailEngine** reads a message from the mail server when your application asks for it. Redis holds the message index (IDs, flags and folder structure), account credentials, and the queues for outgoing mail and webhooks. The price of not keeping a copy is that every read takes a round trip to the mail server and is bounded by its speed and limits. Requests for one IMAP mailbox share one connection and queue behind each other; Gmail API and Microsoft Graph accounts use HTTP calls and are bounded by the quotas of those APIs.
 
-### Hosting Model
+**Nylas** describes its API as syncing messages, threads, folders, attachments and metadata, and states that it keeps up to 90 days of IMAP email data in a cache. Nylas runs the infrastructure, and the mailbox data passes through it.
 
-**Nylas:**
+## Features
 
-- Cloud-hosted service
-- No infrastructure management
-- Scaling handled by the vendor
-- **Trade-off:** Vendor dependency, mailbox data leaves your network
+| Feature | EmailEngine | Nylas |
+| --- | --- | --- |
+| Gmail, Microsoft 365, Outlook.com, IMAP | Yes | Yes |
+| Send, reply, drafts, scheduled send | Yes | Yes |
+| Open and click tracking, bounce detection | Yes | Yes |
+| Templates | Yes, with [mail merge](/docs/sending/mail-merge) | Yes |
+| Search | The search of the mail server or provider API | One query syntax across providers |
+| Threading | [Where the provider has thread IDs](/docs/sending/threading/provider-support): Gmail, Microsoft Graph, Yahoo and AOL | Across Gmail, Outlook and IMAP |
+| Cleaned message bodies | Markdown, and replies without the quoted history (since v2.97.0) | AI-based cleaning, plain text and Markdown |
+| Webhooks | Yes, with retries | Yes, with retries |
+| Calendars and contacts | Yes, since v2.93.0: Microsoft Graph, Google, CalDAV and CardDAV. [Tasks](/docs/calendars-contacts/tasks) as well | Yes |
+| Scheduling pages | No; free/busy queries only | Yes, Scheduler |
+| Meeting recording | No | Yes, Notetaker |
+| Mailboxes for AI agents | No; [agents work with existing mailboxes over MCP](/docs/mcp) | Yes, Agent Accounts |
+| Client libraries | PHP; other languages use the REST API and its OpenAPI description | SDKs |
 
-**EmailEngine:**
+## Pricing
 
-- Self-hosted on your infrastructure
-- You manage servers, scaling, backups
-- Full control over deployment
-- **Trade-off:** Operational responsibility
-
-**Best for:**
-
-- **Nylas:** Teams without DevOps capacity
-- **EmailEngine:** Teams with existing infrastructure or strict data requirements
-
----
-
-### Data Storage Architecture
-
-**Nylas:**
-
-```mermaid
-graph LR
-    Mailbox[User Mailbox]
-    Sync[Sync<br/>copies messages]
-    Database[Nylas Database]
-    API[API Response]
-
-    Mailbox --> Sync
-    Sync --> Database
-    Database --> API
-
-    style Mailbox fill:#e1f5ff
-    style Sync fill:#fff4e1
-    style Database fill:#f3e5f5
-    style API fill:#e8f5e9
-```
-
-- **Stores:** A synced copy of mailbox data ("bi-directional sync for email and calendar")
-- **Advantages:** Fast reads, search over the synced copy
-- **Disadvantages:** Data stored on third-party servers
-
-**EmailEngine:**
-
-```mermaid
-graph LR
-    Mailbox[User Mailbox]
-    Index[Metadata Index Redis<br/>stores UIDs, flags only]
-    API[API fetches from mailbox]
-
-    Mailbox --> Index
-    Index --> API
-    API --> Mailbox
-
-    style Mailbox fill:#e1f5ff
-    style Index fill:#fff4e1
-    style API fill:#e8f5e9
-```
-
-- **Stores:** Message UIDs, flags, folder structure only; for calendars, contacts and tasks, their IDs and versions
-- **Advantages:** Minimal data exposure, no third-party storage
-- **Disadvantages:** Every read goes to the mail server, so it is bounded by the server's speed and limits
-
-**Best for:**
-
-- **Nylas:** Performance-critical applications, heavy search
-- **EmailEngine:** Privacy-critical applications, compliance requirements
-
-### Concurrent Requests
-
-**Nylas:**
-
-- Requests are served from the Nylas API layer in parallel
-- Underlying provider limits still apply (Microsoft, for example, limits concurrent requests per mailbox)
-
-**EmailEngine:**
-
-- One primary IMAP connection per mailbox, so requests for the same mailbox are serialized and queue behind each other; during the initial sync some read operations are moved to a secondary connection
-- Direct exposure to the mail server's limits
-- Gmail API and Microsoft Graph accounts use HTTP calls rather than a single connection, and are bounded by those APIs' quotas instead
-
-## Feature Comparison
-
-### Core Email Features
-
-| Feature          | EmailEngine                    | Nylas           |
-| ---------------- | ------------------------------ | --------------- |
-| IMAP/SMTP        | Yes                            | Yes             |
-| Gmail API        | Yes                            | Yes             |
-| Outlook/Exchange | Yes                            | Yes             |
-| OAuth2           | Yes                            | Yes             |
-| Webhooks         | Yes                            | Yes             |
-| Send emails      | Yes                            | Yes             |
-| Attachments      | Yes                            | Yes             |
-| Search           | Yes (IMAP search, or the provider API's search) | Yes  |
-| Labels/Tags      | Yes                            | Yes             |
-| Bounce detection | Yes                            | Yes             |
-| Threading        | Partial (Gmail, Microsoft Graph, Yahoo) | Yes    |
-| Calendars        | Yes, since v2.93.0 (Microsoft Graph, Google, CalDAV), read live from the provider | Yes |
-| Contacts and tasks | Yes, since v2.93.0 (Microsoft Graph, Google, CardDAV/CalDAV) | Not compared here |
-
-:::info[EmailEngine Threading Support]
-EmailEngine provides native threading only where the provider does:
-
-- **Gmail** (IMAP + OAuth2 or Gmail API): thread IDs from Gmail
-- **Microsoft 365** (Graph API only): conversation IDs from Graph. The IMAP backend does not support threading
-- **Yahoo/AOL/Verizon** (IMAP): thread IDs through the OBJECTID extension (RFC 8474)
-- **Other IMAP providers**: no native threading; build threads from the `Message-ID`, `In-Reply-To`, and `References` headers
-
-Nylas advertises threading across providers, managed on its side.
-
-See [Provider-Specific Threading Support](/docs/sending/threading/provider-support) for details.
-:::
-
-EmailEngine serves calendars (events, free/busy, RSVP), contacts and tasks through the same accounts and access tokens as mail, with webhooks for changes. Microsoft 365 contact lists are not covered, because Graph has no API for them. See [Calendars, contacts and tasks](/docs/calendars-contacts).
-
-### Integration Features
-
-| Feature          | EmailEngine                    | Nylas                         |
-| ---------------- | ------------------------------ | ----------------------------- |
-| REST API         | Yes, with an OpenAPI spec      | Yes                           |
-| Webhooks         | Yes                            | Yes                           |
-| Webhook retry    | Yes                            | Yes                           |
-| Batch operations | Yes (mail merge, multi-message actions) | Yes                  |
-| Rate limiting    | Per-token limits you set, plus whatever the mail server enforces | Built-in |
-| SDKs             | Official PHP SDK; other languages use the REST API | Official SDKs |
-| AI agents        | MCP endpoint                   | Agent accounts (see pricing)  |
-
-## Pricing Deep Dive
-
-### EmailEngine Pricing
-
-**Structure** (prices exclude VAT; see [postalsys.com/plans](https://postalsys.com/plans) and [Licensing](/docs/licensing#plans)):
+### EmailEngine
 
 - **Developer plan:** free, for development and testing, not for production use. 5 email accounts on one server
 - **Starter:** annual fee<Price tier="starter" />, or billed monthly. 25 email accounts per server, up to 6 servers
-- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or instances
+- **Business:** annual fee<Price />, or billed monthly. No limit on mailboxes, API calls or servers
 
-**Your costs:**
+Prices exclude VAT, and [Licensing](/docs/licensing#plans) compares the plans. You also pay for the server EmailEngine runs on and for the time it takes to look after it.
 
-| Cost Component      | Amount                                                       |
-| ------------------- | ------------------------------------------------------------ |
-| EmailEngine License | Business annual fee<Price />, see [pricing](https://postalsys.com/plans) |
-| Infrastructure      | Variable (VPS/cloud)                                         |
-| DevOps Time         | Variable                                                     |
+### Nylas
 
-**On Business, cost scales with infrastructure, not mailbox count.**
+Nylas publishes its rates at [nylas.com/pricing](https://www.nylas.com/pricing/). They change, so this is the shape of the model as read on 28 December 2026:
 
----
+- **Free:** a few connected accounts, with no time limit
+- **Essentials and Pro:** a monthly fee that includes a number of connected accounts, and a monthly charge for each additional one. Accounts that use only the calendar are cheaper. Meeting recording hours and agent accounts have their own allowances
+- **Enterprise:** by contract, with volume pricing, an uptime SLA and custom HIPAA terms
+- **Paid add-ons**, among them branded sign-in pages and the use of a Google OAuth application that Nylas has had verified
 
-### Nylas Pricing
+### Where the costs cross
 
-Nylas publishes its rates at [nylas.com/pricing](https://www.nylas.com/pricing/). The figures change, so this page describes the shape of the model as read on 26 August 2026 rather than quoting them:
+The Nylas price grows with the number of connected accounts, and the EmailEngine Business price does not. With few accounts, a per-account plan costs less than an EmailEngine plan and a server. To find the break-even point, divide the yearly EmailEngine fee and hosting cost by the yearly Nylas charge for one additional account. Add the time your team spends on running EmailEngine.
 
-1. **Sandbox**: free, a small number of connected accounts, for development and testing. The EmailEngine counterpart is the free Developer plan, with 5 email accounts on one self-hosted server
-2. **Calendar**: a monthly base fee that includes a few connected accounts, then a per-account monthly charge above that
-3. **Full Platform**: the same structure with a higher base fee and per-account charge, covering email, calendar, and the rest of the platform, plus a separate allowance and per-unit charge for agent accounts
-4. **Enterprise**: contact sales; volume discounts, dedicated support, uptime guarantees, and a BAA for HIPAA
+## Running and Scaling
 
-A separate Notetaker plan for meeting recording is priced by usage and has no email component, so it is outside this comparison.
+One EmailEngine instance handles up to several thousand mailboxes, depending on the server, on Redis and on how busy the mailboxes are; see [Performance tuning](/docs/advanced/performance-tuning). Instances do not coordinate, so a larger set of accounts is split between instances, each with its own Redis database. Two instances on one Redis database would both sync every account. Updates, backups and monitoring are your work.
 
-**Cost scales with connected account count.**
+## Compliance
 
----
+With EmailEngine, no third-party processor handles the mailbox data, and you hold the encryption key. Certifications such as SOC 2 or ISO 27001 cover your organization and have to be obtained by you; [Compliance and data handling](/docs/deployment/compliance) documents what EmailEngine stores and sends out.
 
-**Choose Nylas if:**
-
-- You have few mailboxes, so the per-account charge stays below an EmailEngine plan plus hosting
-- You value zero DevOps time at a high premium
-- You want the AI message cleaning and cross-provider threading Nylas does on its side
-- You prefer fully managed SaaS
-
-**Choose EmailEngine if:**
-
-- You have enough mailboxes that a per-account price outgrows a plan price. Work the break-even out from the current Nylas rates and your hosting costs
-- You have DevOps capacity or existing infrastructure
-- Data sovereignty and privacy are priorities
-- You want a price that does not grow with the mailbox count
-
-## Operational Considerations
-
-### Scaling
-
-| Aspect                 | EmailEngine                                        | Nylas                              |
-| ---------------------- | -------------------------------------------------- | ---------------------------------- |
-| **Vertical Scaling**   | Increase server resources (CPU, RAM)               | Managed by the vendor              |
-| **Horizontal Scaling** | Not supported: instances do not coordinate, so two instances on one Redis both sync every account | Managed by the vendor |
-| **Manual Sharding**    | Possible: one Redis database per instance, accounts split between them | Not needed  |
-| **Bottleneck**         | Usually Redis or the network path to the mail servers | Provider API quotas             |
-| **Max Scale**          | Up to several thousand mailboxes per instance, see [Performance Tuning](/docs/advanced/performance-tuning) | Managed by the vendor |
-| **Scaling Effort**     | Manual configuration required                      | None on your side                  |
-
-**Best for:**
-
-- **EmailEngine:** Small to medium scale (under a few thousand mailboxes per instance)
-- **Nylas:** Any scale where you do not want to run the infrastructure
-
----
-
-### Data Sovereignty and Compliance
-
-| Aspect                        | EmailEngine             | Nylas                |
-| ----------------------------- | ----------------------- | -------------------- |
-| **Data Location**             | Your infrastructure     | Nylas cloud          |
-| **Encryption Key Control**    | You control             | Nylas controls       |
-| **Data Retention Control**    | You control             | Nylas manages        |
-| **GDPR**                      | No third-party processor for mailbox data | Listed as compliant, with a DPA |
-| **HIPAA**                     | Your own controls       | Listed as compliant, BAA on enterprise plans |
-| **SOC 2 Type II**             | You must implement      | Listed as certified  |
-| **ISO 27001**                 | You must implement      | Listed as certified  |
-| **Compliance Implementation** | Your responsibility     | Vendor-provided documentation |
-
-**Best for:**
-
-- **EmailEngine:** Strict data residency requirements (banking, healthcare, EU), full data control
-- **Nylas:** Need pre-certified compliance, professional audit support
-
-## Use Case Recommendations
-
-### Choose EmailEngine If:
-
-**- You have DevOps capacity**
-
-- In-house infrastructure team
-- Comfortable with Docker or a VM
-- Can monitor and maintain services
-
-**- Data sovereignty is critical**
-
-- Banking, healthcare, legal
-- European companies with GDPR concerns
-- Government contracts
-
-**- Cost is a major factor**
-
-- High mailbox count
-- A price that does not grow with the mailbox count
-- Limited budget
-
-**- You need real-time webhooks**
-
-- Chat-like applications
-- Instant notification requirements
-- Time-critical workflows
-
-**- You want source-available code**
-
-- Want to audit and inspect code
-- Source code available for review
-- Licensed under a commercial license, not open source
-- Production use requires a Starter or Business subscription; the Developer plan is free for development and testing
-
----
-
-### Choose Nylas If:
-
-**- Zero DevOps overhead desired**
-
-- Small team focused on product
-- No infrastructure expertise
-- Want fully managed solution
-
-**- You want the vendor-side processing**
-
-- AI message cleaning
-- Threading across every provider
-- The Scheduler product
-
-**- You need parallel performance**
-
-- High concurrent request volume
-- Multiple users per mailbox
-- Performance-critical application
-
-**- You want enterprise support**
-
-- SLA guarantees
-- Dedicated support team
-- Professional services
-- Compliance documentation
-
-**- You're building a scheduling product**
-
-- Scheduler integration
-- Complex meeting workflows
-
-EmailEngine reads and writes calendar events and answers free/busy queries, but has no scheduling product of its own.
-
-## Bottom Line
-
-**EmailEngine is best for:**
-
-- Cost-sensitive deployments with many mailboxes
-- Data sovereignty requirements
-- Real-time webhook needs
-- Teams with DevOps capability
-
-**Nylas is best for:**
-
-- Zero-ops preference
-- Vendor-side AI processing and threading
-- Scheduling products built on its Scheduler
-- Enterprise compliance needs
-
-Choose based on your specific constraints and priorities, not on generic "best" claims.
+Nylas lists SOC 2 Type II, ISO 27001 and HIPAA compliance, and offers a HIPAA business associate agreement on paid plans. It states that its controls support GDPR-compliant implementations and that compliance depends on how your application handles the data.
 
 ## See Also
 
-- [EmailEngine vs Unipile](/docs/comparison/emailengine-vs-unipile) - The other managed alternative
-- [Introduction](/docs/getting-started/introduction) - What EmailEngine is and is not
-- [Licensing and privacy](/docs/licensing) - What the license covers and what leaves your server
+- [EmailEngine vs Unipile](/docs/comparison/emailengine-vs-unipile) - A managed service that adds messaging channels
+- [What is EmailEngine?](/docs/getting-started/introduction) - How it works, and what it is not
+- [Licensing](/docs/licensing) - What each plan includes, and what leaves your server
 - [Installation](/docs/installation) - The self-hosting work a managed service saves you
 - [Performance tuning](/docs/advanced/performance-tuning) - What one instance can carry

@@ -13,59 +13,21 @@ keywords:
   - dns records
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 # Email Authentication Testing
 
-Verify your email authentication setup (DKIM, SPF, DMARC, BIMI, ARC) by sending a test email to EmailEngine's verification service. This helps identify configuration issues before they affect real email delivery.
-
-## Why Test Email Authentication?
-
-Email authentication problems cause deliverability issues:
-
-- **DKIM failures** - Emails may be marked as spam or rejected
-- **SPF failures** - Receiving servers may reject emails from unauthorized IPs
-- **DMARC failures** - Emails fail policy checks, leading to rejection or quarantine
-- **Missing BIMI** - No brand logo displayed in supported email clients
-- **Broken ARC chains** - Forwarded emails lose authentication
-
-Testing helps you identify and fix these issues before they affect real email delivery.
+A delivery test sends a message from an account to an outside mail server, and reports whether it passed SPF, DKIM and DMARC there, along with BIMI and ARC. Use it after you add an account, change DNS records, or register a [gateway](/docs/sending/smtp-gateways). You need no test address of your own.
 
 ## How It Works
 
-1. You initiate a test via the API for a specific account, or with the **Delivery test** button on the account's page in the admin interface (see [Running a test from the admin interface](#running-a-test-from-the-admin-interface))
-2. EmailEngine requests a single-use test address from the verification service at `api.nodemailer.com`, which is run by the [Ethereal Email](https://ethereal.email) project (no configuration needed)
-3. EmailEngine queues a test email from your account to that address, with one delivery attempt
-4. The verification service analyzes the email's authentication headers
-5. You poll the check endpoint to retrieve DKIM, SPF, DMARC, BIMI, and ARC results
+1. You start a test for an account, [in the admin interface](#running-a-test-from-the-admin-interface) or [over the API](#starting-a-delivery-test).
+2. EmailEngine asks the verification service at `api.nodemailer.com`, which is run by the [Ethereal Email](https://ethereal.email) project, for a single-use address.
+3. EmailEngine sends one test message from the account to that address. The delivery is tried once, and EmailEngine does not upload a copy to the Sent Mail folder.
+4. The service checks the authentication of the message as the receiving server.
+5. You read the result, usually within a minute.
 
-You do not need to provide any test email addresses or set up external services.
+The message has to leave your own mail system for the test to mean anything: SPF is checked against the IP address the message comes from, and many servers add the DKIM signature on the way out. The test uses the same path as the account's other mail, which is SMTP, the Gmail API or Microsoft Graph, so the result is about the server that really sends it.
 
-### Why an External Service?
-
-Email authentication verification requires an **external receiving server** for accurate results:
-
-- **SPF validation** checks if the sending server's IP address is authorized. The receiving server must see the actual IP of your mail server, not localhost.
-- **DKIM signatures** are applied by the mail server during delivery. Sending to your own account might bypass these steps entirely.
-- **DMARC alignment** depends on how the email travels through the internet. Internal delivery doesn't simulate real-world routing.
-
-By using Ethereal Email as an external receiver, the test email goes through the complete email delivery pipeline to an independent mail server that performs all standard authentication checks, the same way Gmail, Outlook, or any other recipient would.
-
-This works with any account backend:
-- **SMTP accounts** - Email is sent via your configured SMTP server
-- **Gmail API accounts** - Email is sent via Gmail's API, and Gmail's servers handle authentication
-- **Microsoft Graph accounts** - Email is sent via Microsoft's API
-
-The test verifies whatever authentication your actual sending method provides.
-
-:::note[Service Availability]
-Since email authentication testing relies on an external service, test availability depends on that service being operational. If it is temporarily unavailable, delivery tests fail. There is no fallback mechanism - retry later when the service is back online.
-:::
-
-:::info[Result Retention]
-EmailEngine keeps its own record of the delivery attempt for **one hour** after the message was handed over or failed. Poll for the result within that window; after it, start a new test.
-:::
+The test depends on the verification service. While the service is unavailable, tests fail. EmailEngine keeps its own record of the delivery for one hour, so read the result within that time.
 
 ## Running a Test from the Admin Interface
 
@@ -77,42 +39,12 @@ The dialog does not show BIMI or ARC results; read them from the API. If the tes
 
 ## Starting a Delivery Test
 
-Initiate a test for any connected email account:
-
-<Tabs>
-<TabItem value="curl" label="cURL" default>
-
 ```bash
 curl -X POST "https://emailengine.example.com/v1/delivery-test/account/my-account" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
-
-</TabItem>
-<TabItem value="nodejs" label="Node.js">
-
-```javascript
-const response = await fetch(
-  'https://emailengine.example.com/v1/delivery-test/account/my-account',
-  {
-    method: 'POST',
-    headers: {
-      'Authorization': 'Bearer YOUR_ACCESS_TOKEN',
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({})
-  }
-);
-
-const result = await response.json();
-console.log('Test ID:', result.deliveryTest);
-```
-
-</TabItem>
-</Tabs>
-
-**Response:**
 
 ```json
 {
@@ -125,77 +57,29 @@ If the test message could not be queued, for example because the account has no 
 
 ## Using a Gateway
 
-By default, the test email is sent using the account's native sending method (SMTP, Gmail API, or Microsoft Graph). To test delivery through a specific SMTP gateway instead, use the `gateway` parameter.
-
-A **gateway** in EmailEngine is an SMTP account (typically from a sending provider like SendGrid, Mailgun, or Amazon SES) that EmailEngine can use to send emails on behalf of any account. Gateways must allow custom `From:` addresses since they send mail for multiple accounts. You can register gateways via the [Gateway API](/docs/api/post-v-1-gateway); see [SMTP gateways](/docs/sending/transactional-service).
+Without a `gateway`, the test message goes out the way the account normally sends. Name an [SMTP gateway](/docs/sending/smtp-gateways) to test the mail that you send through it:
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/delivery-test/account/my-account" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "gateway": "sendgrid-gateway"
+    "gateway": "transactional-relay"
   }'
 ```
 
-An unknown gateway ID is rejected with 404 before anything is sent.
-
-This is useful for testing:
-- Third-party SMTP services (SendGrid, Mailgun, Amazon SES)
-- Custom SMTP relay servers
-- Different sending configurations
-- Comparing authentication results between your default method and a gateway
+An unknown gateway ID is refused with `404`, and nothing is sent. The relay has to accept the account's address as the sender, since the test message uses it in the `From` header.
 
 ## Checking Test Results
 
-Poll the check endpoint with the test ID to get results. The verification server needs time to receive and analyze the email, so you may need to wait a few seconds before results are available.
-
-<Tabs>
-<TabItem value="curl" label="cURL" default>
+Ask for the result with the test ID:
 
 ```bash
 curl "https://emailengine.example.com/v1/delivery-test/check/6420a6ad-7f82-4e4f-8112-82a9dad1f34d" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-</TabItem>
-<TabItem value="nodejs" label="Node.js">
-
-```javascript
-async function checkDeliveryTest(testId, maxAttempts = 10) {
-  for (let i = 0; i < maxAttempts; i++) {
-    const response = await fetch(
-      `https://emailengine.example.com/v1/delivery-test/check/${testId}`,
-      {
-        headers: {
-          'Authorization': 'Bearer YOUR_ACCESS_TOKEN'
-        }
-      }
-    );
-
-    const result = await response.json();
-
-    if (result.success) {
-      return result;
-    }
-
-    // Wait 2 seconds before retrying
-    await new Promise(resolve => setTimeout(resolve, 2000));
-  }
-
-  throw new Error('Test timed out');
-}
-
-const results = await checkDeliveryTest('6420a6ad-7f82-4e4f-8112-82a9dad1f34d');
-console.log('SPF:', results.spf?.status?.result);
-console.log('DKIM:', results.mainSig?.status?.result);
-console.log('DMARC:', results.dmarc?.status?.result);
-```
-
-</TabItem>
-</Tabs>
-
-**Response:**
+Until the message has arrived, the answer is `{"success": false, "status": "pending"}`. Repeat the request every few seconds until `success` is `true`:
 
 ```json
 {
@@ -245,7 +129,7 @@ console.log('DMARC:', results.dmarc?.status?.result);
 }
 ```
 
-While the test message has not arrived yet, the response is `{"success": false, "status": "pending"}` instead. Poll until `success` is `true`. If EmailEngine's own delivery attempt failed, the check answers 500 with `Failed to deliver email`; there is no retry, so start a new test after fixing the sending configuration.
+If EmailEngine's own delivery attempt failed, the check answers 500 with `Failed to deliver email`; there is no retry, so start a new test after fixing the sending configuration.
 
 The per-protocol objects come straight from the verification service, so they carry more detail than shown here. The fields to build on are:
 
@@ -333,7 +217,7 @@ ARC preserves authentication results when emails are forwarded.
 
 ## Complete Testing Example
 
-Start a test, poll until the verification service has analysed the message, then report the three checks that decide whether mail is accepted:
+This script starts a test, waits for the result, and prints the three checks that decide whether mail is accepted:
 
 ```javascript
 const API_URL = 'https://emailengine.example.com';
@@ -347,14 +231,16 @@ const api = path =>
   }).then(res => res.json());
 
 async function runDeliveryTest(accountId) {
-  const { deliveryTest } = await api(`/v1/delivery-test/account/${accountId}`);
+  const { deliveryTest, error, message } = await api(`/v1/delivery-test/account/${accountId}`);
+  if (!deliveryTest) throw new Error(error || message);
 
-  // The message has to be delivered and analysed, so results are not immediate
-  for (let attempt = 0; attempt < 15; attempt++) {
-    await new Promise(r => setTimeout(r, 2000));
+  // The message has to be delivered and analyzed, so results are not immediate
+  for (let attempt = 0; attempt < 30; attempt++) {
+    await new Promise(r => setTimeout(r, 4000));
 
     const result = await api(`/v1/delivery-test/check/${deliveryTest}`);
-    if (!result.success) continue; // still pending
+    if (result.status === 'pending') continue;
+    if (!result.success) throw new Error(result.message || 'The delivery test failed');
 
     return {
       spf: result.spf?.status?.result,
@@ -373,7 +259,7 @@ console.log(report);
 // { spf: 'pass', dkim: 'pass', dkimAligned: true, dmarc: 'pass', policy: 'reject' }
 ```
 
-A passing DKIM signature that is not aligned still fails DMARC, which is why `dkimAligned` is reported separately rather than folded into the DKIM result.
+A DKIM signature that passes but is not aligned with the From domain does not count for DMARC, which is why `dkimAligned` is reported separately.
 
 ## Troubleshooting Authentication Issues
 
@@ -407,7 +293,6 @@ Over the [MCP endpoint](/docs/mcp) the same two operations are the `create_deliv
 ## See Also
 
 - [Inbox Placement Testing](/docs/sending/deliverability/inbox-placement-testing) - Test whether emails land in inbox or spam
-- [SMTP Gateways](/docs/sending/transactional-service) - Registering the relay a test can be routed through
+- [SMTP Gateways](/docs/sending/smtp-gateways) - Registering the relay a test can be routed through
 - [Bounce Detection](/docs/sending/deliverability/bounces) - The `auth_failure` bounces that a failing SPF or DKIM setup produces in real traffic
-- [SMTP Server](/docs/sending/smtp-interface) - Send emails via SMTP protocol
 - [Webhooks](/docs/webhooks/overview) - The `messageSent` and `messageFailed` events the test message raises like any other

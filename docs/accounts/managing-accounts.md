@@ -1,74 +1,71 @@
 ---
 title: Managing Accounts
 sidebar_position: 2
-description: Complete guide to account lifecycle management via API and dashboard
+description: Add, update, pause, reconnect, flush, monitor and delete email accounts through the API and the admin interface
 ---
 
 # Managing Accounts
 
-This guide covers the complete lifecycle of account management in EmailEngine, including creating, updating, monitoring, and deleting accounts using both the API and web dashboard.
+This page follows an account through its lifecycle: what its states mean, how to register it, change it, pause it, bring it back after a failure, and delete it. Everything is shown with the API; the admin interface does the same on the **Accounts** page.
 
-## Account Lifecycle
+## Account States
 
-### Account States
+The `state` field of the [account object](/docs/api/get-v-1-account-account) says what the account is doing:
 
-Every account in EmailEngine has a state that indicates its current status:
+| State | Meaning | What to do |
+|-------|---------|------------|
+| `init` | The account was registered, or EmailEngine was restarted, and it has not connected yet | Wait |
+| `connecting` | Connecting to the mail server or authorizing with the provider | Wait |
+| `syncing` | Connected and running the first or a periodic mailbox sync | Nothing |
+| `connected` | Connected and watching for changes. The healthy steady state | Nothing |
+| `disconnected` | The connection dropped. EmailEngine retries with backoff | Wait for the retry |
+| `authenticationError` | The credentials were rejected. EmailEngine keeps retrying for three days, then [switches the account off](#accounts-switched-off-after-authentication-failures) | Update the credentials or re-authorize |
+| `connectError` | The server could not be reached, the TLS handshake failed, or the server could not serve the login. Retried with backoff | Check the network and the server |
+| `paused` | A [flush](#flushing-accounts) is clearing the index of the account. It lasts a few seconds | Wait |
+| `unset` | The account is not syncing: it has no IMAP or OAuth2 configuration, or syncing is switched off, by the operator or by EmailEngine after repeated authentication failures | Nothing for a send-only account, otherwise [turn syncing on](#disabling-and-enabling-accounts) |
 
-| State | Description | Can Send/Receive | Actions |
-|-------|-------------|------------------|---------|
-| `init` | The account was just registered and has not connected yet | No | Wait |
-| `connecting` | Connecting to the mail server or authorizing with the provider | Limited | Wait for connection |
-| `syncing` | Connected and performing the initial or a periodic mailbox sync | Yes | Operations allowed |
-| `connected` | Connected and watching for changes. This is the healthy steady state | Yes | All operations available |
-| `disconnected` | The connection dropped and EmailEngine is retrying with backoff | No | Wait for the retry |
-| `authenticationError` | The credentials were rejected. Requires re-authentication before syncing resumes | No | Update credentials or re-authorize |
-| `connectError` | The server could not be reached or the TLS handshake failed. Retried with backoff | No | Check network, server status |
-| `paused` | Syncing was paused through the API. No connection is maintained | No | Resume syncing |
-| `unset` | The account is not syncing: either no IMAP or OAuth2 configuration is set, or syncing was switched off, by the operator or automatically after repeated authentication failures | No | Finish the setup, or [re-enable the account](#disabling-and-enabling-accounts) |
+Requests that read or change the mailbox are accepted while the account is `connecting`, `syncing` or `connected`. In every other state they fail with HTTP 503 and a code that names the reason, for example `NotYetConnected`, `AuthenticationFails`, `ConnectionError` or `NotSyncing`. Sending does not depend on the IMAP connection: a submitted message goes to the [outbox](/docs/sending/outbox-queue) and is delivered over SMTP even when syncing is switched off.
 
-Two different things put an account in `unset`, and the account object tells them apart. `imap.disabled` is `true` in both cases; `authFailureDisabledAt` (since v2.79.4) is a timestamp when EmailEngine [switched the account off itself](#accounts-switched-off-after-authentication-failures) and `null` when the operator did.
+An account in `unset` was switched off by the operator when `imap.disabled` is `true` and `authFailureDisabledAt` is `null`, and by EmailEngine when `authFailureDisabledAt` holds a timestamp.
 
 ### State Transitions
 
 ```mermaid
 stateDiagram-v2
-    [*] --> init: account registered
+    [*] --> init
     init --> connecting
-    connecting --> syncing: authenticated
+    connecting --> syncing: logged in
     syncing --> connected: sync finished
-    connected --> syncing: periodic resync
+    connected --> syncing: periodic sync
 
-    connecting --> authenticationError: credentials rejected
-    authenticationError --> connecting: new credentials saved
-    authenticationError --> unset: three days of failures
-
-    connected --> disconnected: connection dropped
-    disconnected --> connecting: backoff elapsed
+    connecting --> authenticationError: login rejected
+    authenticationError --> unset: failing for three days
     connecting --> connectError: server unreachable
-    connectError --> connecting: backoff elapsed
-
-    connected --> paused: paused through the API
-    paused --> connecting: resumed
-    unset --> connecting: re-enabled, re-authorized, or resumed
+    connected --> disconnected: connection dropped
 ```
+
+EmailEngine leaves `authenticationError`, `connectError` and `disconnected` by going back to `connecting` for the next attempt. An account leaves `unset` only when somebody [turns syncing on](#disabling-and-enabling-accounts).
 
 ## Adding Accounts
 
-![Accounts List with Connected Accounts](/img/screenshots/11-accounts-with-data.png)
-*Accounts list showing connected email accounts*
+[`POST /v1/account`](/docs/api/post-v-1-account) registers an account. `account` and `name` are required; send `"account": null` to have an ID generated. Registering an ID that exists updates that account, and the response says which of the two happened:
 
-![Account Detail View](/img/screenshots/12-account-detail.png)
-*Detailed view of a connected account showing status, sync information, and configuration*
+```json
+{
+  "account": "user123",
+  "state": "new"
+}
+```
 
-### Via API (Programmatic)
+The credentials are not checked while the request is handled. The account connects afterwards, and wrong credentials show up as the `authenticationError` state. To test them first, see [Verifying credentials](#verifying-credentials).
 
-#### IMAP/SMTP with Password
+A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter) (Developer plan or Starter) caps the number of accounts. A new account past the cap is refused with HTTP 403 and the code `EAccountLimit`.
 
-Register a new account using the [account registration API](/docs/api/post-v-1-account):
+### IMAP and SMTP with a Password
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -95,13 +92,13 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-[See IMAP/SMTP setup guide →](/docs/accounts/imap-smtp)
+See [IMAP/SMTP accounts](/docs/accounts/imap-smtp) for the connection settings, and for finding the server names of an address.
 
-#### OAuth2 (Gmail/Outlook)
+### OAuth2 with Tokens You Already Have
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -118,18 +115,17 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-`provider` is the ID of an OAuth2 application registered in EmailEngine, shown on **Integrations** > **OAuth2 Apps**, not the name of the provider and not the client ID from Google or Azure. `auth.user` is required: it is the mailbox the tokens belong to.
+`provider` is the ID of an OAuth2 application registered in EmailEngine, shown under **Integrations** > **OAuth2 Apps**. It is neither the name of the provider nor the client ID from Google or Microsoft Entra. `auth.user` is required: it is the mailbox the tokens belong to. Add `expires`, the time the access token expires, when you know it; without it EmailEngine renews the access token before the first use.
 
-[See Gmail OAuth2 guide →](./gmail/gmail-imap)
-[See Outlook OAuth2 guide →](./microsoft-365/outlook-365)
+See [OAuth2 Setup](/docs/accounts/oauth2-setup) for registering the application.
 
-#### OAuth2 Without Tokens (Authorization Redirect)
+### OAuth2 Without Tokens (Authorization Redirect)
 
 When your application does not hold the tokens yet, register the account with `oauth2.authorize` set to `true` and no `accessToken` or `refreshToken`. EmailEngine stores the request for 24 hours and answers with the provider's consent URL instead of an account record:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -154,13 +150,19 @@ curl -X POST https://emailengine.example.com/v1/account \
 }
 ```
 
-Send the user to `redirect`. The account is created when they complete the consent screen, and the browser is then sent to `oauth2.redirectUrl` when one was given. For a Gmail application the `email` field is passed to Google as the login hint. `authorize` is refused with HTTP 400 for the application-only providers (`gmailService` and `outlookService`), which have no consent screen. The [hosted authentication form](/docs/accounts/hosted-authentication) wraps the same flow in a page of EmailEngine's own and is the usual choice; `authorize` is for applications that want the provider URL directly, for example to work around a [UPN mismatch on a shared mailbox](/docs/accounts/microsoft-365/shared-mailboxes).
+Send the user to `redirect`. The account is created when they complete the consent screen, and the browser is then sent to `oauth2.redirectUrl` when one was given.
 
-#### Service Accounts (Google Workspace)
+For a Gmail application the `email` field is passed to Google as the login hint. `authorize` is refused with HTTP 400 for the application-only providers (`gmailService` and `outlookService`), which have no consent screen.
+
+The [hosted authentication form](/docs/accounts/hosted-authentication) wraps the same flow in a page of EmailEngine's own and is the usual choice; `authorize` is for applications that want the provider URL directly, for example to work around a [UPN mismatch on a shared mailbox](/docs/accounts/microsoft-365/shared-mailboxes).
+
+### Service Accounts and Application Access
+
+An account of a Google service account application or of an Outlook (application) app has no tokens of its own. Name the application and the mailbox:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -175,42 +177,44 @@ curl -X POST https://emailengine.example.com/v1/account \
   }'
 ```
 
-[See Service Accounts guide →](./gmail/google-service-accounts)
+See [Google Service Accounts](/docs/accounts/gmail/google-service-accounts) and [Outlook Application Access](/docs/accounts/microsoft-365/outlook-client-credentials).
 
-#### Authentication Server
+### Authentication Server
+
+With `useAuthServer: true` EmailEngine stores no credential and asks an HTTP endpoint of yours whenever it needs one:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/account \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
     "name": "John Doe",
-    "email": "john@outlook.com",
+    "email": "john@example.com",
     "imap": {
       "useAuthServer": true,
-      "host": "outlook.office365.com",
+      "host": "imap.example.com",
       "port": 993,
       "secure": true
     },
     "smtp": {
       "useAuthServer": true,
-      "host": "smtp-mail.outlook.com",
+      "host": "smtp.example.com",
       "port": 587,
       "secure": false
     }
   }'
 ```
 
-[See Authentication Server guide →](./authentication-server)
+See [Using an Authentication Server](/docs/accounts/authentication-server) for the protocol.
 
-### Via Hosted Authentication Form
+### Hosted Authentication Form
 
-Generate a form URL and redirect users to complete setup:
+Generate a link, and let the user sign in or enter their password on a page that EmailEngine hosts:
 
 ```bash
 curl -X POST https://emailengine.example.com/v1/authentication/form \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "account": "user123",
@@ -220,61 +224,95 @@ curl -X POST https://emailengine.example.com/v1/authentication/form \
   }'
 ```
 
-**Response:**
+The response carries the link in `url`. After the setup the browser returns to `redirectUrl`. See [Hosted Authentication](/docs/accounts/hosted-authentication).
+
+### Admin Interface
+
+1. Open **Accounts** and click **Add account**
+2. In the **Add an account** dialog, enter a full name and, optionally, an account ID, then click **Continue**. Entering the ID of an existing account updates that account
+3. On the hosted authentication form, choose **Connect with a password (IMAP)** or the sign-in button of an OAuth2 app
+4. Complete the setup. The browser returns to the page of the new account
+
+### Verifying Credentials
+
+[`POST /v1/verifyAccount`](/docs/api/post-v-1-verifyaccount) connects to the IMAP and SMTP servers and logs in, without registering anything:
+
+```bash
+curl -X POST https://emailengine.example.com/v1/verifyAccount \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "imap": {
+      "host": "imap.example.com",
+      "port": 993,
+      "secure": true,
+      "auth": {
+        "user": "john@example.com",
+        "pass": "password123"
+      }
+    },
+    "smtp": {
+      "host": "smtp.example.com",
+      "port": 587,
+      "secure": false,
+      "auth": {
+        "user": "john@example.com",
+        "pass": "password123"
+      }
+    }
+  }'
+```
+
+Each protocol reports its own result. Here the IMAP password is wrong and the SMTP one works:
+
 ```json
 {
-  "url": "https://emailengine.example.com/accounts/new?data=eyJhY2NvdW50IjoidXNlcjEyMyJ9.k3Qb"
+  "imap": {
+    "success": false,
+    "error": "Command failed",
+    "code": "AUTHENTICATIONFAILED",
+    "responseText": "Invalid credentials"
+  },
+  "smtp": {
+    "success": true
+  }
 }
 ```
 
-Direct user to this URL. After completing setup, they'll be redirected to your `redirectUrl`.
+`responseText` is the server's own answer. Add `"mailboxes": true` to the request to also get the folder listing of the mailbox.
 
-[Learn more about hosted authentication →](/docs/accounts/hosted-authentication)
+## Retrieving Accounts
 
-### Via Web Dashboard
-
-1. Navigate to **Accounts** in the EmailEngine dashboard
-2. Click **Add account**, enter a full name and, optionally, an account ID in the **Add an account** dialog, then click **Continue**
-3. On the hosted authentication form, choose **Standard IMAP** or one of the enabled OAuth2 apps (for example, a "Sign in with Microsoft" button)
-4. Complete setup
-5. Account appears in accounts list
-
-## Retrieving Account Information
-
-### Get Single Account
+### Get One Account
 
 ```bash
 curl https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Response:**
 ```json
 {
   "account": "user123",
   "name": "John Doe",
   "email": "john@gmail.com",
-  "state": "connected",
-  "syncTime": "2024-01-15T10:30:00.000Z",
   "type": "gmail",
+  "app": "AAABhaBPHscAAAAH",
+  "baseScopes": "imap",
+  "state": "connected",
+  "syncTime": "2026-12-15T10:30:00.000Z",
+  "lastError": null,
   "authFailureDisabledAt": null,
+  "path": "*",
+  "imapIndexer": "full",
   "oauth2": {
     "provider": "AAABhaBPHscAAAAH",
-    "auth": { "user": "john@gmail.com" },
-    "expires": "2024-01-15T11:30:00.000Z"
+    "auth": {
+      "user": "john@gmail.com"
+    },
+    "accessToken": "******",
+    "refreshToken": "******",
+    "expires": "2026-12-15T11:30:00.000Z"
   },
-  "imap": {
-    "host": "imap.gmail.com",
-    "port": 993,
-    "secure": true
-  },
-  "smtp": {
-    "host": "smtp.gmail.com",
-    "port": 587,
-    "secure": false
-  },
-  "path": "*",
-  "subconnections": [],
   "counters": {
     "events": {
       "messageNew": 158,
@@ -285,96 +323,75 @@ curl https://emailengine.example.com/v1/account/user123 \
 }
 ```
 
-### List All Accounts
+The example leaves out some fields. Passwords and tokens are always masked. The [accounts API overview](/docs/api-reference/accounts-api) describes every field.
+
+### List Accounts
 
 ```bash
-curl https://emailengine.example.com/v1/accounts \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/accounts?page=0&pageSize=20" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Response:**
 ```json
 {
+  "total": 2,
+  "page": 0,
+  "pages": 1,
+  "query": false,
+  "state": "*",
   "accounts": [
     {
       "account": "user123",
       "name": "John Doe",
       "email": "john@gmail.com",
       "type": "gmail",
-      "state": "connected"
+      "app": "AAABhaBPHscAAAAH",
+      "state": "connected",
+      "syncTime": "2026-12-15T10:30:00.000Z",
+      "lastError": null
     },
     {
       "account": "user456",
       "name": "Jane Smith",
-      "email": "jane@outlook.com",
-      "type": "outlook",
+      "email": "jane@example.com",
+      "type": "imap",
       "state": "unset",
-      "authFailureDisabledAt": "2026-08-20T09:12:44.000Z"
+      "authFailureDisabledAt": "2026-12-10T09:12:44.000Z",
+      "lastError": {
+        "response": "Invalid credentials",
+        "serverResponseCode": "AUTHENTICATIONFAILED"
+      }
     }
-  ],
-  "total": 2,
-  "page": 0,
-  "pages": 1,
-  "query": false,
-  "state": "*"
+  ]
 }
 ```
 
-`query` echoes the `query` filter, or `false` when none was given, and `state` echoes the `state` filter, or `*`. List entries carry `authFailureDisabledAt` only for accounts that EmailEngine [switched off after repeated authentication failures](#accounts-switched-off-after-authentication-failures); it is omitted otherwise.
+A list entry carries `authFailureDisabledAt` only when EmailEngine [switched the account off](#accounts-switched-off-after-authentication-failures).
 
-### Filter Accounts
+These query parameters narrow the list. They combine with each other and with paging:
 
-**By state:**
+| Parameter | Description |
+|-----------|-------------|
+| `query` | Part of the account ID, the name or the address, in any letter case |
+| `state` | An [account state](#account-states). From v2.91.1 it can be repeated to list accounts in any of several states |
+| `domain` | The part of the address after the "@", subdomains included: `example.com` matches `user@example.com` and `user@eu.example.com`, but not `user@notexample.com`. A leading "@" is ignored. From v2.91.1 |
+| `type` | `imap`, `sending` (SMTP only), `gmail`, `outlook`, `mailRu` or `delegated`; can be repeated. The OAuth2 types cover every app of that provider, service account apps included. An IMAP account whose syncing the operator switched off counts as `sending`. From v2.91.1 |
+| `page`, `pageSize` | The zero-based page number, and the number of entries per page: 20 by default, at most 1000 |
+
+For example, every Gmail and Outlook account that needs attention:
+
 ```bash
-curl "https://emailengine.example.com/v1/accounts?state=connected" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-From v2.91.1, repeat `state` to list accounts in any of several states. The response then echoes the states it applied as a comma-separated list:
-```bash
-curl "https://emailengine.example.com/v1/accounts?state=authenticationError&state=connectError" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-**By domain:**
-
-From v2.91.1, `domain` matches the part of the address after the "@", and its subdomains: `example.com` lists `user@example.com` and `user@eu.example.com`, never `user@example.com.au` or `user@notexample.com`. A leading "@" is ignored, so an address fragment can be pasted as it is.
-```bash
-curl "https://emailengine.example.com/v1/accounts?domain=example.com" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-**By kind:**
-
-From v2.91.1, `type` takes `imap`, `sending` (SMTP only), `gmail`, `outlook`, `mailRu` or `delegated`, and can be repeated. The OAuth2 kinds cover every app of that provider, service-account apps included, whether the app reads mail over IMAP or through the provider's API. An IMAP account whose syncing the operator switched off counts as `sending`, the same `type` the listing reports for it.
-```bash
-curl "https://emailengine.example.com/v1/accounts?type=gmail&type=outlook" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-All filters combine with each other, with `query` and with paging.
-
-**By email pattern:**
-```bash
-curl "https://emailengine.example.com/v1/accounts?query=@gmail.com" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-**Pagination:**
-```bash
-curl "https://emailengine.example.com/v1/accounts?page=1&pageSize=20" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+curl "https://emailengine.example.com/v1/accounts?type=gmail&type=outlook&state=authenticationError&state=connectError" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ## Updating Accounts
 
-### Update Basic Information
-
-Use the [update account API](/docs/api/put-v-1-account-account):
+[`PUT /v1/account/{account}`](/docs/api/put-v-1-account-account) changes only the top-level fields that the request carries:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Doe (Updated)",
@@ -386,70 +403,81 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
 
 The same endpoint also takes `calendarSync`, `contactSync`, `taskSync` and `dav`, which control calendar, contacts and tasks access for the account. See [Calendars, contacts and tasks](/docs/calendars-contacts).
 
-### Update IMAP/SMTP Settings
+### Update Server Settings and Credentials
 
-**Update specific IMAP properties (recommended):**
+The `imap`, `smtp` and `oauth2` objects are replaced whole, unless the object carries `"partial": true`. A partial update merges the fields you send into the stored object, at every level:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "imap": {
       "partial": true,
-      "port": 993,
-      "secure": true
+      "host": "imap.newserver.com"
+    },
+    "smtp": {
+      "partial": true,
+      "host": "smtp.newserver.com"
     }
   }'
 ```
 
-**Replace entire IMAP configuration:**
+:::warning[Set `partial` unless you send the whole object]
+Without it, `{"imap": {"disabled": true}}` replaces the stored IMAP settings, and the host, the port, the credentials and the special folder paths are lost.
+:::
+
+To rotate a password, send the username next to the new password. The API requires `auth.user` whenever `auth` is present, in a partial update too:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "imap": {
-      "host": "imap.newserver.com",
-      "port": 993,
-      "secure": true,
+      "partial": true,
       "auth": {
-        "user": "john@newserver.com",
-        "pass": "newpassword"
+        "user": "john@example.com",
+        "pass": "new-password"
+      }
+    },
+    "smtp": {
+      "partial": true,
+      "auth": {
+        "user": "john@example.com",
+        "pass": "new-password"
       }
     }
   }'
 ```
 
-:::warning[Partial Updates]
-Use `"partial": true` inside the `imap` or `smtp` object to update only specific fields. Without it, you'll replace the entire configuration, which may lose existing settings like auth credentials or special folder paths.
-
-The flag itself belongs on `imap`, `smtp`, or `oauth2` and nowhere deeper. The merge it performs is recursive, though, so sending `auth: { pass: "..." }` under a partial update keeps the stored `auth.user`.
-:::
-
-### Update OAuth2 Tokens
+An application that runs its own OAuth2 flow stores new tokens the same way. `auth` with the username is required here too:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "oauth2": {
       "partial": true,
-      "accessToken": "new.access.token",
-      "refreshToken": "new.refresh.token"
+      "auth": {
+        "user": "john@gmail.com"
+      },
+      "accessToken": "NEW_ACCESS_TOKEN",
+      "refreshToken": "NEW_REFRESH_TOKEN"
     }
   }'
 ```
 
+No separate reconnect is needed. A changed `imap` object reconnects the account, and so do new OAuth2 tokens when the account was in an error state or switched off. Since v2.96.0 a new refresh token alone is enough; before that the reconnect required a new access token.
+
 ### Enable Sub-Connections
 
-Monitor additional folders in real-time:
+EmailEngine watches one folder of an IMAP account in real time, usually the INBOX, and finds changes in the other folders on the periodic sync. Each folder listed in `subconnections` gets a connection of its own, so its changes are reported at once:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "subconnections": [
@@ -460,25 +488,15 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
   }'
 ```
 
-**Benefits:**
-- Instant webhooks for messages in these folders
-- Real-time notifications
-- Better CRM integration
-
-**Limits:**
-- Uses additional IMAP connections
-- Most servers limit to 10-15 concurrent connections
-- Use sparingly
-
-[Learn more about sub-connections →](/docs/advanced/performance-tuning#sub-connections-for-selected-folders)
+Every entry costs one more IMAP connection, and mail servers limit how many an account may have open. See [Sub-connections for selected folders](/docs/advanced/performance-tuning#sub-connections-for-selected-folders).
 
 ### Configure Path Filtering
 
-Sync and monitor only specific folders:
+`path` limits syncing to the listed folders. Changes in other folders produce no webhooks, but the API can still list, search and read them:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "path": [
@@ -490,96 +508,45 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
   }'
 ```
 
-**What this does:**
-- EmailEngine will **sync and monitor** only the listed folders
-- Unlisted folders will **not trigger webhooks** when messages change
-- You can still **access unlisted folders via API** (list messages, search, etc.)
-- Reduces resource usage by limiting what EmailEngine actively monitors
+See [Limiting indexed folders](/docs/advanced/performance-tuning#limiting-indexed-folders).
 
-[Learn more about path filtering →](/docs/advanced/performance-tuning#limiting-indexed-folders)
-
-### Set Custom Sent Mail Path
-
-If EmailEngine doesn't correctly identify your Sent folder:
-
-```bash
-curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "imap": {
-      "partial": true,
-      "sentMailPath": "Sent Items"
-    }
-  }'
-```
-
-Common sent folder names:
-- `Sent` (most providers)
-- `Sent Messages`
-- `Sent Items` (Microsoft Exchange)
-- `[Gmail]/Sent Mail` (Gmail)
+If EmailEngine picks the wrong folder as Sent, Drafts, Junk, Trash or Archive, set the path yourself. See [Custom special folder paths](/docs/accounts/imap-smtp#custom-special-folder-paths).
 
 ## Reconnecting Accounts
 
-If an account enters an error state, trigger a reconnection:
+EmailEngine retries `connectError` and `disconnected` accounts on its own, and reconnects an account when its credentials change. Request a reconnect yourself when you do not want to wait for the next retry, for example after a network problem was fixed:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123/reconnect \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"reconnect": true}'
 ```
 
-**When to Use:**
-- Account in `authenticationError` state
-- Account in `connectError` state
-- After updating credentials
-- After network issues resolved
-
-**What It Does:**
-- Closes the existing connections
-- Assigns a fresh client and connects again
-- The state moves to `connecting` and then follows the result
-
-### Reconnect Response
-
-**Reconnect requested:**
 ```json
 {
   "reconnect": true
 }
 ```
 
-**Account switched off by EmailEngine:**
-```json
-{
-  "reconnect": false
-}
-```
+The existing connections are closed and new ones are set up. The state changes to `connecting` and then follows the result.
 
-Since v2.79.4, an account that EmailEngine [switched off after repeated authentication failures](#accounts-switched-off-after-authentication-failures) is not reconnected, because the connection setup checks the disable flag before dialing out and the request would report success while changing nothing. Supply working credentials, or [resume](#resuming-an-account-through-the-api) the account. The same response is returned when the body is missing or `reconnect` is `false`.
+The answer is `{"reconnect": false}`, and nothing happens, when:
 
-**Account Not Found:**
-```json
-{
-  "statusCode": 404,
-  "error": "Not Found",
-  "message": "Account record was not found for requested ID"
-}
-```
+- the body does not carry `"reconnect": true`
+- EmailEngine [switched the account off](#accounts-switched-off-after-authentication-failures) after repeated authentication failures. Supply working credentials or [resume](#resuming-an-account-through-the-api) the account instead
 
-`error` carries the HTTP status phrase and `message` the explanation. See [Error codes](/docs/api-reference/error-codes).
+An account in `authenticationError` does not recover from a reconnect alone, because the stored credentials are still the rejected ones.
 
 ## Disabling and Enabling Accounts
 
 ### Disable Account
 
-Temporarily stop syncing without deleting the account. The switch is `imap.disabled`, and `partial: true` keeps the rest of the IMAP configuration:
+Set `imap.disabled` to stop syncing without deleting the account:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "imap": {
@@ -589,31 +556,15 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
   }'
 ```
 
-**Effect:**
-- Closes all connections
-- Stops webhook notifications
-- Account data retained
-- Can be re-enabled later
+The connections are closed, no webhooks are sent for mailbox changes, and the account reports the state `unset`. An IMAP account can still send. The stored settings and the folder index are kept.
 
-**Use Cases:**
-- Temporarily pause account
-- Maintenance periods
-- User subscription expired
-- Testing without deleting
-
-:::warning[Always set `partial` when updating `imap` or `smtp`]
-Without it, the object you send **replaces** the stored one. A body of `{"imap": {"disabled": true}}` therefore discards the host, port, and credentials, and the account stops working.
-:::
-
-The same flag applies to accounts that connect through the Gmail API or the Microsoft Graph API, even though they have no other IMAP settings. In the admin interface it is the "Disable IMAP" checkbox on the account edit page, which is shown for accounts that connect over IMAP.
+The flag works for every account type, Gmail API and Microsoft Graph accounts included, although those have no other IMAP settings. In the admin interface it is the **Disable IMAP** checkbox on the edit page of an IMAP account, or the **Pause** [bulk action](#filters-and-bulk-actions-in-the-admin-interface) for any account.
 
 ### Enable Account
 
-Re-enable a disabled account:
-
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "imap": {
@@ -623,36 +574,41 @@ curl -X PUT https://emailengine.example.com/v1/account/user123 \
   }'
 ```
 
-The account keeps its credentials and folder state throughout, so resuming does not re-download the mailbox. Request a [reconnect](#reconnecting-accounts) if it does not pick up on its own.
+The account reconnects with the stored credentials. The mailbox is not indexed again from scratch.
 
 ### Accounts switched off after authentication failures
 
-EmailEngine sets the same `imap.disabled` flag itself when an account keeps failing authentication. Once the first failure in the current run is older than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time) (three days by default), the account is switched off rather than retried forever, which spares the mail server a login loop and the provider's token endpoint a refresh loop for a revoked grant. When that happens:
+EmailEngine sets `imap.disabled` itself when an account has kept failing authentication for longer than [`EENGINE_MAX_IMAP_AUTH_FAILURE_TIME`](/docs/configuration/environment-variables#max-imap-auth-failure-time), three days by default. This spares the mail server and the provider's token endpoint an endless series of failing logins. When it happens:
 
-- `imap.disabled` is set to `true`, the connection is closed, and the account reports the state `unset`
-- `authFailureDisabledAt` in the [account object](/docs/api/get-v-1-account-account) carries the time of the disable; it is `null` for an account the operator disabled, so it is what tells the two apart
-- `lastError` records the disable as the account's last error, with the provider's rejection in `lastError.response`
-- An [`authenticationError`](/docs/webhooks/authenticationerror) webhook is sent for the disable, even though the underlying error has already been reported once
-- `PUT /v1/account/{account}/reconnect` answers `{"reconnect": false}` and does nothing, because the connection setup checks the flag before dialing out
-- In the admin interface the account page shows a "Syncing was switched off" alert with the time, and the accounts list badges it "Syncing switched off"
+- The connection is closed, and the account reports the state `unset`
+- `authFailureDisabledAt` in the [account object](/docs/api/get-v-1-account-account) holds the time. It is `null` for an account that the operator disabled
+- `lastError` holds the last rejection, with the provider's answer in `lastError.response`
+- An [`authenticationError`](/docs/webhooks/authenticationerror) webhook is sent for the switch-off, even though the same error was already reported
+- A [reconnect](#reconnecting-accounts) request answers `{"reconnect": false}`
+- The account page shows the alert "Syncing was switched off", and the accounts list the badge **Syncing switched off**
 
-Any of the following turns syncing back on:
+A [shared mailbox that uses the credentials of another account](/docs/accounts/microsoft-365/shared-mailboxes) is never switched off by itself. Only the account that owns the credentials is, and the shared mailboxes come back together with it.
 
-- **Supply working credentials.** Re-authorizing an OAuth2 account through the [hosted authentication form](/docs/accounts/hosted-authentication) or the account page's **Re-authenticate** button, or registering the account again with `POST /v1/account`, lifts the flag and reconnects the account. (The **Re-authenticate** button did nothing in v2.79.9, blocked by the Content Security Policy that release introduced; v2.80.0 fixed it.) `PUT /v1/account/{account}` lifts it when the body carries new OAuth2 tokens, sets `imap.disabled` to `false`, replaces the whole `imap` object, or, in v2.79.5, changes `imap.auth` in a partial update. In v2.79.4 itself a partial update that only changes the password keeps the flag, so add `"disabled": false` next to the new password there
-- **Resume syncing** on the account page in the admin interface retries with the stored credentials. This is the only admin path for a Gmail API or Microsoft Graph account, whose edit page has no IMAP settings and therefore no "Disable IMAP" checkbox
-- `PUT /v1/account/{account}/resume` does the same as **Resume syncing**, since v2.85.0. See [below](#resuming-an-account-through-the-api)
-- **Saving the edit form** of an IMAP account with new credentials. In v2.79.5 the "Disable IMAP" checkbox is left unchecked for an account the safety net switched off, so the save writes `disabled: false` along with the credentials. In v2.79.4 the box is pre-checked and has to be cleared by hand
-- `{"imap": {"partial": true, "disabled": false}}` through the API, as [above](#enable-account)
+Any of these turns syncing back on:
 
-If the credentials are still bad, the failures start counting again from the resume, and the account is switched off once more after the window passes.
+| Action | Credentials used |
+|--------|------------------|
+| Re-authorize the account through the [hosted authentication form](/docs/accounts/hosted-authentication#re-authorizing-an-existing-account), or with **Re-authenticate** on the account page | New |
+| Register the account again with `POST /v1/account` | New |
+| [Update the account](#update-server-settings-and-credentials) with new OAuth2 tokens, a changed `imap.auth`, or a whole `imap` object | New |
+| Save the account's edit form with new IMAP credentials | New |
+| **Resume syncing** on the account page, or `PUT /v1/account/{account}/resume` | Stored |
+| [Set `imap.disabled` to `false`](#enable-account) | Stored |
+
+If the credentials are still rejected, the count starts again, and the account is switched off once more after the same time.
 
 #### Resuming an account through the API
 
-Since v2.85.0, [`PUT /v1/account/{account}/resume`](/docs/api/put-v-1-account-account-resume) lifts the switch-off and requests a reconnect with the stored credentials, the same action as **Resume syncing**. It takes no body.
+Since v2.85.0, [`PUT /v1/account/{account}/resume`](/docs/api/put-v-1-account-account-resume) lifts the switch-off and requests a reconnect with the stored credentials. It takes no body:
 
 ```bash
 curl -X PUT https://emailengine.example.com/v1/account/user123/resume \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 ```json
@@ -661,73 +617,52 @@ curl -X PUT https://emailengine.example.com/v1/account/user123/resume \
 }
 ```
 
-The reconnect is requested, not completed, so watch the account state for the result. The endpoint lifts only the switch EmailEngine set: an account it did not switch off, including one an operator set to send-only with `imap.disabled`, answers `409` with `code` `NotSwitchedOff` and is left as it was. An unknown account answers `404`. The route needs `write` on the `account` permission group, like the reconnect, and is the `resume_account` [MCP tool](/docs/mcp/tools).
+The reconnect is requested, not completed, so watch the account state for the result. The endpoint lifts only a switch-off made by EmailEngine. Any other account, one that the operator set to send-only included, answers HTTP 409 with the code `NotSwitchedOff` and is left as it was.
 
-Version notes:
+#### Version history
 
-- Before v2.79.3 the safety net only applied to password IMAP accounts; Gmail and Microsoft OAuth2 accounts with a revoked refresh token were retried indefinitely. v2.79.3 extended it to OAuth2 accounts, so an upgraded instance switches every account already past the threshold off on its next failed refresh
-- v2.79.4 added `authFailureDisabledAt`, the recovery through re-authorization and `PUT /v1/account/{account}`, the `{"reconnect": false}` answer, and the admin alert and **Resume syncing** button. In v2.79.3 re-authorization left the flag in place; clearing `imap.disabled` through the API, or the "Disable IMAP" checkbox on an IMAP account's edit page, was the only way back
-- An account switched off by v2.79.3 has no timestamp of its own. On the first start of a later version, EmailEngine backfills the marker for every OAuth2 account that carries `imap.disabled` together with the stored disable reason, using the time of that start rather than the unknown time of the disable, so those accounts become recoverable by the paths above. This runs once per Redis database. The accounts list recognizes the same signature and badges those accounts "Syncing switched off" even before the backfill has run
-- v2.79.5 also stop parking [delegated accounts](/docs/accounts/microsoft-365/shared-mailboxes): a shared mailbox has no credential of its own, so only the account it borrows the token from is switched off, and re-authorizing that account brings the shared mailboxes back with it. The same releases include OAuth2 accounts registered with `imap: false` in the safety net, which v2.79.3 and v2.79.4 had skipped
+| Version | Change |
+|---------|--------|
+| v2.79.3 | OAuth2 accounts are switched off too. Before, only IMAP accounts with a password were, and an OAuth2 account with a revoked grant was retried forever |
+| v2.79.4 | Added `authFailureDisabledAt`, the recovery by re-authorization or updated tokens, **Resume syncing**, and the `{"reconnect": false}` answer |
+| v2.79.5 | A partial update of `imap.auth` turns syncing back on. OAuth2 accounts registered with `"imap": false` are covered. Shared mailboxes that use another account's credentials are no longer switched off themselves |
+| v2.82.1 | `GET /v1/account/{account}` reports a switched-off IMAP account with the type `imap`. Before, it answered `sending` with `sendOnly: true` |
+| v2.85.0 | Added `PUT /v1/account/{account}/resume` |
 
-In v2.79.4 an IMAP account in this state is reported with the type `sending` and `sendOnly: true` everywhere, because the two are told apart only by `authFailureDisabledAt`. In v2.79.5 the accounts listing and the admin interface keep the account's own type and show the IMAP settings card with the stored error, since send-only is a configuration and a switch-off is a fault. `GET /v1/account/{account}` still answers `sending` with `sendOnly: true` for such an account, so read the type from the listing, or read `authFailureDisabledAt`, which is unambiguous on both. An OAuth2 account keeps its `gmail` or `outlook` type in every version.
+v2.79.3 recorded no time for the OAuth2 accounts it switched off. A later version sets their `authFailureDisabledAt` to the time of its own first start.
 
 ## Flushing Accounts
 
-The [flush API](/docs/api/put-v-1-account-account-flush) resets the internal email index for an account and re-syncs from scratch. This is useful for:
-
-- **Resetting corrupted index** - Fix sync issues by rebuilding the index
-- **Processing existing emails** - Trigger `messageNew` webhooks for existing emails (IMAP only)
-- **Changing indexer type** - Switch between full and fast indexing strategies
+[`PUT /v1/account/{account}/flush`](/docs/api/put-v-1-account-account-flush) deletes the stored index of an account and builds it again. Use it to repair a broken index, to get `messageNew` webhooks for messages that are already in the mailbox, or to change the [indexer](/docs/accounts/imap-indexers) of an account:
 
 ```bash
-# Basic flush - reset index, only notify about new messages going forward
 curl -X PUT https://emailengine.example.com/v1/account/user123/flush \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "flush": true
-  }'
-
-# Flush with options - process existing emails and change indexer
-curl -X PUT https://emailengine.example.com/v1/account/user123/flush \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "flush": true,
-    "notifyFrom": "2024-01-01T00:00:00.000Z",
+    "notifyFrom": "2026-01-01T00:00:00.000Z",
     "imapIndexer": "full"
   }'
 ```
 
-**Parameters:**
-
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `flush` | boolean | Must be `true` to confirm the flush operation |
-| `notifyFrom` | string | Only send webhooks for messages after this date (IMAP only). Defaults to current time, so only new messages trigger webhooks. Set to a past date like `"1970-01-01T00:00:00.000Z"` to process existing emails |
-| `imapIndexer` | string | Set indexing strategy: `"full"` or `"fast"` (IMAP only) |
+| `flush` | boolean | Must be `true`, or nothing happens |
+| `notifyFrom` | string | Send `messageNew` webhooks for messages received after this date. Defaults to the time of the flush, so existing messages are not reported. IMAP accounts only: Gmail API and Microsoft Graph accounts never report messages that were there before |
+| `imapIndexer` | string | `full` or `fast`. Keeps the current indexer when left out. IMAP accounts only |
 
-:::warning[One flush at a time]
-Only one flush can run at a time across the whole instance. A second request while one is running fails with HTTP 429 and the error code `LockFail`.
-:::
+The account is `paused` for a few seconds, then reconnects, syncs, and sends [`accountInitialized`](/docs/webhooks/accountinitialized) again. Message IDs stay the same.
 
-:::note[API-Based Backends]
-For Gmail API and MS Graph accounts, `notifyFrom` has no effect. These backends only notify about new emails arriving after the account was connected, not existing emails.
-:::
-
-[Learn more about IMAP indexers →](/docs/accounts/imap-indexers)
+Only one flush can run at a time on an instance. A second request meanwhile fails with HTTP 429 and the code `LockFail`.
 
 ## Deleting Accounts
 
-Permanently remove an account from EmailEngine using the [delete account API](/docs/api/delete-v-1-account-account):
-
 ```bash
 curl -X DELETE https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-**Response:**
 ```json
 {
   "account": "user123",
@@ -735,21 +670,13 @@ curl -X DELETE https://emailengine.example.com/v1/account/user123 \
 }
 ```
 
-**What Happens:**
-- All connections closed immediately
-- Account data removed from EmailEngine
-- Webhook subscriptions cancelled
-- Stored credentials deleted
+[`DELETE /v1/account/{account}`](/docs/api/delete-v-1-account-account) closes the connections and removes the account from EmailEngine together with its credentials, its index and logs, its templates, its exports, the access tokens bound to it, and the messages waiting in its outbox. Its Microsoft Graph subscription or Gmail watch is removed at the provider. EmailEngine sends an [`accountDeleted`](/docs/webhooks/accountdeleted) webhook. This cannot be undone.
 
-**What Doesn't Happen:**
-- Email data on mail server remains unchanged
-- Messages are not deleted
-- Server-side folders remain
-- OAuth2 tokens remain valid (until revoked by provider or you)
+The mailbox itself is not touched. The OAuth2 grant at the provider also stays, unless you ask for its revocation.
 
-**Revoking the OAuth2 grant on delete:**
+### Revoking the OAuth2 Grant
 
-Without `revoke`, deleting an account leaves the OAuth2 grant at the provider untouched. The `revoke` query parameter asks the provider to revoke it first, and takes two values:
+The `revoke` query parameter asks the provider to revoke the grant before the account is deleted. It takes two values:
 
 | Value | Effect |
 |-------|--------|
@@ -758,7 +685,7 @@ Without `revoke`, deleting an account leaves the OAuth2 grant at the provider un
 
 ```bash
 curl -X DELETE "https://emailengine.example.com/v1/account/user123?revoke=required" \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
 When `revoke` is set, the response reports the outcome under `revocation` (since v2.87.0; before that the response was the same whatever the provider answered):
@@ -794,7 +721,7 @@ When `revoke` is set, the response reports the outcome under `revocation` (since
 | `ProviderRefused` | The provider answered with an error | No, `502` |
 | `RequestFailed` | No answer from the provider | No, `502` |
 
-Revocation is implemented for individual Gmail grants, on both Gmail IMAP and Gmail API accounts, and since v2.97.1 for Mail.ru grants. Mail.ru confirms a revocation even for a token it no longer knows, so for Mail.ru `revoked` means the request was accepted. A Microsoft grant cannot be revoked through an API, so `revoke=required` always refuses to delete a Microsoft account; use `revoke=true` there, and have the user remove the application at https://myapps.microsoft.com.
+Google and, since v2.98.0, Mail.ru offer revocation. Mail.ru confirms it even for a token it no longer knows, so there `revoked` means that the request was accepted. Microsoft has no API that revokes a single grant, so `revoke=required` always refuses to delete a Microsoft account. Use `revoke=true` there, and have the user remove the application at https://myapps.microsoft.com.
 
 A refused `revoke=required` request answers with the code `RevocationNotConfirmed` and carries the outcome in `info.revocation`:
 
@@ -817,256 +744,92 @@ A refused `revoke=required` request answers with the code `RevocationNotConfirme
 
 `409` means nothing could be asked, and the account was left as it was. `502` means the provider was asked and did not confirm; a retry can succeed. Before asking, EmailEngine stops the account's Gmail watch, so after a `502` it reconnects the account to set the watch up again.
 
-:::warning[Irreversible]
-Deleting an account cannot be undone. You'll need to re-add the account if needed later.
-:::
-
-## Verifying Accounts
-
-Before adding an account, verify credentials work:
-
-```bash
-curl -X POST https://emailengine.example.com/v1/verifyAccount \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "imap": {
-      "host": "imap.example.com",
-      "port": 993,
-      "secure": true,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password123"
-      }
-    },
-    "smtp": {
-      "host": "smtp.example.com",
-      "port": 587,
-      "secure": false,
-      "auth": {
-        "user": "john@example.com",
-        "pass": "password123"
-      }
-    }
-  }'
-```
-
-**Response (Success):**
-```json
-{
-  "imap": {
-    "success": true
-  },
-  "smtp": {
-    "success": true
-  }
-}
-```
-
-**Response (Failure):**
-```json
-{
-  "imap": {
-    "success": false,
-    "error": "Invalid credentials",
-    "code": "AUTHENTICATIONFAILED"
-  },
-  "smtp": {
-    "success": true
-  }
-}
-```
-
-Use this before adding accounts to catch configuration errors early.
-
 ## Monitoring Account Health
 
-### Check Account Status
+![Account page in the admin interface: actions, the Connected badge, and the IMAP and SMTP settings](/img/screenshots/account-page.png)
+*The account page shows the state, the time of the last sync, and the last error when there is one*
 
-```bash
-curl https://emailengine.example.com/v1/account/user123 \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
+To be told about a problem when it happens, subscribe to the [`authenticationError`](/docs/webhooks/authenticationerror) and [`connectError`](/docs/webhooks/connecterror) webhooks, or follow the [account state stream](/docs/api-reference/accounts-api#streaming-account-state-changes).
 
-**Key Fields to Monitor:**
-
-```json
-{
-  "account": "user123",
-  "state": "connected",
-  "syncTime": "2024-01-15T10:30:00.000Z",
-  "lastError": {
-    "response": "Connection timeout",
-    "serverResponseCode": "TIMEOUT"
-  }
-}
-```
-
-### Monitor All Accounts
-
-Check for accounts in error states:
-
-```bash
-# Get accounts with authentication errors
-curl "https://emailengine.example.com/v1/accounts?state=authenticationError" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-
-# Get accounts with connection errors
-curl "https://emailengine.example.com/v1/accounts?state=connectError" \
-  -H "Authorization: Bearer YOUR_TOKEN"
-```
-
-### Set Up Monitoring Alerts
-
-A periodic check only has to ask for the one state that does not resolve itself:
+A periodic check needs two lists. Accounts in `authenticationError` wait for someone to fix the credentials. Accounts that have failed for longer have been [switched off](#accounts-switched-off-after-authentication-failures) and report `unset`, so look for those with `authFailureDisabledAt`:
 
 ```bash
 #!/bin/bash
 
-stuck=$(curl -s "https://emailengine.example.com/v1/accounts?state=authenticationError&pageSize=1000" \
-  -H "Authorization: Bearer YOUR_TOKEN")
+API=https://emailengine.example.com
+AUTH="Authorization: Bearer YOUR_ACCESS_TOKEN"
 
-count=$(echo "$stuck" | jq '.total')
+curl -s "$API/v1/accounts?state=authenticationError&pageSize=1000" -H "$AUTH" |
+  jq -r '.accounts[] | "\(.account) (\(.email)) is failing authentication"'
 
-if [ "$count" -gt 0 ]; then
-  echo "$count account(s) need re-authentication:"
-  echo "$stuck" | jq -r '.accounts[] | "- \(.account) (\(.email))"'
-  # hand off to your alerting here
-fi
+curl -s "$API/v1/accounts?state=unset&pageSize=1000" -H "$AUTH" |
+  jq -r '.accounts[] | select(.authFailureDisabledAt) | "\(.account) (\(.email)) was switched off at \(.authFailureDisabledAt)"'
 ```
 
-`authenticationError` is the state worth paging on: it persists until someone updates the credentials or the user re-authorizes. `connectError` and `disconnected` are retried automatically, so alert on those only when an account stays there across several consecutive checks.
-
-An account that has been failing for three days leaves `authenticationError` for `unset` when EmailEngine [switches it off](#accounts-switched-off-after-authentication-failures), so a check that only asks for `authenticationError` loses sight of exactly the accounts that have needed attention the longest. List `?state=unset` as well and keep the entries that carry `authFailureDisabledAt`:
-
-```bash
-curl -s "https://emailengine.example.com/v1/accounts?state=unset&pageSize=1000" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  | jq -r '.accounts[] | select(.authFailureDisabledAt) | "- \(.account) switched off at \(.authFailureDisabledAt)"'
-```
-
-For an event-driven alternative to polling, subscribe to the [`authenticationError`](/docs/webhooks/authenticationerror) webhook, or follow the [account state stream](/docs/api-reference/accounts-api#streaming-account-state-changes).
+`connectError` and `disconnected` are retried automatically, so alert on those only when an account stays there for several checks in a row. `lastError` names the cause; see [Account troubleshooting](/docs/accounts/troubleshooting).
 
 ## Bulk Operations
 
-### Add Multiple Accounts
+### Filters and bulk actions in the admin interface
+
+![The Accounts page with the Status, Type and Domain filters above the list, two accounts selected, and a bar with Reconnect, Pause, Resume and Delete](/img/screenshots/accounts-bulk-actions.png)
+*The filters are above the list. Selecting accounts opens the bar with the bulk actions*
+
+From v2.91.1, the **Accounts** page has three filters above the list: **Status**, **Type** and **Domain**. A filter applies when its menu closes, and Escape discards the change. The filters are part of the page address, so a filtered view can be bookmarked or shared.
+
+Selecting accounts opens a bar at the bottom of the window with these actions. Each one works through the accounts one by one, shows its progress, can be stopped, and ends with a list of what happened to each account:
+
+| Action | Effect |
+|--------|--------|
+| **Reconnect** | [Reconnects](#reconnecting-accounts) each account |
+| **Pause** | Switches syncing off, like [`imap.disabled`](#disable-account). An IMAP account can still send |
+| **Resume** | Switches syncing back on, also for accounts that EmailEngine [switched off](#accounts-switched-off-after-authentication-failures) |
+| **Delete** | [Deletes](#deleting-accounts) the accounts after you type "delete". An option also revokes the OAuth2 grants, like `revoke=true` |
+
+An action that does not apply to an account, such as **Pause** on an SMTP-only account, skips it and says why. The selection covers the current page only. To act on more accounts at once, add `pageSize` (up to 250) to the address of the list.
+
+### Scripts
+
+The API has no bulk endpoints for accounts, so a script sends one request per account. Pace the requests: every new or changed account opens connections to its mail server, and every deleted one sends its own `accountDeleted` webhook.
+
+Add accounts from a CSV file with an account ID, an address and a password on each line. `jq` builds the request, so special characters in a password are escaped:
 
 ```bash
 #!/bin/bash
 
-# Read accounts from CSV
-while IFS=, read -r account_id email password; do
-  curl -X POST https://emailengine.example.com/v1/account \
-    -H "Authorization: Bearer YOUR_TOKEN" \
+while IFS=, read -r id email password; do
+  jq -n --arg id "$id" --arg email "$email" --arg pass "$password" '{
+    account: $id,
+    name: $email,
+    email: $email,
+    imap: { host: "imap.example.com", port: 993, secure: true, auth: { user: $email, pass: $pass } },
+    smtp: { host: "smtp.example.com", port: 465, secure: true, auth: { user: $email, pass: $pass } }
+  }' | curl -s -X POST https://emailengine.example.com/v1/account \
+    -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
     -H "Content-Type: application/json" \
-    -d "{
-      \"account\": \"$account_id\",
-      \"email\": \"$email\",
-      \"imap\": {
-        \"host\": \"imap.example.com\",
-        \"port\": 993,
-        \"secure\": true,
-        \"auth\": {
-          \"user\": \"$email\",
-          \"pass\": \"$password\"
-        }
-      }
-    }"
-
-  # Rate limit
+    -d @-
   sleep 1
 done < accounts.csv
 ```
 
-### Update Multiple Accounts
-
-There is no bulk account-update endpoint, so apply the change per account. Pace the loop rather than firing every request at once, since each update that changes connection settings causes a reconnect:
+Apply the same change to every account, here a sub-connection for the Sent folder:
 
 ```bash
 #!/bin/bash
 
-# Watch the Sent folder in real time on every account
-for account in $(curl -s "https://emailengine.example.com/v1/accounts?pageSize=1000" \
-  -H "Authorization: Bearer YOUR_TOKEN" | jq -r '.accounts[].account'); do
-
-  curl -s -X PUT "https://emailengine.example.com/v1/account/$account" \
-    -H "Authorization: Bearer YOUR_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d '{"subconnections": ["\\Sent"]}' > /dev/null
-
-  sleep 0.1
-done
+curl -s "https://emailengine.example.com/v1/accounts?pageSize=1000" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" |
+  jq -r '.accounts[].account | @uri' |
+  while read -r account; do
+    curl -s -X PUT "https://emailengine.example.com/v1/account/$account" \
+      -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{"subconnections": ["\\Sent"]}'
+    sleep 0.5
+  done
 ```
 
-Each sub-connection is an additional IMAP connection per account, so read [Sub-Connections](/docs/advanced/performance-tuning#sub-connections-for-selected-folders) before enabling one everywhere.
-
-### Delete Multiple Accounts
-
-From v2.91.1, for a one-off cleanup, the [bulk actions of the admin interface](#filters-and-bulk-actions-in-the-admin-interface) do this without a script. Either way, every deleted account sends its own [accountDeleted](/docs/webhooks/accountdeleted) webhook, so deleting hundreds of accounts at once puts hundreds of events in the webhook queue.
-
-```bash
-#!/bin/bash
-
-# Delete all accounts matching pattern
-accounts=$(curl -s "https://emailengine.example.com/v1/accounts?query=test" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  | jq -r '.accounts[].account')
-
-for account in $accounts; do
-  echo "Deleting $account"
-  curl -X DELETE "https://emailengine.example.com/v1/account/$account" \
-    -H "Authorization: Bearer YOUR_TOKEN"
-  sleep 0.5
-done
-```
-
-### Filters and bulk actions in the admin interface
-
-From v2.91.1, the **Accounts** page filters the list with a row of pills above it: **Status** (several states at once, "Needs attention" covering both error states), **Type** (the kinds above, listing only the OAuth2 kinds the instance has apps for) and **Domain** (the domain and its subdomains). A pill applies when its menu closes and Escape throws the change away; the x on a set pill removes just that filter. The filters live in the address bar, so a filtered view can be bookmarked or shared, and the search box keeps them.
-
-Ticking accounts opens a bar at the bottom of the window with four actions. Each runs one account at a time, shows its progress, can be stopped, and ends with a list of what happened to each account:
-
-- **Reconnect** asks each account to connect again, the same as the button on the account page.
-- **Pause** switches syncing off with the same `imap.disabled` flag as the "Disable IMAP" checkbox. An IMAP account can still send while paused.
-- **Resume** switches syncing back on. It also resumes an account that EmailEngine [switched off after authentication failures](#accounts-switched-off-after-authentication-failures).
-- **Delete** asks you to type "delete" and lists the accounts first. An option also revokes each account's OAuth2 grant at the provider (Google or Mail.ru; Microsoft offers no way to revoke one grant), as `DELETE /v1/account/{account}?revoke=true` does; an account whose grant could not be revoked is still deleted and named in the outcome.
-
-An action that does not apply to an account skips it and says why, for example Pause on an SMTP-only account or Resume on an account that is not paused. The selection covers the current page only. To act on more accounts at once, narrow the filters, or add `pageSize` (up to 250) to the address of the list.
-
-## Common Account Management Patterns
-
-### Automatic Reconnection
-
-EmailEngine already retries `connectError` and `disconnected` accounts with backoff, so a reconnect loop over them mostly adds load. Reconnect explicitly after you change something, such as rotating a password or completing a re-authorization:
-
-```bash
-curl -X PUT "https://emailengine.example.com/v1/account/user123/reconnect" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{ "reconnect": true }'
-```
-
-:::caution[The request body is required]
-`{"reconnect": true}` must be present. The flag defaults to `false`, so a `PUT` with an empty body is accepted and does nothing.
-:::
-
-An account in `authenticationError` will not recover from a reconnect on its own, because the credentials are still the rejected ones. Fix the credentials first, which triggers a reconnect by itself. An account that EmailEngine has already [switched off](#accounts-switched-off-after-authentication-failures) refuses the reconnect outright and answers `{"reconnect": false}`.
-
-### Credential Rotation
-
-Update only the password and let the reconnect follow from the change:
-
-```bash
-curl -X PUT "https://emailengine.example.com/v1/account/user123" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "imap": { "partial": true, "auth": { "pass": "new-password" } },
-    "smtp": { "partial": true, "auth": { "pass": "new-password" } }
-  }'
-```
-
-The merge is recursive, so the stored `auth.user` is kept and only the password changes. A changed `imap` object triggers a reconnect on its own, so no separate reconnect call is needed. If EmailEngine had already [switched the account off](#accounts-switched-off-after-authentication-failures), a partial update that changes `imap.auth` lifts the switch-off as well (since v2.79.5). In v2.79.4 it keeps `imap.disabled` in place, so add `"disabled": false` to the `imap` object there.
+For more than 1000 accounts, repeat the listing with `page=1`, `page=2` and so on until the number of pages in the `pages` field is reached.
 
 ## See Also
 

@@ -21,7 +21,7 @@ This page is the reference for the account resource: the fields an account carri
 | [Request sync](/docs/api/put-v-1-account-account-sync) | `PUT /v1/account/{account}/sync` | `write` / `account` |
 | [Request flush](/docs/api/put-v-1-account-account-flush) | `PUT /v1/account/{account}/flush` | `destructive` / `account` |
 | [Resume syncing](/docs/api/put-v-1-account-account-resume) | `PUT /v1/account/{account}/resume` | `write` / `account` |
-| Calendar, contacts and tasks status | `GET /v1/account/{account}/calendar-contacts` | `read` / `calendar` |
+| [Calendar, contacts and tasks status](/docs/api/get-v-1-account-account-calendarcontacts) | `GET /v1/account/{account}/calendar-contacts` | `read` / `calendar` |
 | [Verify IMAP and SMTP settings](/docs/api/post-v-1-verifyaccount) | `POST /v1/verifyAccount` | `read` / `provisioning` |
 | [Discover email settings](/docs/api/get-v-1-autoconfig) | `GET /v1/autoconfig` | `read` / `diagnostics` |
 | [Discover email settings with credentials](/docs/api/post-v-1-autoconfig) | `POST /v1/autoconfig` | `read` / `provisioning` |
@@ -76,7 +76,7 @@ The permission column is the `x-ee-action` and `x-ee-group` pair the operation p
 | `account` | string | Unique account identifier |
 | `name` | string | Display name |
 | `email` | string | Email address |
-| `type` | string | How the account connects: `imap`, `gmail`, `gmailService`, `outlook`, `outlookService` or `mailRu`. `oauth2` is an OAuth2 account whose application is no longer configured in EmailEngine, `delegated` a shared mailbox reached through another account's credentials, `sending` a send-only account with no IMAP access, and `invalid` a delegated account whose delegation could not be resolved |
+| `type` | string | How the account connects: `imap`, `gmail`, `gmailService`, `outlook`, `outlookService` or `mailRu`. `oauth2` is an OAuth2 account whose application is no longer configured in EmailEngine, `delegated` an old record that uses another account's credentials (`oauth2.auth.delegatedAccount`) without an `oauth2.provider` of its own, `sending` a send-only account with no IMAP access, and `invalid` a delegated account whose delegation could not be resolved |
 | `app` | string | OAuth2 application ID, for OAuth2 accounts |
 | `state` | string | Connection state, see [Account States](#account-states) |
 | `syncTime` | string | ISO 8601 date-time of the last sync (IMAP accounts only) |
@@ -111,7 +111,14 @@ The permission column is the `x-ee-action` and `x-ee-group` pair the operation p
 
 The [endpoint reference](/docs/api/get-v-1-account-account) documents every nested field. Stored passwords, the credentials in a proxy or webhook URL and the values of custom webhook headers read back as `******`; a masked value written back replaces the stored one, so leave the field out of an update instead.
 
-Each entry of `GET /v1/accounts` carries a subset: `account`, `name`, `email`, `type`, `app`, `state`, `webhooks`, `proxy`, `smtpEhloName`, `counters`, `syncTime`, `authFailureDisabledAt`, `lastError` and, for delegated accounts, `delegationError`. The listing always carries `query` (the filter string, or `false`) and `state` (the filter, or `*`) next to `total`, `page`, `pages` and `accounts`.
+Each entry of `GET /v1/accounts` carries a subset: `account`, `name`, `email`, `type`, `app`, `state`, `webhooks`, `proxy`, `smtpEhloName`, `counters`, `syncTime`, `authFailureDisabledAt`, `lastError` and, for delegated accounts, `delegationError`. The listing always carries `query` (the filter string, or `false`) and `state` (the filter, or `*`) next to `total`, `page`, `pages` and `accounts`. These query parameters filter it, and combine:
+
+| Parameter | Selects |
+|-----------|---------|
+| `state` | Accounts in this [state](#account-states). Repeat it to select several states |
+| `type` | Accounts of this kind: `imap`, `sending`, `gmail`, `outlook`, `mailRu` or `delegated`. Repeat it to select several kinds |
+| `domain` | Accounts whose address is in this domain or a subdomain of it (since v2.91.1) |
+| `query` | Accounts whose ID, name or address contains this text |
 
 ### Account States
 
@@ -123,7 +130,7 @@ Each entry of `GET /v1/accounts` carries a subset: `account`, `name`, `email`, `
 | `syncing` | Connected and performing the initial or a periodic mailbox sync |
 | `connected` | Connected and watching for changes. This is the healthy steady state |
 | `disconnected` | The connection dropped and EmailEngine is retrying with backoff |
-| `connectError` | The server could not be reached, the TLS handshake failed, or a login failed for a reason other than a refused credential. Retried with backoff |
+| `connectError` | The server could not be reached, the TLS handshake failed, a login failed for a reason other than a refused credential, or the change subscription of an MS Graph account could not be created. Retried with backoff |
 | `authenticationError` | The credentials were rejected. Requires re-authentication before syncing resumes |
 | `paused` | Syncing was paused through the API. No connection is maintained |
 
@@ -135,9 +142,9 @@ An account that keeps failing to authenticate for longer than `EENGINE_MAX_IMAP_
 
 The operator's own switch, `imap.disabled`, puts an account in the same `unset` state, so `authFailureDisabledAt` is what tells an automatic disable from a deliberate one: an account with `authFailureDisabledAt` set was parked by EmailEngine, one with `imap.disabled` and no timestamp was disabled on purpose.
 
-Supplying working credentials lifts the switch and reconnects the account: `PUT /v1/account/{account}` with new `imap` settings, or a new OAuth2 authorization through the [hosted authentication form](/docs/accounts/hosted-authentication). `PUT /v1/account/{account}/resume` lifts it without new credentials, for when the cause was fixed elsewhere, and answers `{"resumed": true}`; on an account EmailEngine did not switch off, including one an operator set to send-only, it answers `409` with the code `NotSwitchedOff`. In 2.79.4 a partial IMAP update that only changes the password keeps the flag unless it also sets `disabled` to `false`; 2.79.5 lifts it on the changed `imap.auth` alone. The admin account page shows the reason and the time, with a **Resume syncing** button. Calling reconnect on a parked account does nothing and answers `{"reconnect": false}`.
+Supplying working credentials lifts the switch and reconnects the account: `PUT /v1/account/{account}` with new `imap` settings, or a new OAuth2 authorization through the [hosted authentication form](/docs/accounts/hosted-authentication). `PUT /v1/account/{account}/resume` lifts it without new credentials, for when the cause was fixed elsewhere, and answers `{"resumed": true}`; on an account EmailEngine did not switch off, including one an operator set to send-only, it answers `409` with the code `NotSwitchedOff`. The admin account page shows the reason and the time, with a **Resume syncing** button. Calling reconnect on a parked account does nothing and answers `{"reconnect": false}`.
 
-The field, both recovery paths and the reconnect response date from EmailEngine 2.79.4. 2.79.3 recorded the park only as `imap.disabled`, so re-authorizing an OAuth2 account it had parked reported success without lifting anything. 2.79.5 marks those OAuth2 accounts on its first start so that they become recoverable; their `authFailureDisabledAt` then holds the time of that start rather than the original park. 2.79.5 also stops parking delegated accounts, since the owner of the borrowed credential is what gets switched off, and stop reporting a switched-off account as send-only in the accounts listing and the admin interface, though this endpoint still answers `sending` with `sendOnly: true` for one.
+A delegated account is never switched off itself, since the credential belongs to another account. The `authFailureDisabledAt` field and both recovery paths exist since EmailEngine 2.79.4; an OAuth2 account that 2.79.3 switched off reports the time of the first start of a later version instead of the original time.
 
 See [Accounts switched off after authentication failures](/docs/accounts/managing-accounts#accounts-switched-off-after-authentication-failures) for the operator's view.
 
@@ -169,7 +176,7 @@ Try sync first when data looks stale, reconnect when the connection itself seems
 
 ### Errors
 
-An unknown account answers 404 with the message `Account record was not found for requested ID` and no `code`. Validation failures answer 400 with a `fields` list; a mail server that refused a request also answers 400, carrying the server's code and response instead. The full list is on [Error Codes](/docs/api-reference/error-codes).
+An unknown account answers 404 with the message `Account record was not found for requested ID` and the code `NotFound` (since v2.86.0; earlier releases sent no code). Validation failures answer 400 with a `fields` list; a mail server that refused a request also answers 400, carrying the server's code and response instead. The full list is on [Error Codes](/docs/api-reference/error-codes).
 
 ## Streaming Account State Changes
 

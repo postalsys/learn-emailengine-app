@@ -13,28 +13,39 @@ This page lists the scope sets EmailEngine supports, what each allows, and how t
 
 ## Mail Access Levels
 
-All Gmail API scopes are under `https://www.googleapis.com/auth/`. "IMAP" is an application with the **IMAP and SMTP** connection; the other four columns are the **Mail** levels of an application with the **Gmail API** connection.
+An application with the **IMAP and SMTP** connection always has full access. An application with the **Gmail API** connection has one of four **Mail** levels:
 
-| | IMAP: Full access | API: Full access | API: Read and send | API: Read only | API: Send only |
+| Connection and mail level | Scopes requested | [Google classification](#googles-scope-classifications) |
+|---|---|---|
+| IMAP and SMTP | `https://mail.google.com/` | Restricted |
+| Gmail API, **Full access** | `gmail.modify` | Restricted |
+| Gmail API, **Read and send** | `gmail.readonly`, `gmail.send`, `gmail.labels` | Restricted |
+| Gmail API, **Read only** | `gmail.readonly`, `gmail.labels` | Restricted |
+| Gmail API, **Send only** | `gmail.send` | Sensitive |
+
+The `gmail.` names on this page are short for `https://www.googleapis.com/auth/gmail.`.
+
+What each allows:
+
+| | IMAP and SMTP | Full access | Read and send | Read only | Send only |
 |---|---|---|---|---|---|
-| Scopes | `https://mail.google.com/` | `gmail.modify` | `gmail.readonly`, `gmail.send`, `gmail.labels` | `gmail.readonly`, `gmail.labels` | `gmail.send` |
 | List and read messages | Yes | Yes | Yes | Yes | No |
-| Send messages | Yes, over SMTP | Yes | Yes | No | Yes |
+| Send messages | Yes | Yes | Yes | No | Yes |
+| Reply and forward with `reference` | Yes | Yes | Yes | No | No |
 | Change flags and labels, move messages | Yes | Yes | No | No | No |
 | Move messages to Trash | Yes | Yes | No | No | No |
 | Delete messages permanently | Yes | No | No | No | No |
 | List, create, rename and delete labels | Yes | Yes | Yes | Yes | No |
-| Reply and forward with `reference` | Yes | Yes | Yes | No | No |
-| Webhooks for new and changed messages | Yes, through IMAP IDLE | Yes | Yes | Yes | No |
-| Change notifications | IMAP IDLE, no Pub/Sub | Cloud Pub/Sub, or polling about every 10 minutes | Same | Same | None |
-| [Google classification](#googles-scope-classifications) | Restricted | Restricted | Restricted | Restricted | Sensitive |
+| Webhooks for new and changed messages | Yes | Yes | Yes | Yes | No |
+
+An IMAP and SMTP account learns about changes over IMAP IDLE. A Gmail API account learns about them through [Cloud Pub/Sub](./gmail-pubsub), or by polling about every 10 minutes without it.
 
 Where a level answers "No", Gmail refuses the request for insufficient authentication scopes, and the EmailEngine API call fails. For **Read and send** and **Read only** that includes `PUT /v1/account/{account}/message/{message}` (flags and labels), `PUT /v1/account/{account}/message/{message}/move` and `DELETE /v1/account/{account}/message/{message}`. **Send only** accounts behave differently in several more ways, listed under [Send-only accounts](#send-only-accounts).
 
 How to choose:
 
-- **IMAP: Full access** when you need permanent deletion, raw SMTP features such as a custom envelope sender, the [IMAP proxy](/docs/receiving/imap-proxy-server), or no Cloud Pub/Sub setup, and can justify the full scope to Google.
-- **API: Full access** for the full set of operations through the Gmail API.
+- **IMAP and SMTP** when you need permanent deletion, raw SMTP features such as a custom envelope sender, the [IMAP proxy](/docs/receiving/imap-proxy-server), or no Cloud Pub/Sub setup, and can justify the full scope to Google.
+- **Full access** for everything the Gmail API connection offers.
 - **Read and send** or **Read only** when verification requires narrower scopes than `gmail.modify` and the application does not organize mail.
 - **Send only** for transactional sending, and the only set outside the Restricted tier.
 
@@ -45,7 +56,7 @@ Google classifies scopes into three tiers, and an application is classified by i
 | Classification | Verification for an External app in production | Gmail scopes in the tier |
 |---|---|---|
 | **Restricted** | App verification with a security assessment (CASA) | `https://mail.google.com/`, `gmail.modify`, `gmail.readonly`, `gmail.compose`, `gmail.metadata` |
-| **Sensitive** | App verification (brand verification), no security assessment | `gmail.send` |
+| **Sensitive** | App verification, no security assessment | `gmail.send` |
 | **Non-sensitive** | None | `gmail.labels` |
 
 An **Internal** app (Google Workspace only) and an External app in testing need no verification at any tier; see [Configure the Google Auth Platform](./google-cloud-setup#configure-the-google-auth-platform). The calendar, contacts and tasks scopes that the **Calendars**, **Contacts** and **Tasks** rows add are sensitive.
@@ -85,7 +96,7 @@ Leaving `gmail.modify` out of `skipScopes` requests it alongside the narrower sc
 
 ```bash
 curl -X POST "https://emailengine.example.com/v1/oauth2" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Gmail API - Read and send",
@@ -108,7 +119,7 @@ To change the level of an existing application, send the two lists with `PUT /v1
 
 ```bash
 curl -X PUT "https://emailengine.example.com/v1/oauth2/AAABkQwXd2kAAAAC" \
-  -H "Authorization: Bearer <your-token>" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "extraScopes": [
@@ -140,17 +151,18 @@ A send-only account reports `sendOnly: true` in [`GET /v1/account/{account}`](/d
 
 ## Gmail API Endpoint Scope Requirements
 
-Which scopes Google accepts on the Gmail API endpoints EmailEngine uses (source: [Gmail API reference](https://developers.google.com/gmail/api/reference/rest)):
+The Gmail API endpoints EmailEngine uses, and the scopes of which Google accepts any one (source: [Gmail API reference](https://developers.google.com/gmail/api/reference/rest)):
 
-| Gmail API endpoint | `mail.google.com` | `gmail.modify` | `gmail.readonly` | `gmail.send` | `gmail.labels` |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `messages.list`, `messages.get` | Yes | Yes | Yes | - | - |
-| `messages.send` | Yes | Yes | - | Yes | - |
-| `messages.modify`, `messages.batchModify`, `messages.trash` | Yes | Yes | - | - | - |
-| `messages.delete` (permanent) | Yes | - | - | - | - |
-| `labels.list`, `labels.get` | Yes | Yes | Yes | - | Yes |
-| `labels.create`, `labels.patch`, `labels.delete` | Yes | Yes | - | - | Yes |
-| `users.watch` (Pub/Sub) | Yes | Yes | Yes | - | - |
+| Gmail API endpoint | Accepted scopes |
+|---|---|
+| `messages.list`, `messages.get` | `https://mail.google.com/`, `gmail.modify`, `gmail.readonly` |
+| `messages.send` | `https://mail.google.com/`, `gmail.modify`, `gmail.send` |
+| `messages.modify`, `messages.batchModify`, `messages.trash` | `https://mail.google.com/`, `gmail.modify` |
+| `labels.list`, `labels.get` | `https://mail.google.com/`, `gmail.modify`, `gmail.readonly`, `gmail.labels` |
+| `labels.create`, `labels.patch`, `labels.delete` | `https://mail.google.com/`, `gmail.modify`, `gmail.labels` |
+| `users.watch` (Pub/Sub) | `https://mail.google.com/`, `gmail.modify`, `gmail.readonly` |
+
+Permanent deletion (`messages.delete`) takes `https://mail.google.com/` only. EmailEngine does not use it: on a Gmail API account, `DELETE /v1/account/{account}/message/{message}` moves the message to Trash.
 
 ## Troubleshooting
 
@@ -159,7 +171,7 @@ Which scopes Google accepts on the Gmail API endpoints EmailEngine uses (source:
 | "The current OAuth2 permission scopes are not sufficient" on the app page (`INSUFFICIENT_AUTH_SCOPES`) | An operation the account's granted scopes do not cover, for example a move on a **Read only** account | Use the operations the level allows, or change the level and have the user sign in again |
 | An account still behaves as before after the level changed | Accounts keep the scopes they were granted | Have the user sign in again |
 | The consent screen does not offer a scope | The scope is missing from the Data Access page, or its API is not enabled in the project | Add it on [Data Access](./google-cloud-setup#add-the-scopes-on-the-data-access-page) and enable the API |
-| An account granted `gmail.send` and `gmail.labels` ends in `authenticationError` with a refused watch | EmailEngine before v2.82.0 counted `gmail.labels` as read access | Upgrade |
+| An account granted `gmail.send` and `gmail.labels` ends in `authenticationError` with a refused watch | Versions before v2.82.0 counted `gmail.labels` as read access | Upgrade |
 
 ## See Also
 
