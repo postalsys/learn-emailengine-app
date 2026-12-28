@@ -1,6 +1,6 @@
 ---
 title: Admin Authentication
-sidebar_position: 8
+sidebar_position: 11
 description: How admins sign in to the EmailEngine admin interface - the admin password, TOTP two-factor authentication, passkeys, single sign-on through OpenID Connect or Okta, device-bound sessions, the login rate limits, and the audit log
 ---
 

@@ -253,15 +253,6 @@ services:
         max-file: "3"
 ```
 
-### PM2
-
-```bash
-pm2 install pm2-logrotate
-pm2 set pm2-logrotate:max_size 100M
-pm2 set pm2-logrotate:retain 7
-pm2 set pm2-logrotate:compress true
-```
-
 ## Log Aggregation
 
 Every platform below reads the same NDJSON stream. The examples assume stdout has been captured to `/var/log/emailengine/*.log`; adjust the input for journald or Docker as your platform documents.

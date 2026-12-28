@@ -1,7 +1,7 @@
 ---
 title: Security Best Practices
 description: What to lock down before an EmailEngine instance faces the network - firewall, admin access, access tokens, encryption, Redis, outbound connections, and Node.js updates
-sidebar_position: 7
+sidebar_position: 10
 ---
 
 import Tabs from '@theme/Tabs';

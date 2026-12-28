@@ -1,7 +1,7 @@
 ---
 title: Render.com Deployment
 description: Deploy EmailEngine to Render.com from the shipped blueprint, with a managed Redis-compatible Key Value instance
-sidebar_position: 4
+sidebar_position: 5
 ---
 
 # Deploy EmailEngine on Render.com

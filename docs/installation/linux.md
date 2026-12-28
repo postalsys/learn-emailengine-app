@@ -23,6 +23,7 @@ A script that sets up everything a single-server deployment needs. It does not c
 
 A new installation needs:
 
+- **Ubuntu 24.04 or Debian 12, or newer.** Ubuntu 22.04 packages Redis 6.0, which is older than the 6.2 EmailEngine asks for
 - **A server without other sites on it.** The script overwrites `/etc/caddy/Caddyfile` and appends to `/etc/redis/redis.conf`
 - **Ports 80 and 443 reachable from the internet**, because Caddy obtains the TLS certificate during the run
 - **A hostname that points to the server.** Without one, the script can request an auto-generated hostname
@@ -52,7 +53,7 @@ Then open `https://emailengine.example.com` and set the admin password, start th
 | Component | Details |
 |-----------|---------|
 | EmailEngine | `/opt/emailengine`, owned by root and run as the system user `emailengine` |
-| Service | `/etc/systemd/system/emailengine.service` |
+| Service | `/etc/systemd/system/emailengine.service`. The home directory of the service user is `/var/lib/emailengine` |
 | Secrets | `EENGINE_REDIS` (database 8, with the password) and `EENGINE_SECRET` in `/etc/emailengine.env`, readable by root only. Installers before v2.84.2 wrote them into the unit file, which every local user can read |
 | Redis | The distribution's package, with a generated password, `maxmemory-policy noeviction`, and RDB snapshots |
 | Caddy | HTTPS for the hostname, a redirect from port 80, and a 100 MB request body limit |
@@ -68,11 +69,27 @@ sudo /opt/upgrade-emailengine.sh
 
 The script downloads the latest release, compares its version with the installed one, and replaces the binary and restarts the service if they differ.
 
-To move to a specific version, run the installer again with that version. While `emailengine.service` is active, it shows the current and the target version, asks for confirmation, and replaces the binary. It keeps the Redis configuration, the unit file, and the secrets.
+To move to a specific version, or to repair an installation that does not start, download the installer again and run it with that version. It recognizes an existing installation, running or stopped, shows the current and the target version, asks for confirmation, and replaces the binary. It keeps the Redis configuration, the unit file, and the secrets.
 
 ```bash
-sudo ./install.sh emailengine.example.com 2.99.0
+wget https://go.emailengine.app -O install.sh
+sudo bash install.sh emailengine.example.com 2.99.0
 ```
+
+:::danger[Do not reuse an old copy of install.sh]
+Copies downloaded before January 2027 recognize an existing installation only while the service is running. If it is stopped or has crashed, they generate a new `EENGINE_SECRET` and overwrite `/etc/emailengine.env` and `/root/emailengine-credentials.txt`. The stored account credentials can then only be decrypted with a copy of the old secret.
+:::
+
+:::note[The service exits with ENOTDIR]
+Those copies also made the binary itself the home directory of the service user. EmailEngine v2.87.0 and newer unpack files into that directory, and exit at startup with `ENOTDIR: not a directory, mkdir '/opt/emailengine/.cache/pkg'`. Running the current installer fixes the user. So does:
+
+```bash
+sudo systemctl stop emailengine
+sudo install -d -o emailengine -g emailengine -m 700 /var/lib/emailengine
+sudo usermod -d /var/lib/emailengine emailengine
+sudo systemctl start emailengine
+```
+:::
 
 ## Method 2: Binary Installation
 
@@ -98,9 +115,19 @@ sudo systemctl enable --now redis
 ```
 
 </TabItem>
+<TabItem value="rhel10" label="RHEL 10 and derivatives">
+
+RHEL 10 packages Valkey, a fork of Redis that EmailEngine works with, instead of Redis:
+
+```bash
+sudo dnf install valkey
+sudo systemctl enable --now valkey
+```
+
+</TabItem>
 </Tabs>
 
-Set `maxmemory-policy noeviction` in the Redis configuration file (`/etc/redis/redis.conf` on Debian and Ubuntu), keep persistence on, and restart Redis. EmailEngine stores its accounts and queues in Redis, so an eviction policy that drops keys loses them. [Redis Configuration](/docs/configuration/redis#required-redis-configuration) has the settings and the reasons.
+Set `maxmemory-policy noeviction` in the Redis configuration file (`/etc/redis/redis.conf` on Debian, Ubuntu and RHEL 9, `/etc/valkey/valkey.conf` on RHEL 10), keep persistence on, and restart Redis. Ubuntu 22.04 packages Redis 6.0, which is too old; use a newer Ubuntu, or the [packages of the Redis project](https://redis.io/docs/latest/operate/oss_and_stack/install/archive/install-redis/install-redis-on-linux/). EmailEngine stores its accounts and queues in Redis, so an eviction policy that drops keys loses them. [Redis Configuration](/docs/configuration/redis#required-redis-configuration) has the settings and the reasons.
 
 ### Step 2: Install EmailEngine
 
@@ -149,48 +176,15 @@ emailengine --version
 
 The installer has already configured Caddy. For the other methods, put a reverse proxy in front of EmailEngine. EmailEngine listens on `127.0.0.1:3000` by default, so only the proxy on the same host reaches it.
 
-First tell EmailEngine which peer may set `X-Forwarded-For`, by adding these lines to its environment file. Without them, a client that reaches port 3000 directly can claim any source address; see [Trusted Proxy Addresses](/docs/configuration/environment-variables#trusted-proxy-addresses).
+| Proxy | Choose it when |
+|-------|----------------|
+| [Caddy](/docs/deployment/caddy) | You start from nothing. It gets and renews the certificate on its own |
+| [Nginx](/docs/deployment/nginx-proxy) | You already run Nginx on the server |
+| [Cloudflare Tunnel](/docs/deployment/cloudflare-tunnel) | The server must have no open inbound ports, or has no public address |
 
-```bash
-EENGINE_API_PROXY=true
-EENGINE_API_PROXY_ADDRESSES=127.0.0.1,::1
-```
+Each page also has the settings that tell EmailEngine to trust the `X-Forwarded-For` header of that proxy, and of nobody else.
 
-Then configure the proxy:
-
-<Tabs>
-<TabItem value="caddy" label="Caddy" default>
-
-Install Caddy as described in [its documentation](https://caddyserver.com/docs/install), and create `/etc/caddy/Caddyfile`:
-
-```text
-emailengine.example.com {
-    # Message uploads with attachments
-    request_body {
-        max_size 100MB
-    }
-
-    reverse_proxy localhost:3000 {
-        header_up X-Real-IP {remote_host}
-    }
-}
-```
-
-```bash
-sudo systemctl reload caddy
-```
-
-Caddy obtains the certificate for the hostname and renews it. It sets `X-Forwarded-For` itself, passes the `Host` header through, and forwards event streams without buffering.
-
-</TabItem>
-<TabItem value="nginx" label="Nginx">
-
-Follow [Nginx Reverse Proxy](/docs/deployment/nginx-proxy). It has the server block, with the settings the event streams need, and the steps for a Let's Encrypt certificate.
-
-</TabItem>
-</Tabs>
-
-Allow only the proxy through the firewall:
+With Caddy or Nginx, allow only the proxy through the firewall. A tunnel needs neither port 80 nor 443:
 
 ```bash
 sudo ufw allow OpenSSH
@@ -211,5 +205,5 @@ Finally set the **Service URL** under **Configuration** > **General** to the pub
 - [After Installation](/docs/installation#after-installation) - Password, license, Service URL, and the first account
 - [SystemD Service](/docs/deployment/systemd) - The unit file, hardening, logs, and resource limits
 - [Source Installation](/docs/installation/source) - Running on the host's own Node.js instead of the binary
-- [Nginx Reverse Proxy](/docs/deployment/nginx-proxy) - The proxy configuration in full
+- [Choosing a Host](/docs/deployment/hosting) - Providers that block the ports EmailEngine sends through
 - [Security](/docs/deployment/security) - Hardening a production deployment

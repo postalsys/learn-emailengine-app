@@ -141,7 +141,7 @@ EmailEngine requires specific Redis settings to function correctly.
 
 ### Redis Version
 
-Use Redis 6.2 or newer. The queue library EmailEngine is built on (BullMQ) refuses to start against a server older than 5.0 and prints a warning on anything below 6.2. Username-based ACLs in the connection URL need Redis 6.0 or newer.
+Use Redis 6.2 or newer, or Valkey 8 or newer, which some distributions package instead of Redis. The queue library EmailEngine is built on (BullMQ) refuses to start against a server older than 5.0 and prints a warning on anything below 6.2. Username-based ACLs in the connection URL need Redis 6.0 or newer.
 
 ### Memory Eviction Policy (Required)
 
@@ -414,10 +414,11 @@ The same number is exported as `redis_connected_clients` on the metrics endpoint
 | **Upstash Redis** | Supported with constraints | Per-request size and daily command quotas depend on the plan; an initial sync or a large outbox message can hit them. Deploy in the same region as EmailEngine |
 | **Amazon ElastiCache** | Supported with a replica | Cluster mode disabled, at least one replica and Multi-AZ automatic failover. A single node starts empty when AWS replaces it, and the dashboard flags a primary with no replica. Cluster mode and the durability option are not supported |
 | **Amazon MemoryDB** | Not supported | Always runs in cluster mode: `SELECT` is refused and the job queues fail with `CROSSSLOT` errors. The dashboard shows the Redis Cluster warning |
-| **Azure Cache for Redis** | Supported | Pick a tier that offers data persistence and set the eviction policy to `noeviction` |
+| **Azure Cache for Redis** | Supported, being retired | Microsoft shuts it down on 30 September 2028, and new customers cannot create one. For an existing cache, see [Azure](#service-specific-configuration) |
+| **Azure Managed Redis** | Not tested | The successor of Azure Cache for Redis. EmailEngine can only work with its non-clustered policy, see [Azure](#service-specific-configuration) |
 | **Google Cloud Memorystore** | Supported | Use Standard tier with replication for high availability |
 | **Redis Cloud** | Supported | Native Redis service; ensure persistence and eviction policy are configured |
-| **Memurai** | Experimental | Passes basic tests on Windows; no long-term performance data |
+| **Memurai** | Experimental | Passes basic tests on Windows; no long-term performance data. The free edition is not licensed for production and stops after 10 days |
 | **Dragonfly** | Experimental | Recognized on the dashboard; validate against production workloads before relying on it |
 | **KeyDB** | Experimental | Multi-threaded fork of Redis; monitor replication lag and memory stability |
 
@@ -458,7 +459,9 @@ An ElastiCache node with no replica does not reload its snapshot when AWS replac
 Cluster mode is not supported, and the ElastiCache durability option is only available with cluster mode enabled, so it cannot be used either. Amazon MemoryDB always runs in cluster mode and is not supported for the same reason.
 
 </TabItem>
-<TabItem value="azure" label="Azure Cache for Redis">
+<TabItem value="azure" label="Azure">
+
+For an existing **Azure Cache for Redis**:
 
 ```bash
 # Azure Redis connection string
@@ -470,6 +473,8 @@ EENGINE_REDIS="rediss://:YOUR_ACCESS_KEY@your-cache.redis.cache.windows.net:6380
 - Set eviction policy to `noeviction`
 - Enable TLS (port 6380)
 - Configure firewall rules
+
+The service is [being retired](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq): the Basic, Standard and Premium tiers end on 30 September 2028, the Enterprise tiers on 31 March 2027. For a new deployment, run Redis on a virtual machine. Its successor, **Azure Managed Redis**, has not been tested with EmailEngine. According to its [documentation](https://learn.microsoft.com/en-us/azure/redis/architecture), it would need the non-clustered policy, which is limited to 25 GB, and the eviction policy `noeviction`. It has a single database, so the URL must not name another one.
 
 </TabItem>
 <TabItem value="gcp" label="Google Cloud Memorystore">

@@ -34,9 +34,16 @@ EmailEngine does not scale horizontally. Two instances on the same Redis databas
 | [Kubernetes](/docs/deployment/kubernetes) | You already operate a cluster. It gives you restarts, probes, and Secrets, not more replicas |
 | [Render.com](/docs/deployment/render) | You want managed hosting without a server |
 
-Except for the installer and Render, put a [reverse proxy](/docs/deployment/nginx-proxy) in front of EmailEngine yourself. On Kubernetes that is the Ingress.
+[Choosing a Host](/docs/deployment/hosting) compares providers. Read it before you rent a server, because some of them block the ports EmailEngine sends mail through.
 
-Other one-click deployments, such as DigitalOcean and Heroku, are on the [installation page](/docs/installation#cloud-platforms).
+Except for the installer and Render, HTTPS is yours to set up:
+
+| In front of EmailEngine | Choose it when |
+|-------------------------|----------------|
+| [Caddy](/docs/deployment/caddy) | You start from nothing. It gets and renews the certificate on its own |
+| [Nginx](/docs/deployment/nginx-proxy) | You already run Nginx on the server |
+| [Cloudflare Tunnel](/docs/deployment/cloudflare-tunnel) | The server must have no open inbound ports, or has no public address |
+| [Gateway](/docs/deployment/kubernetes#4-expose-it-with-a-gateway) | You run on Kubernetes |
 
 ## Production Checklist
 
@@ -123,7 +130,7 @@ Every update stops the old version before the new one starts, so the API is unav
 ## See Also
 
 - [Security](/docs/deployment/security) - What to lock down before going live
-- [Nginx Reverse Proxy](/docs/deployment/nginx-proxy) - HTTPS, event streams, and forwarded headers
+- [Choosing a Host](/docs/deployment/hosting) - Blocked mail ports, managed Redis, and one-click deployments
 - [TLS Certificates](/docs/deployment/tls-certificates) - Certificates for the listeners EmailEngine runs itself
 - [Compliance and Data Handling](/docs/deployment/compliance) - What EmailEngine stores and what it sends out
 - [Monitoring](/docs/advanced/monitoring) - Metrics, alerts, and health checks for a running instance

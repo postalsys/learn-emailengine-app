@@ -1,7 +1,7 @@
 ---
 title: TLS Certificates
 description: How EmailEngine picks the certificate its own listeners serve - Let's Encrypt, an uploaded certificate, environment material, or a self-signed fallback
-sidebar_position: 6
+sidebar_position: 9
 ---
 
 # TLS Certificates

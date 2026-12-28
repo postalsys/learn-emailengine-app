@@ -1,7 +1,7 @@
 ---
 title: FIPS Mode
 description: Run EmailEngine on a host whose OpenSSL is in FIPS mode - which installations qualify, which algorithms are used, and what to do before switching an existing instance
-sidebar_position: 11
+sidebar_position: 14
 ---
 
 # FIPS Mode

@@ -13,7 +13,7 @@ This repository contains the **unified Docusaurus documentation site** for Email
 
 **✅ Production Ready** - All documentation has been unified and cleaned up. The site is ready for deployment.
 
-- **152 authored documentation files** covering all EmailEngine features
+- **155 authored documentation files** covering all EmailEngine features
 - **159 auto-generated API docs** from OpenAPI spec, plus an overview page
 - **~45,000 lines** of authored documentation
 - **Build status:** ✅ Passing (zero warnings after the 2026-12-28 review against v2.99.0)
@@ -224,7 +224,7 @@ docs/
 ├── api-reference/           # 8 files - Overview, tokens, accounts, messages, sending, webhooks, OpenAPI, error codes
 ├── integrations/            # 4 files - PHP, CRM, low-code
 ├── advanced/                # 4 files  - Operations: performance, logging, monitoring, queues (sidebar label "Operations")
-├── deployment/              # 11 files - Kubernetes, SystemD, Render, Nginx, TLS, security, admin auth, encryption, compliance, FIPS
+├── deployment/              # 14 files - Hosting comparison, Kubernetes, SystemD, Render, Caddy, Nginx, Cloudflare Tunnel, TLS, security, admin auth, encryption, compliance, FIPS
 ├── reference/               # 5 files - Webhook events, glossary, quick reference, llm-context.md, agent skill
 ├── troubleshooting/         # 1 file  - Common problems and fixes
 ├── licensing/               # 1 file  - License and privacy

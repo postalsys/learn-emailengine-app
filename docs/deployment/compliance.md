@@ -1,6 +1,6 @@
 ---
 title: Compliance and Data Handling
-sidebar_position: 10
+sidebar_position: 13
 description: What EmailEngine stores and for how long, what it sends out, how to answer GDPR requests, and what to say in Google OAuth verification and vendor reviews
 ---
 

@@ -1,19 +1,18 @@
 ---
 title: Windows Installation
-description: Install EmailEngine on Windows as a standalone executable and Windows service, or run the Linux build in WSL2
+description: Run EmailEngine on Windows for development and evaluation, as a standalone executable and Windows service or as the Linux build in WSL2
 sidebar_position: 4
 ---
 
 # Installing EmailEngine on Windows
 
-There are two ways to run EmailEngine on Windows. Both need a Redis server, which is not published for Windows itself.
+Use Windows for development and evaluation. For production, run EmailEngine on a [Linux server](/docs/installation/linux) or in [Docker](/docs/installation/docker) on one. Redis is not published for Windows, the free edition of its replacement stops every 10 days, and WSL2 starts only after somebody logs in.
 
 | Method | Redis | Choose it when |
 |--------|-------|----------------|
-| [Windows executable](#method-1-windows-executable) | A Redis-compatible Windows server such as Memurai | EmailEngine has to run as a native Windows service |
-| [WSL2](#method-2-wsl2) | Redis itself, inside the Linux distribution | Everything else, production included: this is the Linux build, so the Linux guides apply |
-
-[Docker Desktop](/docs/installation/docker) works as well, and brings Redis with it.
+| [Docker Desktop](/docs/installation/docker) | Comes with the Compose file | You have Docker Desktop. This is the shortest way |
+| [WSL2](#method-2-wsl2) | Redis itself, inside the Linux distribution | You want the Linux build, and the Linux guides to apply |
+| [Windows executable](#method-1-windows-executable) | A Redis-compatible Windows server, or Redis in Docker or WSL2 | You need EmailEngine to run natively on Windows |
 
 ## Method 1: Windows Executable
 
@@ -27,6 +26,10 @@ Run the commands in PowerShell as administrator. EmailEngine itself does not nee
 memurai-cli ping
 # PONG
 ```
+
+:::warning[Limits of the free edition]
+The [license that Memurai installs with](https://docs.memurai.com/en/config-license) does not allow production use, and Memurai shuts down after running for 10 days. EmailEngine does not work until you start it again. Production use needs an Enterprise license.
+:::
 
 Memurai uses the settings of Redis. Set `maxmemory-policy noeviction` in its configuration file, as described in [Redis Configuration](/docs/configuration/redis#required-redis-configuration).
 
@@ -92,19 +95,35 @@ Stop it with `Ctrl+C`.
 
 ### Step 5: Run It as a Windows Service
 
-[NSSM](https://nssm.cc/) runs any executable as a Windows service. Install it with Chocolatey (`choco install nssm`) or from its download page, then create the service:
+[WinSW](https://github.com/winsw/winsw) runs any executable as a Windows service. It is a single file that you rename and place next to a configuration file of the same name:
 
 ```powershell
-nssm install EmailEngine "C:\Program Files\EmailEngine\emailengine.exe"
-nssm set EmailEngine AppDirectory "C:\Program Files\EmailEngine"
-nssm set EmailEngine Description "EmailEngine email API"
-nssm set EmailEngine Start SERVICE_AUTO_START
+cd "C:\Program Files\EmailEngine"
 
-nssm start EmailEngine
-nssm status EmailEngine
+curl.exe -L -o emailengine-service.exe `
+  https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe
+
+@"
+<service>
+  <id>EmailEngine</id>
+  <name>EmailEngine</name>
+  <description>EmailEngine email API</description>
+  <executable>%BASE%\emailengine.exe</executable>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <log mode="roll-by-size"/>
+</service>
+"@ | Out-File -FilePath "emailengine-service.xml" -Encoding ascii
+
+.\emailengine-service.exe install
+.\emailengine-service.exe start
+.\emailengine-service.exe status
 ```
 
-`AppDirectory` is the working directory of the service, which is what makes EmailEngine read the `.env` file. `nssm stop EmailEngine` and `nssm restart EmailEngine` control the service, and `nssm remove EmailEngine confirm` removes it.
+`%BASE%` is the directory of the service program. `workingdirectory` is what makes EmailEngine read the `.env` file. WinSW writes the output of EmailEngine to `emailengine-service.out.log` in the same directory.
+
+`.\emailengine-service.exe stop` and `restart` control the service, and `uninstall` removes it after a `stop`.
 
 Open `http://localhost:3000` and continue with [After Installation](/docs/installation#after-installation).
 
@@ -114,9 +133,9 @@ Open `http://localhost:3000` and continue with [After Installation](/docs/instal
 cd "C:\Program Files\EmailEngine"
 
 curl.exe -L -o emailengine-new.exe https://go.emailengine.app/emailengine.exe
-nssm stop EmailEngine
+.\emailengine-service.exe stopwait
 Move-Item -Force emailengine-new.exe emailengine.exe
-nssm start EmailEngine
+.\emailengine-service.exe start
 
 .\emailengine.exe --version
 ```
@@ -172,7 +191,7 @@ Windows forwards `localhost` to WSL2, so EmailEngine answers at `http://localhos
 
 ### Step 3: Start It With Windows
 
-WSL2 starts a distribution on first use, not with Windows, and stops it when no process started from Windows is left in it. systemd services, EmailEngine included, do not keep it running. To start the distribution at logon and keep it up:
+WSL2 starts a distribution on first use, not with Windows, and stops it when no process started from Windows is left in it. systemd services, EmailEngine included, do not keep it running. The steps below start the distribution when you log in, so after a restart of Windows EmailEngine is down until somebody does:
 
 1. Press `Win + R`, enter `shell:startup`, and confirm
 2. In the folder that opens, create a shortcut with the target `wsl.exe -d Ubuntu --exec sleep infinity`

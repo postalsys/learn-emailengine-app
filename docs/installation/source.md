@@ -1,6 +1,6 @@
 ---
 title: Source Installation
-description: Run EmailEngine from the source archive or npm on your own Node.js, under systemd, launchd or PM2
+description: Run EmailEngine from the source archive or npm on your own Node.js, under systemd or launchd
 sidebar_position: 6
 ---
 
@@ -17,7 +17,7 @@ Compared with the binaries, a source installation:
 ## Required Software
 
 - **Node.js** in the supported range: 22.x from 22.22.2, 24.x from 24.15.0, or 26 and newer. EmailEngine's own releases are built and tested on Node.js 24. A release between 22.19.0 and the supported range starts with a warning on the dashboard, and anything older is refused (since v2.89.0; v2.88.0 and earlier run on Node.js 20)
-- **Redis** 6.2 or newer, stand-alone, with `maxmemory-policy noeviction` and persistence enabled; see [Redis Configuration](/docs/configuration/redis)
+- **Redis** 6.2 or newer, or Valkey, stand-alone, with `maxmemory-policy noeviction` and persistence enabled; see [Redis Configuration](/docs/configuration/redis)
 
 The [system requirements](/docs/installation#system-requirements) are the same as for the other methods.
 
@@ -84,7 +84,7 @@ Create `/etc/systemd/system/emailengine.service`:
 Description=EmailEngine
 Documentation=https://learn.emailengine.app/
 # On Debian and Ubuntu the Redis unit is redis-server.service,
-# on most other distributions it is redis.service
+# on most other distributions it is redis.service or valkey.service
 After=network-online.target redis-server.service
 Wants=network-online.target
 
@@ -162,36 +162,6 @@ emailengine --dbs.redis="redis://127.0.0.1:6379/8"
 
 Configure it with command line arguments or with environment variables that are set where it is started, for example with `EnvironmentFile=` in a systemd unit. It does not read a `.env` file from the directory it is started in (since v2.84.2). To upgrade, run the install command again and restart EmailEngine.
 
-## PM2 Instead of systemd
-
-[PM2](https://pm2.keymetrics.io/) can run EmailEngine from the same directory layout. Create `/opt/emailengine/ecosystem.config.js`:
-
-```javascript
-module.exports = {
-  apps: [
-    {
-      name: 'emailengine',
-      script: './app/server.js',
-      cwd: '/opt/emailengine',
-      instances: 1,
-      exec_mode: 'fork',
-      node_args: '--env-file=/opt/emailengine/.env --max-semi-space-size=16',
-      kill_timeout: 10000
-    }
-  ]
-};
-```
-
-```bash
-pm2 start /opt/emailengine/ecosystem.config.js
-pm2 save
-pm2 startup
-```
-
-- `--env-file` is what loads `/opt/emailengine/.env`, so the user PM2 runs as needs read access to that file
-- Keep `instances` at `1`. EmailEngine starts its own worker threads, and a second process would compete with the first for the same Redis data
-- `kill_timeout` gives EmailEngine 10 seconds to finish the work in flight when it is stopped. The PM2 default is 1.6 seconds
-
 ## Using the CLI
 
 A source installation has no `emailengine` command on the path. Run `app/bin/emailengine.js` with the same `.env` as the server, so that it works on the same Redis database:
@@ -221,7 +191,7 @@ sudo systemctl start emailengine
 curl http://localhost:3000/health
 ```
 
-With PM2, use `pm2 stop emailengine` and `pm2 start emailengine`. Remove `app.old` once the new version works.
+Remove `app.old` once the new version works.
 
 ## Building Your Own Docker Image
 

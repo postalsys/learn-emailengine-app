@@ -1,7 +1,7 @@
 ---
 title: Nginx Reverse Proxy
 description: Put Nginx with HTTPS in front of EmailEngine - the server block, trusted proxy addresses, a Let's Encrypt certificate, and access restrictions
-sidebar_position: 5
+sidebar_position: 7
 ---
 
 # Nginx Reverse Proxy Setup
@@ -232,6 +232,7 @@ Use `proxy_pass http://emailengine;` in the locations. Keep EmailEngine on the s
 
 - [Security](/docs/deployment/security) - Access restrictions, security headers, and the checklist
 - [TLS Certificates](/docs/deployment/tls-certificates) - Certificates for the listeners EmailEngine runs itself
-- [Set Up HTTPS](/docs/installation/linux#set-up-https) - The same with Caddy
+- [Caddy](/docs/deployment/caddy) - A proxy that gets the certificate on its own
+- [Cloudflare Tunnel](/docs/deployment/cloudflare-tunnel) - HTTPS without open inbound ports
 - [Trusted Proxy Addresses](/docs/configuration/environment-variables#trusted-proxy-addresses) - The reference for the forwarded header settings
 - [MCP Protocol](/docs/mcp/protocol) - What the MCP endpoint needs from a proxy

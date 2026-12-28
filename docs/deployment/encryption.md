@@ -1,6 +1,6 @@
 ---
 title: Secret Encryption
-sidebar_position: 9
+sidebar_position: 12
 description: Encrypt the passwords, OAuth2 tokens and other secrets EmailEngine stores in Redis - turning encryption on, changing or removing the secret, and where to keep it
 ---
 

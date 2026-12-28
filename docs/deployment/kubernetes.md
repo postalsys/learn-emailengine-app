@@ -1,18 +1,18 @@
 ---
 title: Kubernetes Deployment
-description: Run EmailEngine and Redis on Kubernetes as a single replica, with probes, Secrets, an Ingress and Prometheus scraping
-sidebar_position: 2
+description: Run EmailEngine and Redis on Kubernetes as a single replica, with probes, Secrets, a Gateway and Prometheus scraping
+sidebar_position: 3
 ---
 
 # Kubernetes Deployment
 
-These manifests run EmailEngine as a Deployment with one replica, next to a Redis StatefulSet, behind an Ingress.
+These manifests run EmailEngine as a Deployment with one replica, next to a Redis StatefulSet, behind a Gateway.
 
 :::warning[Exactly one replica]
 EmailEngine does not scale horizontally. Two pods on the same Redis database both open connections for every account, deliver every webhook twice, and overwrite each other's sync state. Keep `replicas: 1` with the `Recreate` strategy, and do not attach a HorizontalPodAutoscaler. To handle more accounts, give the pod [more resources](#size-the-pod).
 :::
 
-You need a cluster with an Ingress controller, and `kubectl` configured for it.
+You need a cluster with a [Gateway API](https://gateway-api.sigs.k8s.io/) implementation or an Ingress controller, and `kubectl` configured for it.
 
 ## 1. Create the Namespace and Secret
 
@@ -122,7 +122,7 @@ spec:
               key: secret
         - name: EENGINE_LOG_LEVEL
           value: info
-        # The pods of the Ingress controller, allowed to set X-Forwarded-For.
+        # The pods of the Gateway, allowed to set X-Forwarded-For.
         # Use the pod network of your cluster
         - name: EENGINE_API_PROXY_ADDRESSES
           value: "10.244.0.0/16"
@@ -179,7 +179,7 @@ kubectl get pods -n emailengine
 kubectl logs -n emailengine -f deployment/emailengine
 ```
 
-To reach the admin interface before the Ingress exists, forward a local port and open `http://localhost:3000`:
+To reach the admin interface before the Gateway exists, forward a local port and open `http://localhost:3000`:
 
 ```bash
 kubectl port-forward -n emailengine service/emailengine 3000:80
@@ -187,42 +187,67 @@ kubectl port-forward -n emailengine service/emailengine 3000:80
 
 Set the admin password there first. Until it is set, anyone who can reach the Service gets the admin interface. [After Installation](/docs/installation#after-installation) lists the other steps, and [Provisioning](#provision-the-password-and-license) shows how to put the password and the license in the Secret instead.
 
-## 4. Expose It with an Ingress
+## 4. Expose It with a Gateway
 
-EmailEngine streams events on `/v1/changes`, `/admin/changes`, and `/mcp`. The Ingress must not buffer those responses or close them early. With ingress-nginx:
+Save as `gateway.yaml`, with the `gatewayClassName` of your cluster:
 
 ```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
 metadata:
   name: emailengine
   annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
-  ingressClassName: nginx
-  tls:
-  - hosts:
-    - emailengine.example.com
-    secretName: emailengine-tls
+  gatewayClassName: eg
+  listeners:
+  - name: https
+    hostname: emailengine.example.com
+    port: 443
+    protocol: HTTPS
+    tls:
+      certificateRefs:
+      - name: emailengine-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: emailengine
+spec:
+  parentRefs:
+  - name: emailengine
+  hostnames:
+  - emailengine.example.com
   rules:
-  - host: emailengine.example.com
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: emailengine
-            port:
-              name: http
+  - backendRefs:
+    - name: emailengine
+      port: 80
+    timeouts:
+      # No limit, for the event streams
+      request: 0s
 ```
 
-The `cert-manager.io` annotation assumes that [cert-manager](https://cert-manager.io/) is installed with an issuer of that name. `proxy-body-size` matches the largest request EmailEngine accepts by default (`EENGINE_MAX_BODY_SIZE`).
+```bash
+kubectl apply -n emailengine -f gateway.yaml
+```
+
+The example was tested with [Envoy Gateway](https://gateway.envoyproxy.io/) 1.10. `eg` is the class name its documentation uses. The annotation assumes that [cert-manager](https://cert-manager.io/docs/usage/gateway/) is installed with Gateway API support and an issuer of that name, and creates the Secret `emailengine-tls`. Without cert-manager, remove the annotation and create the Secret yourself.
 
 Then set the **Service URL** under **Configuration** > **General** to `https://emailengine.example.com`.
+
+### What EmailEngine Needs From the Gateway
+
+The same applies to any other implementation, and to an Ingress controller:
+
+- **No limit on the length of a request.** `/v1/changes`, `/admin/changes`, and `/mcp` stream events over a response that stays open. Envoy Gateway ends a request after 15 seconds unless the route says otherwise
+- **An idle timeout above 90 seconds**, the interval of the keep-alive on those streams
+- **No response buffering** for them
+- **Request bodies of 50 MB**, the largest EmailEngine accepts by default (`EENGINE_MAX_BODY_SIZE`)
+- **`X-Forwarded-For`** with the client address, from the addresses in `EENGINE_API_PROXY_ADDRESSES`
+
+:::note[ingress-nginx]
+Earlier versions of this page used ingress-nginx. It was [retired in March 2026](https://www.kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/) and gets no more security fixes.
+:::
 
 ## Provision the Password and License
 
@@ -323,7 +348,8 @@ kubectl logs -n emailengine deployment/emailengine --previous
 | The pod runs but never becomes ready | `kubectl exec -n emailengine deployment/emailengine -- wget -qO- http://127.0.0.1:3000/health/ready`, and the log. The usual cause is a Redis that cannot be reached |
 | `Redis` connection errors in the log | The URL in the Secret, and `kubectl exec -n emailengine deployment/emailengine -- nc -zv redis 6379` |
 | Restarts with the reason `OOMKilled` | Raise the memory limit; see [Size the Pod](#size-the-pod) |
-| The admin interface shows the address of the Ingress controller instead of the client | `EENGINE_API_PROXY_ADDRESSES` has to contain the address the controller connects from |
+| The admin interface shows the address of the Gateway instead of the client | `EENGINE_API_PROXY_ADDRESSES` has to contain the address the Gateway connects from |
+| The admin interface stops updating, or `/v1/changes` ends after a few seconds | The Gateway limits the length of a request. Set `timeouts.request` to `0s` |
 
 The probes say nothing about individual accounts. An account that cannot sign in shows on the account list and in the `imap_connections` metric.
 

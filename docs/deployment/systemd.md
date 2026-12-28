@@ -1,7 +1,7 @@
 ---
 title: SystemD Service
 description: Run EmailEngine as a systemd service on Linux, with the unit file, environment file, hardening and restart policy
-sidebar_position: 3
+sidebar_position: 4
 ---
 
 # SystemD Service Deployment
@@ -82,7 +82,7 @@ Create `/etc/systemd/system/emailengine.service`:
 Description=EmailEngine
 Documentation=https://learn.emailengine.app/
 # On Debian and Ubuntu the Redis unit is redis-server.service,
-# on most other distributions it is redis.service
+# on most other distributions it is redis.service or valkey.service
 After=network-online.target redis-server.service
 Wants=network-online.target
 # Give up after five failed starts within five minutes
@@ -126,6 +126,7 @@ WantedBy=multi-user.target
 Before you change the hardening settings:
 
 - **`ProtectSystem=strict`** makes the file system read-only for the service, except for the temporary directory and `ReadWritePaths`. If you move [exports](/docs/receiving/exporting) with `EENGINE_EXPORT_PATH`, add that directory to `ReadWritePaths`
+- **The home directory of the service user** has to be writable. The binary unpacks files into `~/.cache` when it starts (since v2.87.0), and exits with `EROFS` or `ENOTDIR` if it cannot
 - **`MemoryDenyWriteExecute=true`** is left out on purpose. Node.js compiles code to memory while it runs, and cannot start with it
 
 ### 5. Enable and Start
@@ -236,7 +237,11 @@ Create `/etc/systemd/system/emailengine@.service` as a copy of the unit above, w
 EnvironmentFile=/etc/emailengine/%i.env
 WorkingDirectory=/var/lib/emailengine/%i
 ReadWritePaths=/var/lib/emailengine/%i
+Environment=HOME=/var/lib/emailengine/%i
+SyslogIdentifier=emailengine-%i
 ```
+
+`HOME` points each instance at the one directory it can write to. Without it, the binary cannot unpack its files and does not start.
 
 Give each instance an environment file with a database, a port, and a secret of its own:
 
