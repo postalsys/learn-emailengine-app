@@ -14,3 +14,48 @@ index 5d6e1b5..930ae69 100644
        paramsArray?.push(initialized);
      });
      const auth = (0, slice_1.createAuth)({
+diff --git a/node_modules/docusaurus-theme-openapi-docs/lib/theme/ParamsDetails/index.js b/node_modules/docusaurus-theme-openapi-docs/lib/theme/ParamsDetails/index.js
+index 24069f3..1b16ad7 100644
+--- a/node_modules/docusaurus-theme-openapi-docs/lib/theme/ParamsDetails/index.js
++++ b/node_modules/docusaurus-theme-openapi-docs/lib/theme/ParamsDetails/index.js
+@@ -12,7 +12,9 @@ var __importDefault =
+   };
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const react_1 = __importDefault(require("react"));
+-const BrowserOnly_1 = __importDefault(require("@docusaurus/BrowserOnly"));
++// Patched (learn-emailengine-app): render on the server too, so the static page carries the
++// fields for readers without JavaScript, search engines and AI crawlers
++const BrowserOnly_1 = { default: ({ children }) => children() };
+ const Translate_1 = require("@docusaurus/Translate");
+ const Details_1 = __importDefault(require("@theme/Details"));
+ const ParamsItem_1 = __importDefault(require("@theme/ParamsItem"));
+diff --git a/node_modules/docusaurus-theme-openapi-docs/lib/theme/RequestSchema/index.js b/node_modules/docusaurus-theme-openapi-docs/lib/theme/RequestSchema/index.js
+index 8f1a8e4..b62f680 100644
+--- a/node_modules/docusaurus-theme-openapi-docs/lib/theme/RequestSchema/index.js
++++ b/node_modules/docusaurus-theme-openapi-docs/lib/theme/RequestSchema/index.js
+@@ -12,7 +12,9 @@ var __importDefault =
+   };
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const react_1 = __importDefault(require("react"));
+-const BrowserOnly_1 = __importDefault(require("@docusaurus/BrowserOnly"));
++// Patched (learn-emailengine-app): render on the server too, so the static page carries the
++// fields for readers without JavaScript, search engines and AI crawlers
++const BrowserOnly_1 = { default: ({ children }) => children() };
+ const Translate_1 = require("@docusaurus/Translate");
+ const Details_1 = __importDefault(require("@theme/Details"));
+ const Markdown_1 = __importDefault(require("@theme/Markdown"));
+diff --git a/node_modules/docusaurus-theme-openapi-docs/lib/theme/ResponseSchema/index.js b/node_modules/docusaurus-theme-openapi-docs/lib/theme/ResponseSchema/index.js
+index d3a2204..77266e7 100644
+--- a/node_modules/docusaurus-theme-openapi-docs/lib/theme/ResponseSchema/index.js
++++ b/node_modules/docusaurus-theme-openapi-docs/lib/theme/ResponseSchema/index.js
+@@ -12,7 +12,9 @@ var __importDefault =
+   };
+ Object.defineProperty(exports, "__esModule", { value: true });
+ const react_1 = __importDefault(require("react"));
+-const BrowserOnly_1 = __importDefault(require("@docusaurus/BrowserOnly"));
++// Patched (learn-emailengine-app): render on the server too, so the static page carries the
++// fields for readers without JavaScript, search engines and AI crawlers
++const BrowserOnly_1 = { default: ({ children }) => children() };
+ const Translate_1 = require("@docusaurus/Translate");
+ const Details_1 = __importDefault(require("@theme/Details"));
+ const Markdown_1 = __importDefault(require("@theme/Markdown"));
