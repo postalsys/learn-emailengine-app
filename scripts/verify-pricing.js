@@ -39,7 +39,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// use whichever Playwright package is resolvable (see capture-screenshots.js)
+// use whichever Playwright package is resolvable (the docs repository has its own, but not always its browser)
 let chromium;
 let request;
 try {

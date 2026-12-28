@@ -1,0 +1,101 @@
+# Captures the EmailEngine screenshots of the docs on a Mac, because the same pages look noticeably
+# worse with Linux font rendering. The images come back as an artifact, nothing is committed here:
+# review them, then commit.
+#
+#   gh workflow run screenshots.yml --ref <branch>
+#   gh run download <run id> -n screenshots -D static/img
+#
+# A push to a branch that changes how the screenshots are made runs it too.
+name: Capture screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: Groups to capture, separated by spaces (empty for all, see scripts/screenshots/groups)
+        default: ''
+      emailengine_ref:
+        description: EmailEngine branch or tag to capture
+        default: master
+  push:
+    branches-ignore:
+      - master
+    paths:
+      - .github/workflows/screenshots.yml
+      - scripts/screenshots/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture on macOS
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: docs
+          persist-credentials: false
+
+      # The capture script expects the EmailEngine checkout beside this one
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: postalsys/emailengine
+          ref: ${{ inputs.emailengine_ref || 'master' }}
+          path: emailengine
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install Redis
+        run: brew install redis
+
+      - name: Install Radicale
+        run: |
+          python3 -m venv "$RUNNER_TEMP/radicale"
+          "$RUNNER_TEMP/radicale/bin/pip" install radicale==3.*
+
+      - name: Install the docs dependencies
+        working-directory: docs
+        run: npm ci
+
+      - name: Install EmailEngine and its Chromium
+        working-directory: emailengine
+        run: |
+          npm ci
+          npx playwright install chromium
+
+      - name: Start Redis
+        run: |
+          redis-server --daemonize yes --save '' --bind 127.0.0.1
+          for attempt in $(seq 1 20); do
+            redis-cli ping && exit 0
+            sleep 0.5
+          done
+          echo "redis never answered" >&2
+          exit 1
+
+      - name: Capture
+        working-directory: docs
+        env:
+          GROUPS_TO_CAPTURE: ${{ inputs.groups }}
+          EE_OUT_DIR: ${{ runner.temp }}/screenshots
+        run: |
+          export EE_PYTHON="$RUNNER_TEMP/radicale/bin/python"
+          # unquoted on purpose: one argument per group
+          node scripts/screenshots/capture.js $GROUPS_TO_CAPTURE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+          retention-days: 7
