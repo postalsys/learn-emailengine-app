@@ -126,7 +126,7 @@ WantedBy=multi-user.target
 Before you change the hardening settings:
 
 - **`ProtectSystem=strict`** makes the file system read-only for the service, except for the temporary directory and `ReadWritePaths`. If you move [exports](/docs/receiving/exporting) with `EENGINE_EXPORT_PATH`, add that directory to `ReadWritePaths`
-- **The home directory of the service user** has to be writable. The binary unpacks files into `~/.cache` when it starts (since v2.87.0), and exits with `EROFS` or `ENOTDIR` if it cannot
+- **The home directory of the service user** should be writable. The binary unpacks files into `~/.cache` when it starts (since v2.87.0). Versions up to v2.99.1 exit with `EROFS` or `ENOTDIR` if they cannot; later ones use the temporary directory
 - **`MemoryDenyWriteExecute=true`** is left out on purpose. Node.js compiles code to memory while it runs, and cannot start with it
 
 ### 5. Enable and Start
@@ -241,7 +241,7 @@ Environment=HOME=/var/lib/emailengine/%i
 SyslogIdentifier=emailengine-%i
 ```
 
-`HOME` points each instance at the one directory it can write to. Without it, the binary cannot unpack its files and does not start.
+`HOME` points each instance at the one directory it can write to. Without it, the binary of v2.87.0 to v2.99.1 cannot unpack its files and does not start.
 
 Give each instance an environment file with a database, a port, and a secret of its own:
 

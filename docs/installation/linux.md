@@ -81,7 +81,7 @@ Copies downloaded before January 2027 recognize an existing installation only wh
 :::
 
 :::note[The service exits with ENOTDIR]
-Those copies also made the binary itself the home directory of the service user. EmailEngine v2.87.0 and newer unpack files into that directory, and exit at startup with `ENOTDIR: not a directory, mkdir '/opt/emailengine/.cache/pkg'`. Running the current installer fixes the user. So does:
+Those copies also made the binary itself the home directory of the service user. EmailEngine v2.87.0 to v2.99.1 unpack files into the home directory, and exit at startup with `ENOTDIR: not a directory, mkdir '/opt/emailengine/.cache/pkg'`. Later versions use the temporary directory if they cannot write there. To repair a server that runs one of the affected versions, upgrade it, run the current installer, or move the home directory:
 
 ```bash
 sudo systemctl stop emailengine
