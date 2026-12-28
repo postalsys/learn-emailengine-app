@@ -209,7 +209,7 @@ Who may sign in through an app is set at the provider, and the provider pages de
 
 - **Internal**: Google Workspace accounts of your organization only. No verification needed.
 - **External, in testing**: up to 100 test users added by hand, and their refresh tokens expire after 7 days. Not suitable for production.
-- **External, in production**: any Google account. A restricted scope such as `https://mail.google.com/` or `gmail.modify` needs Google's app verification with a security assessment; see [Google's scope classifications](./gmail/gmail-api-scopes#googles-scope-classifications).
+- **External, in production**: any Google account. A restricted scope such as `https://mail.google.com/` or `gmail.modify` needs Google's app verification with a security assessment; see [Google Verification](./gmail/google-verification).
 
 ## Redirect URLs
 

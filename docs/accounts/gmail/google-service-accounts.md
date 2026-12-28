@@ -406,6 +406,7 @@ The authentication method (key, federation or attached service account) is fixed
 
 - [Google Cloud Console Setup](./google-cloud-setup) - the service account and its key
 - [Gmail API Scopes Reference](./gmail-api-scopes) - the scopes to delegate for each mail level
+- [Google Verification and Security Assessment](./google-verification) - what applies when you serve other organizations
 - [Gmail Pub/Sub Integration](./gmail-pubsub) - change notifications, which a service account also runs
 - [Gmail over IMAP and SMTP](./gmail-imap) - user sign-in instead of delegation
 - [Managing Accounts](/docs/accounts/managing-accounts) - deleting accounts and the revocation outcome

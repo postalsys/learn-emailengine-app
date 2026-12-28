@@ -150,7 +150,7 @@ A [limited license](/docs/licensing#limited-licenses-developer-plan-and-starter)
 
 **Connections fail from time to time.** Google allows 15 IMAP connections per account at a time, and about 2500 MB of downloads and 500 MB of uploads per day over IMAP. Use fewer [sub-connections](/docs/accounts/managing-accounts#enable-sub-connections), or the [Gmail API](./gmail/gmail-api).
 
-**Google does not approve the application.** If the verification fails because `https://mail.google.com/` is too broad, switch to the [Gmail API](./gmail/gmail-api), which works with [narrower scopes](./gmail/gmail-api-scopes). An application used only inside your own Workspace organization can be **Internal**, and needs no verification.
+**Google does not approve the application.** If the verification fails because `https://mail.google.com/` is too broad, switch to the [Gmail API](./gmail/gmail-api), which works with [narrower scopes](./gmail/gmail-api-scopes). An application used only inside your own Workspace organization can be **Internal**, and needs no verification. See [Google Verification and Security Assessment](./gmail/google-verification).
 
 ### Outlook and Microsoft 365
 

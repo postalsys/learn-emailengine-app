@@ -143,16 +143,7 @@ This deletes the credentials, the account details, the message index, queued mes
 
 ## Google OAuth Verification
 
-Google reviews applications that access Gmail before people outside your organization can use them without a warning. Which review applies depends on the application:
-
-| Application | Verification |
-|-------------|--------------|
-| Internal, used only in your own Google Workspace | Not needed |
-| External, in testing | Not needed, but limited to 100 test users, whose sign-in expires after 7 days |
-| External, in production, with sensitive scopes such as `gmail.send` | Needed |
-| External, in production, with restricted scopes such as `gmail.readonly`, `gmail.modify` or `https://mail.google.com/` | Needed, with a yearly security assessment by a third party |
-
-[Gmail API Scopes](/docs/accounts/gmail/gmail-api-scopes) explains the scopes. Request only the ones you need, because broader ones are harder to justify. IMAP and SMTP access always needs the restricted `https://mail.google.com/`.
+Google reviews an application that reads Gmail before people outside your organization can use it, and asks for a yearly security assessment on top. An application used only in your own Google Workspace needs neither. [Google Verification and Security Assessment](/docs/accounts/gmail/google-verification) shows which case applies to your deployment and what the review asks for.
 
 ### Answers About Data Handling
 
@@ -166,10 +157,6 @@ For the questionnaire, these statements describe an EmailEngine deployment. Add 
 | How long is it kept? | Credentials and index until the account is deleted. Message content only in the [queues and exports](#what-emailengine-stores) |
 | Who has access? | Your application, with access tokens. EmailEngine's developers have none |
 | Is it shared with third parties? | Not by EmailEngine, unless you turn on AI processing |
-
-### Security Assessment
-
-The assessment covers your whole application. For the EmailEngine part, follow the [security checklist](/docs/deployment/security#security-checklist). The points that assessors ask about most are encryption of credentials, authentication of the admin interface, network access to Redis, and audit logs.
 
 ## Certifications and Audits {#compliance-certifications}
 

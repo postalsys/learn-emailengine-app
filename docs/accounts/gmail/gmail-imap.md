@@ -13,7 +13,7 @@ What has to be in place:
 
 1. **A Google Cloud project** with the Gmail API enabled, the Google Auth Platform configured, and `https://mail.google.com/` on its Data Access page.
 2. **An OAuth client of the Web application type** whose authorized redirect URIs include EmailEngine's redirect URL, for example `https://emailengine.example.com/oauth`.
-3. **An audience that lets your users in.** `https://mail.google.com/` is a restricted scope: an **Internal** app (Google Workspace only) and an **External** app in testing (up to 100 test users, refresh tokens expire after 7 days) need no verification, while an External app in production has to pass Google's verification with a security assessment. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
+3. **An audience that lets your users in.** `https://mail.google.com/` is a restricted scope: an **Internal** app (Google Workspace only) and an **External** app in testing (up to 100 test users, refresh tokens expire after 7 days) need no verification, while an External app in production has to pass Google's verification with a security assessment. See [Google Verification and Security Assessment](./google-verification).
 
 If Google will not grant `https://mail.google.com/` to your application, use the [Gmail API](./gmail-api) instead, which works with narrower scopes. To connect one mailbox without any of this, an [app password](https://support.google.com/accounts/answer/185833) with a plain IMAP account also works.
 

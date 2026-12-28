@@ -59,7 +59,7 @@ Google classifies scopes into three tiers, and an application is classified by i
 | **Sensitive** | App verification, no security assessment | `gmail.send` |
 | **Non-sensitive** | None | `gmail.labels` |
 
-An **Internal** app (Google Workspace only) and an External app in testing need no verification at any tier; see [Configure the Google Auth Platform](./google-cloud-setup#configure-the-google-auth-platform). The calendar, contacts and tasks scopes that the **Calendars**, **Contacts** and **Tasks** rows add are sensitive.
+An **Internal** app (Google Workspace only) and an External app in testing need no verification at any tier. [Google Verification and Security Assessment](./google-verification) goes through every case, and what the review asks for. The calendar, contacts and tasks scopes that the **Calendars**, **Contacts** and **Tasks** rows add are sensitive.
 
 ## How EmailEngine Builds the Scope List
 
@@ -178,5 +178,6 @@ Permanent deletion (`messages.delete`) takes `https://mail.google.com/` only. Em
 - [Setting Up Gmail API](./gmail-api) - the Gmail API connection, step by step
 - [Gmail over IMAP and SMTP](./gmail-imap) - the IMAP and SMTP connection
 - [Gmail Pub/Sub Integration](./gmail-pubsub) - real-time change notifications
+- [Google Verification and Security Assessment](./google-verification) - which deployments need the review
 - [Google Service Accounts](./google-service-accounts) - the same scopes granted through domain-wide delegation
 - [OAuth2 Token Management](/docs/accounts/oauth2-token-management) - using the stored tokens with other Google APIs

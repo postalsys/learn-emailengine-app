@@ -77,7 +77,7 @@ The Google Auth Platform (formerly the "OAuth consent screen") holds what users 
 |---|---|---|
 | **Internal** | Only accounts of your Google Workspace organization. Offered only in a project that belongs to one | None |
 | **External**, testing | Only the test users listed on the **Audience** page, up to 100. Refresh tokens expire after 7 days, so accounts stop syncing a week after they sign in | None |
-| **External**, in production | Any Google account | Google's app verification. A restricted scope (every Gmail scope that reads mail) adds a security assessment; see [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications) |
+| **External**, in production | Any Google account | Google's app verification. A restricted scope (every Gmail scope that reads mail) adds a security assessment; see [Google Verification](./google-verification) |
 
 The choice can be changed later on the **Audience** page, which also lists the test users and the publishing status. The home page, logo and other branding details are on the **Branding** page.
 
@@ -180,3 +180,4 @@ A key file of a service account with domain-wide delegation opens every delegate
 - [Gmail API](./gmail-api) - the same with the Gmail API connection
 - [Gmail Pub/Sub](./gmail-pubsub) - the service account that delivers change notifications
 - [Google service accounts](./google-service-accounts) - domain-wide delegation for Workspace mailboxes
+- [Google Verification and Security Assessment](./google-verification) - when Google reviews the application, and what it asks for

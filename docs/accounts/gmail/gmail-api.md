@@ -13,7 +13,7 @@ What has to be in place:
 
 1. **A Google Cloud project** with the Gmail API enabled and the Google Auth Platform configured, with the scopes of the chosen mail level on its Data Access page.
 2. **An OAuth client of the Web application type** whose authorized redirect URIs include EmailEngine's redirect URL, for example `https://emailengine.example.com/oauth`.
-3. **An audience that lets your users in.** Every Gmail scope that reads mail is restricted, so an External app in production has to pass Google's verification with a security assessment. Send-only access needs the verification, but no assessment. See [Google's scope classifications](./gmail-api-scopes#googles-scope-classifications).
+3. **An audience that lets your users in.** Every Gmail scope that reads mail is restricted, so an External app in production has to pass Google's verification with a security assessment. Send-only access needs the verification, but no assessment. See [Google Verification and Security Assessment](./google-verification).
 4. **Optionally, a Cloud Pub/Sub application** in the same project, for real-time change notifications. Without one, EmailEngine checks each account for changes about every 10 minutes, so webhooks still fire, up to that much later. See [step 3](#step-3-optional-real-time-change-notifications).
 
 ## What EmailEngine Requests
