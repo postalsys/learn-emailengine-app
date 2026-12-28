@@ -1,6 +1,6 @@
 # EmailEngine Documentation Site
 
-Source of https://learn.emailengine.app, the documentation site for [EmailEngine](https://emailengine.app). Built with Docusaurus 3.9.
+Source of https://learn.emailengine.app, the documentation site for [EmailEngine](https://emailengine.app). Built with Docusaurus 3.10.
 
 The authored pages live in `docs/`, one directory per topic. `docs/api/` is generated from the EmailEngine OpenAPI document and is never edited by hand. Editorial rules, conventions and the verification workflow are in `CLAUDE.md`.
 
@@ -14,13 +14,14 @@ docs/
   sending/           Submitting messages, replies, templates, outbox, SMTP server
   receiving/         Listing, searching, attachments, web-safe HTML, export
   webhooks/          Overview, routing, one page per event
+  calendars-contacts/ Calendars, contacts and tasks
   mcp/               The Model Context Protocol endpoint for AI agents
   configuration/     Environment variables, CLI, Redis, prepared settings
   deployment/        Production setup, TLS, security, compliance, FIPS mode
-  integrations/      PHP, CRM, AI, low-code platforms
-  advanced/          Monitoring, logging, encryption, queues, bounces
+  integrations/      PHP, CRM, low-code platforms
+  advanced/          Operations: performance, logging, monitoring, queues
   api-reference/     Hand-written API overviews
-  reference/         Settings, errors, webhook events, glossary, AI agent reference
+  reference/         Webhook events, glossary, AI agent reference
   api/               Generated from sources/swagger.json (do not edit)
 sources/
   swagger.json       The OpenAPI document, refreshed on every build
@@ -39,6 +40,7 @@ npm run build                # production build in ./build (refreshes the OpenAP
 npm run serve                # serve the production build locally
 npm run update-swagger       # refresh sources/swagger.json and regenerate docs/api
 npm run generate-api-sidebar # print the apiSidebar structure for sidebars.ts
+node scripts/screenshots/capture.js  # EmailEngine screenshots, see below
 npm run verify-pricing       # check the live price rendering after a deploy (needs Playwright)
 npm run clear                # clear the Docusaurus cache
 ```
@@ -53,7 +55,16 @@ Every page carries frontmatter with `title`, `sidebar_position` and `description
 
 Two files exist for AI coding assistants and are updated whenever the API surface changes: `docs/reference/llm-context.md` and `static/capabilities.json`.
 
-Dependency alerts for this repository are not actionable: the site is static, and the OpenAPI theme pins React 18 and its own `marked` version. See `CLAUDE.md`.
+Dependency alerts for this repository are not actionable: the site is static, so no dependency runs in production. See `CLAUDE.md`.
+
+## Screenshots
+
+`scripts/screenshots/capture.js` boots a throwaway EmailEngine from the checkout beside this one, fills it with demo data and takes every EmailEngine screenshot the pages use. The published images are taken on a Mac by the "Capture screenshots" workflow, because fonts look better there:
+
+```bash
+gh workflow run screenshots.yml --ref <branch>
+gh run download <run id> -n screenshots -D static/img
+```
 
 ## Deployment
 

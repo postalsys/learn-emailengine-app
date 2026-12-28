@@ -13,10 +13,10 @@ This repository contains the **unified Docusaurus documentation site** for Email
 
 **✅ Production Ready** - All documentation has been unified and cleaned up. The site is ready for deployment.
 
-- **148 authored documentation files** covering all EmailEngine features
-- **153 auto-generated API docs** from OpenAPI spec, plus an overview page
-- **~58,000 lines** of authored documentation
-- **Build status:** ✅ Passing (zero warnings after the 2026-10-01 review)
+- **151 authored documentation files** covering all EmailEngine features
+- **159 auto-generated API docs** from OpenAPI spec, plus an overview page
+- **~45,000 lines** of authored documentation
+- **Build status:** ✅ Passing (zero warnings after the 2026-12-28 review against v2.99.0)
 
 ## Editorial Model: MDN
 
@@ -105,242 +105,42 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    **Why These Files Matter:**
    AI agents (like Claude Code, GitHub Copilot, Cursor) helping developers integrate with EmailEngine use these files to quickly understand the API surface without parsing the full OpenAPI spec or reading dozens of documentation pages.
 
-6. **Screenshot Automation** - When generating screenshots for documentation
+6. **Screenshots** - One script captures every EmailEngine screenshot; the published images come from a Mac in CI
 
-   **Environment Variables for Automation:**
-
-   - Set `EENGINE_DISABLE_SETUP_WARNINGS=true` to disable admin password warnings
-   - Set `EENGINE_REQUIRE_API_AUTH=false` to allow API calls without access tokens
-   - This enables fully automated EmailEngine startup without web sessions or API authentication
-   - Without admin password, the dashboard is accessible without logging in
-   - Makes it easy to capture screenshots programmatically or via automation tools
-
-   **Starting EmailEngine for Screenshots and Testing:**
-
-   Always run EmailEngine from source for screenshots, testing, and development:
+   **Take the final images on the macOS runner, not on Linux**: font rendering there is visibly better. The "Capture screenshots" workflow (`.github/workflows/screenshots.yml`) boots EmailEngine `master` (or the tag in `emailengine_ref`) on a Blacksmith Mac and returns the images as an artifact. It never commits:
 
    ```bash
-   # Step 0: Clean up any existing processes (prevent port conflicts)
-   # Kill any existing EmailEngine processes on port 7003
-   lsof -ti:7003 | xargs kill -9 2>/dev/null || true
-
-   # Kill any existing SSH tunnels to kreata.ee
-   pkill -f "ssh.*kreata.ee" 2>/dev/null || true
-
-   # Wait a moment for ports to be released
-   sleep 1
-
-   # Step 1: Set up SSH reverse proxy to expose over HTTPS
-   # This creates https://localdev.kreata.ee → localhost:7003
-   ssh -R 7003:localhost:7003 kreata.ee -f -N
-
-   # Step 2: Clear Redis database (start fresh)
-   redis-cli -n 5 FLUSHDB
-
-   # Step 3: Start EmailEngine from source (foreground process)
-   # No need to change directories - run from documentation folder
-
-   # Set environment variables as needed:
-   # - EE_OPENAPI_VERBOSE=true - Verbose OpenAPI logging
-   # - EENGINE_DISABLE_SETUP_WARNINGS=true - No admin password warnings
-   # - EENGINE_REQUIRE_API_AUTH=false - Allow API calls without tokens
-   # - EENGINE_PREPARED_LICENSE - License key (REQUIRED for IMAP workers to start)
-   # - EENGINE_SETTINGS - JSON configuration including serviceUrl
-   # - Add other environment variables as needed for specific features
-
-   EE_OPENAPI_VERBOSE=true \
-   EENGINE_DISABLE_SETUP_WARNINGS=true \
-   EENGINE_REQUIRE_API_AUTH=false \
-   EENGINE_PREPARED_LICENSE="$(cat /Users/andris/Downloads/license-B841200C688A23F553E0DC45.txt)" \
-   EENGINE_SETTINGS='{"serviceUrl":"https://localdev.kreata.ee","webhooks":"https://kreata.ee/s","webhookEvents":["*"],"webhooksEnabled":true}' \
-   node /Users/andris/Projects/emailengine/server.js \
-     --dbs.redis='redis://127.0.0.1:6379/5' \
-     --api.port=7003 \
-     --api.host=0.0.0.0
-
-   # EmailEngine will start and display logs in the terminal
-   # Wait a few seconds for it to fully initialize
-   # Once you see "Server started" or similar, it's ready for testing/screenshots
-   # Leave this terminal running - use a new terminal for other commands
+   gh workflow run screenshots.yml --ref <branch>                      # everything
+   gh workflow run screenshots.yml --ref <branch> -f groups="webhooks" # some groups
+   gh run download <run id> -n screenshots -D static/img
+   git diff --stat static/img                                          # look at every changed image, then commit
    ```
 
-   **Important - EmailEngine Process Behavior:**
+   A push to a branch that changes `scripts/screenshots/` starts it too.
 
-   - EmailEngine runs as a **foreground process**, not a background daemon
-   - Logs are printed directly to stdout in the terminal
-   - Keep the terminal running while testing or taking screenshots
-   - Use a separate terminal window for running screenshot scripts or API calls
-   - Stop EmailEngine with `Ctrl+C` when done
-   - Wait 3-5 seconds after startup before accessing the UI or API
+   **Work on the script locally:**
 
-   **Key Points:**
+   ```bash
+   EE_REDIS_URL=redis://127.0.0.1:6379/15 EE_OUT_DIR=/tmp/shots node scripts/screenshots/capture.js webhooks
+   ```
 
-   - Access to latest unreleased features and source code
-   - OAuth2 credentials available in `/Users/andris/Projects/emailengine/.env`
-   - HTTPS access via SSH tunnel required for OAuth2 callbacks
-   - Webhook testing with `https://kreata.ee/s` webhook sink
-   - Full control over environment and debugging
-   - Always clear Redis database before starting to ensure clean state
-   - Port 7003 avoids conflict with Docusaurus (port 3000)
+   - `capture.js` boots a throwaway instance from the EmailEngine checkout (`EE_REPO`, default `../emailengine`), licenses it with a trial, stages the demo data, takes the shots and stops it. It flushes its Redis database, and refuses one that holds data it did not write. The options are in its header
+   - `groups/*.js` hold the shots, one file per area: `first-run` (unlicensed instance, first OAuth2 app), `accounts` (dashboard, account pages, hosted form, message browser, export), `oauth-apps` (provider forms and app pages), `webhooks` (settings, routes, AI filter), `configuration`, `mcp`, `calendars` (needs Python with `radicale`, `EE_PYTHON`), `sending` (templates, queues, suppression lists, gateways, access tokens)
+   - `stage.js` holds the demo data: Ethereal mailboxes shown under example.com addresses, sample mail, a webhook receiver, a CalDAV server. `lib.js` holds the instance and the camera
+   - postalsys.com limits how many trials one machine can start, so the license is kept in `~/.cache/learn-emailengine-screenshots/license.txt` and reused. Never loop over fresh trials
 
-   **Screenshot Capture Scripts:**
+   **Framing.** Show what the text beside the image is about, large enough to read in the 820px text column:
 
-   - Location: `scripts/` directory
-   - Tool: Playwright (Chromium), resolved from the EmailEngine checkout: run with `NODE_PATH=../emailengine/node_modules`
-   - Viewport size: **1600x900** (standard resolution for documentation screenshots)
-   - Target: a throwaway EmailEngine from source, never a real install. The usual setup is `NODE_ENV=e2e node server.js` in the EmailEngine checkout (port 7099, Redis db 14), with the admin password and an API token created through `test/e2e/helpers/bootstrap.js` (`ensureAdminSession`, `createApiToken`)
-   - Wait with `waitUntil: 'load'`, never `networkidle`: admin pages hold an SSE connection that never idles
-   - Capture a page taller than the viewport by growing the viewport to the document height, not with `fullPage: true`: the fixed sidebar and sticky top bar are repainted part way down a fullPage image. For an element capture, hide fixed and sticky elements first, through `element.style` (the admin CSP refuses an injected `<style>`)
-
-   **Available Scripts** (run them in this order on a fresh instance):
-
-   - `scripts/capture-oauth2-screenshots.js` - `static/img/oauth2-setup/01-06` for `docs/accounts/oauth2-setup.md` and the Outlook page. Needs an instance with no OAuth2 apps (shot 01 is the empty list); creates one Outlook app. `EE_URL`, `EE_PASSWORD`
-   - `scripts/capture-screenshots.js` - the main admin UI and hosted form shots in `static/img/screenshots/` (dashboard, accounts, account page, webhooks, templates, queues, tokens, SMTP server, IMAP proxy, AI, logging, license). Stages its own demo data (`docs-demo-account` on Ethereal, a Gmail stub app, a template, queued messages). Shoots the license page unlicensed, then starts the trial. `EE_URL`, `EE_PASSWORD`, `EE_TOKEN`. Afterwards set `serviceUrl` to `https://emailengine.example.com`, so later shots show no local address
-   - `scripts/capture-extra-screenshots.js` - what the others do not cover: the provider app forms and app pages (`screenshots/providers/`: Gmail, Gmail service account and Cloud Pub/Sub, Outlook delegated and application access, Mail.ru; every app it registers is deleted again; `EE_ONLY=providers` takes only these, `EE_ONLY=mailru` only the Mail.ru ones), the calendars, contacts and tasks pages and settings (`pim-*`, `oauth2-pim-access`), suppression lists, the token audit log, and the inbox placement views (`account-subconnections`, `processing-imap-accounts`). Reuses `docs-demo-account`. The calendar shots need a CalDAV/CardDAV server in `EE_DAV_URL` (`EE_DAV_USER`, `EE_DAV_PASS`); a local Radicale with htpasswd auth is enough
-   - `scripts/capture-webhook-routing.js` - `static/img/screenshots/webhooks/` and `ai-filter.png` for the webhook routes, low-code and AI processing pages. Deletes every route on the instance, then stages two demo accounts, three code-free routes (Slack, Discord, Zapier) and one legacy script route over the API, switches webhooks on and stores an AI filter, so point it at a throwaway instance. `EE_URL`, `EE_PASSWORD`, `EE_TOKEN` (unrestricted, since only such a token can write the script route)
-   - `scripts/capture-mcp-screenshots.js` - the MCP admin screenshots for `docs/mcp/*`
-     - Needs `EE_URL` and `EE_PASSWORD` (every shot requires an authenticated admin session: minting a token and approving a client both refuse without one). `EE_ACCOUNT` fills the "limit to one account" fields, default `docs-demo-account`
-     - Turns `mcpEnabled` and `mcpOAuthEnabled` ON, mints mcp-scoped tokens and registers a dynamic OAuth client, so point it at a throwaway instance
-     - Deletes existing mcp-scoped tokens first, so re-runs do not stack duplicate rows in the tokens listing
-     - The generated token is redacted in the DOM before the shot, so `mcp-connect-generated.png` never carries a live-looking credential
-     - `EE_DISPLAY_URL` (e.g. `https://emailengine.example.com`) replaces the instance's own public URL in the connection snippets, for a throwaway instance whose `serviceUrl` would confuse a reader
-     - Writes `mcp-settings`, `mcp-connect-token`, `mcp-connect-generated`, `mcp-connect-oauth`, `mcp-tools-catalog`, `mcp-oauth-consent`, `mcp-token-form` and `mcp-tokens-list`
-   - `scripts/capture-collapse-screenshots.sh` - quoted-thread collapse control for `docs/receiving/web-safe-html.md`
-     - Self-contained: boots a throwaway EmailEngine from a local checkout (`EE_REPO`, default `../emailengine`) on the isolated e2e Redis db (which it flushes, so run it last), then tears it down. Never touches a real install
-     - Stages the conversation it photographs: provisions an Ethereal mailbox, uploads an original message and a Gmail-shaped reply that quotes it as raw RFC822, then opens the reply in the admin message browser
-     - Borrows Playwright, nodemailer and the Ethereal/bootstrap helpers from the EmailEngine checkout, so this repo needs no extra dependencies
-     - Writes `web-safe-html-collapsed.png` and `web-safe-html-expanded.png`
-     - Message bodies are constants at the top of `capture-collapse-screenshots.js` - edit those to photograph a different client's quoting style
-     - `EE_PORT=7098` if something already holds 7099, `EE_HEADED=1` to watch it, `EE_KEEP_RUNNING=1` to leave the instance up
+   - `camera.element()` for one card or a run of cards, `camera.content()` for the page column without the sidebar, `camera.window()` with the sidebar only where the point is where to find the page
+   - The window is 1200px wide at 2x. Widen it (`width`) only for a table or form that is cut off
+   - No whole-page captures of long forms: pick the cards the step is about, or take two images
+   - No real addresses, tokens or hosts in an image. `camera.replacements` rewrites them before the shot
+   - Alt text says what the image shows, a caption says what the reader should notice
+   - Images carry a 144 dpi mark, which `scripts/images-plugin.js` reads to show them at half their pixel size. It also links each image to its full-size file
 
    Captured by hand, because they show other products: the Google Cloud console and Microsoft Entra steps (`static/img/screenshots/google-cloud/`, `static/img/screenshots/microsoft-entra/`, masked: no real account, tenant, client id or secret), the Mail.ru application console, account settings and consent screen (`static/img/screenshots/mailru/`, masked the same way, with the account shown as Jane Doe), the Render dashboard, the Gmail category tabs and the Grafana dashboard.
 
-   **Running Screenshot Capture:**
-
-   ```bash
-   export NODE_PATH=../emailengine/node_modules EE_URL=http://127.0.0.1:7099 EE_PASSWORD=... EE_TOKEN=...
-   node scripts/capture-oauth2-screenshots.js
-   node scripts/capture-screenshots.js
-   EE_DAV_URL=http://127.0.0.1:5232/demo/ EE_DAV_USER=demo EE_DAV_PASS=demo node scripts/capture-extra-screenshots.js
-   node scripts/capture-webhook-routing.js
-   node scripts/capture-mcp-screenshots.js
-   ./scripts/capture-collapse-screenshots.sh
-   ```
-
-   **Testing Resources:**
-
-   **Ethereal Email (Test IMAP/SMTP Accounts)**
-
-   Create temporary test email accounts for development and screenshots:
-
-   ```bash
-   # Create a new Ethereal test account
-   curl -X POST https://api.nodemailer.com/user \
-     -H "Content-type: application/json" \
-     -d '{
-       "requestor": "emailengine-dev",
-       "version": "0.0.1"
-     }'
-   ```
-
-   Example response:
-
-   ```json
-   {
-     "status": "success",
-     "user": "kua5fisxkbcwqe6a@ethereal.email",
-     "pass": "CKrU9TCXK6Zn1N3NkF",
-     "smtp": {
-       "host": "smtp.ethereal.email",
-       "port": 587,
-       "secure": false
-     },
-     "imap": {
-       "host": "imap.ethereal.email",
-       "port": 993,
-       "secure": true
-     },
-     "pop3": {
-       "host": "pop3.ethereal.email",
-       "port": 995,
-       "secure": true
-     },
-     "web": "https://ethereal.email"
-   }
-   ```
-
-   **Important Ethereal Email Behavior:**
-
-   - Does NOT send real emails to external addresses
-   - Emails sent via SMTP are added to the sender's INBOX instead
-   - Perfect for testing: sending triggers both `messageSent` and `messageNew` webhooks
-   - No email delivery to real recipients - safe for testing
-
-   **OAuth2 Credentials**
-
-   Gmail OAuth2 credentials are stored in:
-
-   - `/Users/andris/Projects/emailengine/.env`
-   - Use these credentials for testing OAuth2 account setup
-   - Required for OAuth2 flow screenshots
-
-   **Webhook Testing**
-
-   Use the webhook helper service for testing webhook delivery:
-
-   ```bash
-   # Read latest webhooks (newest first)
-   curl https://kreata.ee/r
-
-   # Read N newest webhooks
-   curl https://kreata.ee/r?lines=10
-
-   # Clear all webhooks
-   curl https://kreata.ee/r/clear
-
-   # Configure EmailEngine to send webhooks to this sink
-   # Set webhook URL to: https://kreata.ee/s
-   ```
-
-   **Special Cases:**
-
-   - **Authentication Form Screenshot (03-account-add-form.png):**
-
-     - Cannot use `/admin/accounts/new` URL (doesn't exist)
-     - Must use the "Generate authentication link" API endpoint: `POST /v1/authentication/form`
-     - **Important:** Set `EENGINE_SETTINGS='{"serviceUrl":"https://localdev.kreata.ee"}'` when starting EmailEngine, otherwise the form URLs will be invalid
-     - Example process:
-
-       ```bash
-       # 1. Generate authentication form link for IMAP
-       curl -X POST "https://localdev.kreata.ee/v1/authentication/form" \
-         -H "Content-Type: application/json" \
-         -d '{
-           "account": "test-imap",
-           "type": "imap",
-           "name": "Test Account",
-           "redirectUrl": "https://localdev.kreata.ee/admin/accounts"
-         }'
-
-       # 2. Response includes the form URL: {"url": "https://localdev.kreata.ee/accounts/new?data=..."}
-       # 3. Open the URL in Playwright with certificate error ignoring
-       # 4. Capture screenshot at 1600x900 resolution with fullPage: true
-       ```
-
-     - The authentication form API creates a temporary hosted form
-     - `redirectUrl` is a required field - user is redirected here after authentication
-     - Use `type: "imap"` to show IMAP/SMTP configuration fields
-     - Use `type: "oauth2"` with `provider` to show OAuth2 flow
-     - Form URL is time-limited and single-use
-
-   **Notes:**
-
-   - Screenshots are automatically overwritten if they exist
-   - Failed captures show warnings but don't stop the script
-   - Browser closes automatically after completion
-   - Uses HTTPS with certificate error ignoring for local development
-   - All scripts create output directories if they don't exist
-   - Update script URLs to point to `http://localhost:3030` when using Docker container
+   **Test accounts:** `nodemailer.createTestAccount()` or `POST https://api.nodemailer.com/user` gives a disposable [Ethereal](https://ethereal.email) mailbox. Nothing it sends leaves Ethereal: the message lands in the sender's own inbox, so one send triggers both `messageSent` and `messageNew`.
 
 7. **Dependency Vulnerabilities Do Not Apply Here** - ignore every alert; upgrade for features, never for alerts
 
@@ -412,12 +212,12 @@ docs/
 ├── index.md                 # Landing page
 ├── getting-started/         # 2 files - Introduction, quick start
 ├── installation/            # 6 files - Platform-specific install guides
-├── accounts/                # 18 files - Gmail, Outlook, OAuth2, service accounts, hosted auth
+├── accounts/                # 20 files - Gmail, Outlook, OAuth2, service accounts, hosted auth
 ├── sending/                 # 17 files - Basic sending, mail merge, threading, templates, SMTP server, gateways, deliverability/
 ├── receiving/               # 13 files - Messages, searching, attachments, web safe HTML, IDs, AI processing, IMAP proxy
 ├── calendars-contacts/      # 6 files  - Calendars and events, contacts, tasks, their webhooks, CalDAV/CardDAV accounts
-├── webhooks/                # 26 files - Overview, routing, per-event payload docs
-├── mcp/                     # 7 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, protocol
+├── webhooks/                # 27 files - Overview, routing, per-event payload docs
+├── mcp/                     # 8 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, agent mailboxes, protocol
 ├── configuration/           # 11 files - Environment variables, settings reference, CLI, Redis, prepared settings
 ├── api-reference/           # 8 files - Overview, tokens, accounts, messages, sending, webhooks, OpenAPI, error codes
 ├── integrations/            # 4 files - PHP, CRM, low-code
@@ -428,7 +228,7 @@ docs/
 ├── licensing/               # 1 file  - License and privacy
 ├── comparison/              # 2 files - EmailEngine vs Nylas, vs Unipile
 ├── support/                 # 2 files - Support channels, security FAQ
-└── api/                     # 153 auto-generated OpenAPI docs (DO NOT EDIT)
+└── api/                     # 159 auto-generated OpenAPI docs (DO NOT EDIT)
 
 static/
 ├── capabilities.json        # Machine-readable API capabilities (for AI agents)
@@ -451,7 +251,7 @@ static/
 3. **OpenAPI Integration** - API docs auto-generated from `sources/swagger.json`
 
    - Plugin: `docusaurus-plugin-openapi-docs`
-   - Output: `docs/api/` (81 endpoint files, plus `emailengine-api.info.mdx`)
+   - Output: `docs/api/` (one file per endpoint, plus `emailengine-api.info.mdx`)
    - Configuration: See `docusaurus.config.ts` plugins section
    - "Send API Request" button disabled (`hideSendButton: true`) since EmailEngine is self-hosted
    - Server URL automatically replaced with `https://emailengine.example.com`
@@ -466,10 +266,10 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 | File                          | Short URL (Latest)                             | Versioned URL Format                                            | Full GitHub URL                                                                       |
 | ----------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.82.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
-| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.82.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
-| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.82.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
-| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.82.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
+| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.99.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
+| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.99.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
+| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.99.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
+| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.99.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
 
 **Download URL Formats:**
 
@@ -481,7 +281,7 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 2. **Specific version (when version pinning is needed):**
    - Format: `https://go.emailengine.app/download/vX.X.X/<filename>`
-   - Example: `https://go.emailengine.app/download/v2.82.0/emailengine.exe`
+   - Example: `https://go.emailengine.app/download/v2.99.0/emailengine.exe`
    - Downloads a specific release version
 
 **Important Notes:**
@@ -523,9 +323,9 @@ The `sources/` directory contains original reference materials used to create th
 
 - **`sources/swagger.json`** - EmailEngine OpenAPI 3.0.0 specification (auto-updated on build)
 
-  - Published spec (2.82.0): 58 paths, 82 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
+  - Published spec (2.99.0): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
   - Auto-downloaded from https://go.emailengine.app/swagger.json during build
-  - Used to generate `docs/api/` content (81 endpoint files)
+  - Used to generate `docs/api/` content (one file per endpoint)
   - Documented for end users in `docs/api-reference/openapi-spec.md`
   - Run `npm run update-swagger` to update from production
 
@@ -557,21 +357,21 @@ The `sources/` directory contains original reference materials used to create th
 
 **Reference Locations:**
 
-- EmailEngine source code: `/Users/andris/Projects/emailengine`
+- EmailEngine source code: `../emailengine`
 - API schema definitions: `./sources/openapi/`
 - Blog articles: `./sources/blog/`
 - Old documentation: `./sources/website-md/`
 
 ## EmailEngine Source Code Reference
 
-The EmailEngine application source code is located at `/Users/andris/Projects/emailengine` and can be used as a reference when writing documentation.
+The EmailEngine application source code is located at `../emailengine` and can be used as a reference when writing documentation.
 
 ### Source Code Structure
 
 ```
-/Users/andris/Projects/emailengine/
+../emailengine/
 ├── server.js                 # Main server entry point (110KB - core application)
-├── package.json              # Application metadata (v2.82.0)
+├── package.json              # Application metadata (v2.99.0)
 ├── lib/                      # Core library modules
 │   ├── account.js           # Account management logic (106KB)
 │   ├── schemas.js           # API validation schemas (78KB)
@@ -675,7 +475,7 @@ When documenting EmailEngine features:
 
 ### Important Notes
 
-- The source code is actively developed - check version in `package.json` (currently v2.82.0)
+- The source code is actively developed - check version in `package.json` (currently v2.99.0)
 - OpenAPI spec is generated from this codebase - available at https://go.emailengine.app/swagger.json
 - Web UI templates in `views/` use Handlebars templating
 - Background workers use Bull queues (BullMQ) for job processing
@@ -694,7 +494,7 @@ Settled during the site-wide review on 25 August 2026. Match them rather than re
 - **No prices, ours or anyone else's.** Ours goes through the `Price` component. A competitor's or a host's gets named as a model, with a link to their page and a date.
 - **No counts that drift.** Do not write "all 81 endpoints"; link to the reference instead.
 - **Every page ends with `## See Also`,** four or five links that each say what the reader would go there for.
-- **Verify before writing.** The spec in `sources/swagger.json` settles request and response shapes; `/Users/andris/Projects/emailengine` settles behavior. A plausible-sounding claim that neither supports does not go in.
+- **Verify before writing.** The spec in `sources/swagger.json` settles request and response shapes; `../emailengine` settles behavior. A plausible-sounding claim that neither supports does not go in.
 
 ### File Structure
 
@@ -807,7 +607,7 @@ When you run `npm run build`, the following happens automatically:
 
 1. **Downloads latest OpenAPI spec** from https://go.emailengine.app/swagger.json
 2. **Replaces server URL** - Changes `http://0.0.0.0:6677` to `https://emailengine.example.com` (since EmailEngine is self-hosted)
-3. **Regenerates API docs** from the updated spec (81 endpoint files)
+3. **Regenerates API docs** from the updated spec (one file per endpoint)
 4. **Regenerates API sidebar** with collapsible tag-based groups (18 categories)
 5. **Builds the site** with the latest API documentation
 
@@ -967,7 +767,7 @@ This documentation was created by:
 
 ---
 
-**Last Updated:** October 1, 2026
+**Last Updated:** December 28, 2026
 **Docusaurus Version:** 3.10.2
-**EmailEngine API Version:** 2.82.0
+**EmailEngine API Version:** 2.99.0
 **Status:** Production Ready
