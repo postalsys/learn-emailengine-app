@@ -90,7 +90,8 @@ After you set the secret, new values are encrypted, and EmailEngine keeps readin
    ```
 
 3. Add the secret to the configuration of EmailEngine, and start it
-4. Enter the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav) again. The command does not process them (as of v2.99.0), so they stay in cleartext until they are saved again
+
+Before v2.99.1 the command skipped the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav), so they stayed in cleartext. If you ran it on an earlier version while such accounts existed, run it again after upgrading.
 
 The command needs only a connection to Redis, so it can run on another machine. With Docker, start it from the image:
 
@@ -120,8 +121,9 @@ Change the secret when someone who should not know it might, or when a policy re
 
 3. [Check the output](#check-the-output) for values that could not be processed
 4. Replace the secret in the configuration of EmailEngine, and start it
-5. Enter the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav) again. The command does not process them (as of v2.99.0), so they stay encrypted with the old secret
-6. Check that the accounts connect, then delete the old secret. Backups from before the change still need it
+5. Check that the accounts connect, then delete the old secret. Backups from before the change still need it
+
+Before v2.99.1 the command skipped the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav), so they stayed encrypted with the old secret. If you changed the secret on an earlier version while such accounts existed, upgrade and run the same command again with the old secret in `--decrypt`.
 
 :::warning[EENGINE_SECRET wins over --service.secret]
 The new secret can also be given with `--service.secret`, but `EENGINE_SECRET` takes precedence. If the variable still holds the old secret, in the shell or in a `.env` file, the command writes the values back with the old one.

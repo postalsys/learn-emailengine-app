@@ -315,6 +315,7 @@ Every `code` the API itself puts in an error body, by status:
 | `ForceRequired` | 400 | `DELETE /v1/templates/account/{account}` without `force=true` |
 | `EOTP` | 400 | A submission's `otp` cannot be written as an `OTP-Token` header (since v2.87.0) |
 | `EENVELOPE` | 400 | A submission has an address that cannot be written into a message (since v2.99.0) |
+| `NoRecipients` | 400 | A submission names no recipients (since v2.99.1). Earlier versions queued it, and the delivery failed |
 | `DraftHasNoRecipients` | 400 | A stored draft submitted for sending names no recipients |
 | `NotAnInvitation`, `NoOrganizer`, `NoAttendee`, `InvalidStatus` | 400 | A meeting invitation answer the calendar part cannot take (since v2.93.0) |
 | `ALREADYEXISTS`, `NONEXISTENT`, `CANNOT`, `LIMIT` and other IMAP response codes, `DeleteFailed`, `RenameFailed` | 400 | The IMAP server refused a folder operation; `details.response` carries its text |
@@ -354,6 +355,7 @@ Every `code` the API itself puts in an error body, by status:
 | `LockFail` | 429 | An account flush was requested while another one is running on the instance |
 | `SendRateLimited` | 429 | The token's send limit is used up; retry after `ttl` seconds (since v2.92.0) |
 | `AppNotFound`, `InvalidBaseScopes` | 500 | A configuration fault: a missing or disabled OAuth2 application, or one registered for the wrong connection type |
+| `MoveFail` | 502 | The IMAP server refused to move the message, also for a delete that moves to Trash (since v2.99.1). Earlier versions answered with a success |
 | `UploadFail` | 502 | The IMAP server rejected the `APPEND` of an uploaded message |
 | `NotYetConnected` | 503 | The account has not connected yet |
 | `AuthenticationFails` | 503 | The account's credentials are rejected |

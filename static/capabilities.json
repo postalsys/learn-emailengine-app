@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "EmailEngine",
   "description": "Self-hosted email API gateway providing REST API access to email accounts via IMAP, SMTP, Gmail API, and Microsoft Graph API, and since 2.93.0 to their calendars, contacts and tasks via Microsoft Graph, the Google APIs, and CalDAV and CardDAV",
-  "version": "2.99.0",
+  "version": "2.99.1",
   "documentationUrl": "https://learn.emailengine.app/",
   "openApiSpec": "https://go.emailengine.app/swagger.json",
   "agentResources": {

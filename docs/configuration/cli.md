@@ -341,7 +341,7 @@ Passing `--service.secret` is what lets the command read the stored values, and 
 
 ## Encryption Management {#encrypt-command}
 
-Turn encryption of the stored secrets on or off, or change the encryption secret. One run rewrites the encrypted values the instance holds: the encrypted settings values, account credentials (except CalDAV and CardDAV passwords, as of v2.99.0), SMTP gateway passwords, OAuth2 application secrets, the target URL and custom headers of webhook routes, the Let's Encrypt account and domain keys, and the private keys of an uploaded or self-signed TLS certificate.
+Turn encryption of the stored secrets on or off, or change the encryption secret. One run rewrites the encrypted values the instance holds: the encrypted settings values, account credentials (CalDAV and CardDAV passwords since v2.99.1), SMTP gateway passwords, OAuth2 application secrets, the target URL and custom headers of webhook routes, the Let's Encrypt account and domain keys, and the private keys of an uploaded or self-signed TLS certificate.
 
 ```bash
 emailengine encrypt [options]

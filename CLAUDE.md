@@ -335,7 +335,7 @@ The `sources/` directory contains original reference materials used to create th
 
 - **`sources/swagger.json`** - EmailEngine OpenAPI 3.0.0 specification (auto-updated on build)
 
-  - Published spec (2.99.0): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
+  - Published spec (2.99.1): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
   - Auto-downloaded from https://go.emailengine.app/swagger.json during build
   - Used to generate `docs/api/` content (one file per endpoint)
   - Documented for end users in `docs/api-reference/openapi-spec.md`

@@ -73,7 +73,7 @@ Guard against it by backing the secret up somewhere other than the Redis backups
 
 ## How do I rotate the encryption secret?
 
-Stop EmailEngine and run `emailengine encrypt` with the new secret in `EENGINE_SECRET` and each old one in a `--decrypt` argument, which can be repeated. It decrypts the stored values with the old secrets and writes them back under the new one. CalDAV and CardDAV passwords are the exception (as of v2.99.0) and have to be entered again. See [Changing the encryption secret](/docs/deployment/encryption#changing-encryption-secret).
+Stop EmailEngine and run `emailengine encrypt` with the new secret in `EENGINE_SECRET` and each old one in a `--decrypt` argument, which can be repeated. It decrypts the stored values with the old secrets and writes them back under the new one. Before v2.99.1 it skipped CalDAV and CardDAV passwords. See [Changing the encryption secret](/docs/deployment/encryption#changing-encryption-secret).
 
 ## Can I use external secret managers?
 

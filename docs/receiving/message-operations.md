@@ -409,6 +409,8 @@ curl -X PUT "https://emailengine.example.com/v1/account/example/message/AAAAAQAA
 
 The response includes the destination `path` and, if the server provides them, the message's new `id` in the target folder and, for IMAP accounts, its new `uid`. An IMAP message gets a new `id` when it moves, because the ID encodes the folder and UID; see [Message IDs](/docs/receiving/ids-explained).
 
+Since v2.99.1, a move that an IMAP server refuses is an error: `404` when the target folder does not exist, otherwise `502` with the code `MoveFail`. Earlier versions answered with a success, and the message stayed where it was.
+
 On a Gmail API account a move is a label change: the target label is added and, if you pass `source`, that label is removed. Without `source`, the system folder labels the message carries (`INBOX`, `SPAM`, `TRASH`) are removed and its user labels are kept, which is what a move in Gmail's own interface does. In releases before v2.79.8 the target label was added and every existing label was left in place:
 
 ```json
