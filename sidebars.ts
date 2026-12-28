@@ -126,6 +126,17 @@ const sidebars: SidebarsConfig = {
                 'webhooks/exportfailed',
               ],
             },
+            {
+              type: 'category',
+              label: 'OAuth2 App Events',
+              collapsed: true,
+              items: ['webhooks/oauthsecretexpiring'],
+            },
+            {
+              type: 'link',
+              label: 'Calendar, Contact and Task Events',
+              href: '/docs/calendars-contacts/webhooks',
+            },
           ],
         },
       ],

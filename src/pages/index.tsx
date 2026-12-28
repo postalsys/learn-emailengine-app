@@ -23,9 +23,8 @@ function HomepageHeader() {
             Get Started
           </Link>
           <Link
-            className="button button--primary button--lg"
-            to="/docs/api-reference"
-            style={{marginLeft: '1rem'}}>
+            className={clsx('button button--outline button--lg', styles.outlineButton)}
+            to="/docs/api-reference">
             API Reference
           </Link>
         </div>

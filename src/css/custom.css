@@ -5,15 +5,16 @@
  */
 
 /* You can override the default Infima variables here. */
-/* EmailEngine brand colors - Coral/Salmon Red primary color scheme */
+/* EmailEngine brand red. The logo's coral (#ff6b6b) has a contrast of 2.8:1 on white, too low for
+   text, so links and buttons use a darker shade of it that passes WCAG AA (4.5:1) */
 :root {
-  --ifm-color-primary: #ff6b6b;
-  --ifm-color-primary-dark: #ff5252;
-  --ifm-color-primary-darker: #ff4545;
-  --ifm-color-primary-darkest: #ff1f1f;
-  --ifm-color-primary-light: #ff8484;
-  --ifm-color-primary-lighter: #ff9191;
-  --ifm-color-primary-lightest: #ffb8b8;
+  --ifm-color-primary: #cf2f2f;
+  --ifm-color-primary-dark: #ba2a2a;
+  --ifm-color-primary-darker: #b02828;
+  --ifm-color-primary-darkest: #912121;
+  --ifm-color-primary-light: #d64646;
+  --ifm-color-primary-lighter: #d95151;
+  --ifm-color-primary-lightest: #e27575;
   --ifm-code-font-size: 95%;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
 }
@@ -28,4 +29,54 @@
   --ifm-color-primary-lighter: #ffb3b3;
   --ifm-color-primary-lightest: #ffd6d6;
   --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+/* Images are mostly screenshots of white pages: a frame keeps their edges apart from the page */
+.markdown img {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 6px;
+}
+
+.markdown img[src$='.svg'],
+.markdown img[src^='https://'] {
+  border: 0;
+  border-radius: 0;
+}
+
+.image-link {
+  display: inline-block;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+
+.image-link img {
+  display: block;
+}
+
+/* Header cells above left-aligned text start where the text does */
+.markdown table th {
+  text-align: left;
+}
+
+.markdown table th[align='center'],
+.markdown table th[style*='center'] {
+  text-align: center;
+}
+
+/* Reference tables hold long endpoint paths and setting names */
+.markdown table code {
+  font-size: 85%;
+}
+
+/* On a phone a reference table scrolls sideways, so that setting names stay whole. Its last column,
+   the description, keeps a width that can be read */
+@media (max-width: 996px) {
+  .markdown table th,
+  .markdown table td {
+    padding: 0.5rem;
+  }
+
+  .markdown table td:last-child:not(:first-child) {
+    min-width: 13rem;
+  }
 }

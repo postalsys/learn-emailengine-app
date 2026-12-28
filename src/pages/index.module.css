@@ -18,8 +18,20 @@
 
 .buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 1rem;
+}
+
+.outlineButton {
+  --ifm-button-border-color: #fff;
+  --ifm-button-color: #fff;
+}
+
+.outlineButton:hover {
+  background: #fff;
+  color: var(--ifm-color-primary);
 }
 
 /* Introduction Section */
@@ -147,6 +159,6 @@
 
 .useCaseDesc {
   font-size: 0.8rem;
-  color: var(--ifm-color-emphasis-600);
+  color: var(--ifm-color-emphasis-700);
   margin-top: 0.1rem;
 }

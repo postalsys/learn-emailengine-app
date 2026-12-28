@@ -1,6 +1,9 @@
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import swagger from './sources/swagger.json';
+
+const imagesPlugin = require('./scripts/images-plugin.js');
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
@@ -138,6 +141,8 @@ const config: Config = {
           // Remove edit URL for now
           editUrl: undefined,
           docItemComponent: "@theme/ApiItem", // Derived from docusaurus-theme-openapi-docs
+          // Sizes 2x screenshots correctly and links every image to its full-size file
+          remarkPlugins: [imagesPlugin],
         },
         blog: {
           showReadingTime: true,
@@ -172,8 +177,8 @@ const config: Config = {
               sidebarCollapsible: true,
             },
             hideSendButton: true, // Disable "Send API Request" button
-            version: "2.79.3",
-            label: "v2.79.3",
+            version: swagger.info.version,
+            label: `v${swagger.info.version}`,
             baseUrl: "/docs/api",
             versions: {},
           } satisfies any,
@@ -331,6 +336,19 @@ const config: Config = {
   ],
 
   themeConfig: {
+    // Code samples of the API reference, in the order of their tabs. The first one is shown by
+    // default, and it is the one the rest of the docs uses
+    languageTabs: [
+      {highlight: 'bash', language: 'curl', logoClass: 'curl'},
+      {highlight: 'javascript', language: 'nodejs', logoClass: 'nodejs'},
+      {highlight: 'python', language: 'python', logoClass: 'python'},
+      {highlight: 'php', language: 'php', logoClass: 'php'},
+      {highlight: 'java', language: 'java', logoClass: 'java', variant: 'unirest'},
+      {highlight: 'csharp', language: 'csharp', logoClass: 'csharp'},
+      {highlight: 'go', language: 'go', logoClass: 'go'},
+      {highlight: 'ruby', language: 'ruby', logoClass: 'ruby'},
+      {highlight: 'powershell', language: 'powershell', logoClass: 'powershell'},
+    ],
     // Social card for sharing
     image: 'img/logo.png',
     colorMode: {
