@@ -1,14 +1,14 @@
 /**
- * Docusaurus plugin that writes llms.txt and llms-full.txt into the build output.
+ * Docusaurus plugin that writes the Markdown form of the site into the build output:
  *
- * llms.txt follows the llms.txt convention (https://llmstxt.org/): a title, a one-paragraph
- * summary, then sections of links with a one-line description each. The sections and their
- * order come from the docs sidebar (sidebars.ts), and each line from the page's front matter,
- * so the index follows the site without being edited by hand.
- *
- * llms-full.txt is the Markdown source of every authored page, in the same order, each one
- * headed by its title and URL. The pages generated from the OpenAPI spec (docs/api) are left
- * out of both files: the spec itself is the machine-readable form of that reference.
+ * - <page>.md beside every docs page, so /docs/mcp is also served as /docs/mcp.md. An authored
+ *   page is its own source; a generated API page is written from the OpenAPI spec
+ *   (api-markdown.js). src/theme/DocItem/Metadata names the copy in the head of each page
+ * - llms.txt, following https://llmstxt.org/: a title, a one-paragraph summary, then sections of
+ *   links to those copies with a one-line description each. The sections and their order come
+ *   from the docs sidebar (sidebars.ts), and each line from the page's front matter, so the index
+ *   follows the site without being edited by hand
+ * - llms-full.txt, every authored page in the same order in one file
  *
  * Nothing is fetched and no dependency is added: the docs plugin has already loaded every page,
  * and its source file is read from disk as written.
@@ -16,14 +16,18 @@
 
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const { operationMarkdown, oneLine } = require('./api-markdown');
 
 const DOCS_PLUGIN = 'docusaurus-plugin-content-docs';
 const SIDEBAR = 'docsSidebar';
 const API_DOC_PREFIX = 'api/';
+const API_OVERVIEW_ID = 'api/emailengine-api';
+const SPEC_PATH = 'sources/swagger.json';
 
 const SUMMARY =
   'EmailEngine is a self-hosted email API gateway. It keeps IMAP/SMTP, Gmail API and Microsoft Graph ' +
-  'accounts connected and exposes them through one REST API, webhooks for mailbox changes, and an MCP ' +
+  'accounts connected and exposes their mail, calendars, contacts and tasks through one REST API, webhooks for changes, and an MCP ' +
   'endpoint for AI agents. This site documents installing, configuring and operating it.';
 
 // Entry points written for AI agents, listed before the generated sections
@@ -46,7 +50,7 @@ const AGENT_RESOURCES = [
   {
     title: 'llms-full.txt',
     href: '/llms-full.txt',
-    description: 'The Markdown of every authored page of this site in one file, without the generated API pages',
+    description: 'The Markdown of every authored page of this site in one large file, without the API operations',
   },
   {
     title: 'OpenAPI specification',
@@ -68,6 +72,9 @@ function absoluteUrl(siteUrl, href) {
   }
   return siteUrl.replace(/\/$/, '') + (href.length > 1 ? href.replace(/\/+$/, '') : href);
 }
+
+// Where the Markdown copy of a page is served: the page address with .md appended
+const markdownPath = (permalink) => `${permalink.replace(/\/+$/, '')}.md`;
 
 // One line of the index. Markdown link text cannot hold an unescaped bracket
 function indexLine(siteUrl, title, href, description) {
@@ -158,9 +165,56 @@ function pageBody(siteDir, doc) {
   return text.trim();
 }
 
+// Rewrites the links of an authored page for a reader who has only the Markdown: links to other
+// docs pages become absolute addresses of their Markdown copies, and images absolute addresses.
+// Code fences are left alone
+function absoluteLinks(text, { siteUrl, doc, permalinks, siteDir }) {
+  const base = `${siteUrl.replace(/\/$/, '')}${doc.permalink}`;
+  const rewrite = (href) => {
+    if (/^([a-z]+:|#)/i.test(href)) {
+      return href;
+    }
+    const [, target, suffix] = /^([^?#]*)(.*)$/.exec(href);
+    // A link to a source file is relative to the file, any other one to the address of the page
+    const permalink = /\.mdx?$/.test(target)
+      ? permalinks.bySource.get(path.join(path.dirname(sourcePath(siteDir, doc)), target))
+      : new URL(target, base).pathname;
+    if (!permalink) {
+      return href;
+    }
+    const known = permalinks.known.has(permalink.replace(/\/+$/, ''));
+    return `${siteUrl.replace(/\/$/, '')}${known ? markdownPath(permalink) : permalink}${suffix}`;
+  };
+  return text
+    .split(/^(\s*(?:```+|~~~+)[\s\S]*?^\s*(?:```+|~~~+)\s*$)/m)
+    .map((part, index) => (index % 2 ? part : part.replace(/(\]\()([^)\s]+)(\)|\s+"[^"]*"\))/g, (all, open, href, close) => open + rewrite(href) + close)))
+    .join('');
+}
+
+// Explicit heading IDs ({#anchor}) and the tab components mean nothing outside the site
+function plainMarkdown(text) {
+  return text
+    .replace(/^(#{1,6} .*?)\s*\{#[\w-]+\}\s*$/gm, '$1')
+    .replace(/^\s*<\/?Tabs[^>]*>\s*\n/gm, '')
+    .replace(/^\s*<TabItem[^>]*label="([^"]+)"[^>]*>\s*$/gm, '**$1**')
+    .replace(/^\s*<\/TabItem>\s*\n/gm, '')
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+// The operation behind a generated API page. The generator stores it deflated in the front matter
+function pageOperation(doc) {
+  const packed = doc.frontMatter && doc.frontMatter.api;
+  if (!packed) {
+    return null;
+  }
+  const { method, path: apiPath } = JSON.parse(zlib.inflateSync(Buffer.from(packed, 'base64')).toString('utf8'));
+  return { method: method.toLowerCase(), path: apiPath };
+}
+
 module.exports = function llmsTxtPlugin(context) {
   const { siteDir, siteConfig } = context;
   let pages = null;
+  let docs = [];
 
   return {
     name: 'llms-txt',
@@ -171,9 +225,10 @@ module.exports = function llmsTxtPlugin(context) {
         throw new Error('llms-txt: the docs plugin content was not found');
       }
       const version = docsContent.loadedVersions[0];
+      docs = version.docs.filter((doc) => !doc.unlisted && !(doc.frontMatter && doc.frontMatter.draft));
       const docsById = new Map(
-        version.docs
-          .filter((doc) => !doc.id.startsWith(API_DOC_PREFIX) && !doc.unlisted && !(doc.frontMatter && doc.frontMatter.draft))
+        docs
+          .filter((doc) => !doc.id.startsWith(API_DOC_PREFIX))
           .map((doc) => [doc.id, doc]),
       );
       const sidebar = version.sidebars[SIDEBAR];
@@ -198,13 +253,46 @@ module.exports = function llmsTxtPlugin(context) {
         throw new Error('llms-txt: no content was loaded');
       }
       const siteUrl = siteConfig.url;
+      const spec = JSON.parse(fs.readFileSync(path.join(siteDir, SPEC_PATH), 'utf8'));
+      const permalinks = {
+        known: new Set(docs.map((doc) => doc.permalink.replace(/\/+$/, ''))),
+        bySource: new Map(docs.map((doc) => [sourcePath(siteDir, doc), doc.permalink])),
+      };
+      const operations = docs
+        .filter((doc) => doc.id.startsWith(API_DOC_PREFIX) && doc.id !== API_OVERVIEW_ID)
+        .map((doc) => ({ doc, ...pageOperation(doc) }));
+      const operationsByTag = new Map((spec.tags || []).map((tag) => [tag.name, []]));
+      for (const entry of operations) {
+        const tag = (spec.paths[entry.path][entry.method].tags || ['Other'])[0];
+        operationsByTag.set(tag, [...(operationsByTag.get(tag) || []), entry]);
+      }
+      // METHOD /path: summary, the form the index and the API overview list an operation in
+      const operationLine = ({ doc, method, path: apiPath }) =>
+        indexLine(siteUrl, `${method.toUpperCase()} ${apiPath}`, markdownPath(doc.permalink), oneLine(spec.paths[apiPath][method].summary));
+      const operationSections = (heading) =>
+        [...operationsByTag].filter(([, list]) => list.length).flatMap(([tag, list]) => ['', `${heading}${tag}`, '', ...list.map(operationLine)]);
+
+      const bodyOf = (doc) => {
+        if (doc.id === API_OVERVIEW_ID) {
+          return [String(spec.info.description || '').trim(), ...operationSections('## ')].join('\n');
+        }
+        const operation = pageOperation(doc);
+        return operation
+          ? operationMarkdown(spec, operation.method, operation.path)
+          : absoluteLinks(plainMarkdown(pageBody(siteDir, doc)), { siteUrl, doc, permalinks, siteDir });
+      };
+      for (const doc of docs) {
+        const file = path.join(outDir, markdownPath(doc.permalink));
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `# ${doc.title}\n\nSource: ${absoluteUrl(siteUrl, doc.permalink)}\n\n${bodyOf(doc)}\n`, 'utf8');
+      }
 
       const index = [
         '# EmailEngine Documentation',
         '',
         `> ${SUMMARY}`,
         '',
-        'Every page below is HTML. llms-full.txt holds the Markdown of all of them in one file. The REST endpoints are documented one page per operation under /docs/api, generated from the OpenAPI specification, which is linked below instead of listing each page.',
+        'Every link below is the Markdown copy of a page. Leave out the .md to get the address of the HTML page, which is the one to cite. llms-full.txt holds the authored pages in one file.',
         '',
         '## AI agent resources',
         '',
@@ -214,24 +302,20 @@ module.exports = function llmsTxtPlugin(context) {
       for (const section of pages) {
         index.push('', `## ${section.label}`, '');
         for (const doc of section.docs) {
-          index.push(indexLine(siteUrl, doc.title, doc.permalink, doc.description));
+          index.push(indexLine(siteUrl, doc.title, markdownPath(doc.permalink), doc.description));
         }
       }
 
-      index.push(
-        '',
-        '## Optional',
-        '',
-        indexLine(siteUrl, 'API endpoint reference', '/docs/api', 'One generated page per REST operation, with parameters, request bodies and responses'),
-        '',
-      );
+      const overview = docs.find((doc) => doc.id === API_OVERVIEW_ID);
+      index.push('', '## REST API', '', indexLine(siteUrl, 'REST API overview', markdownPath(overview.permalink), 'Authentication, request ordering and errors, with every operation listed'));
+      index.push(...operationSections('## REST API > '), '');
 
       const full = [
         '# EmailEngine Documentation',
         '',
         `> ${SUMMARY}`,
         '',
-        `The Markdown source of every authored page of ${siteUrl}, in sidebar order. The generated API reference pages are not included; see ${absoluteUrl(siteUrl, '/docs/api')} or the OpenAPI specification at https://go.emailengine.app/swagger.json.`,
+        `The Markdown source of every authored page of ${siteUrl}, in sidebar order. The generated API reference pages are not included; see ${absoluteUrl(siteUrl, '/docs/api/emailengine-api')} or the OpenAPI specification at https://go.emailengine.app/swagger.json.`,
       ];
       for (const section of pages) {
         for (const doc of section.docs) {
