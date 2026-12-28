@@ -1,0 +1,9 @@
+# learn.emailengine.app, the EmailEngine documentation
+#
+# Every crawler is welcome, search engines and AI assistants alike.
+# Markdown copies of all pages are listed in https://learn.emailengine.app/llms.txt
+
+User-agent: *
+Allow: /
+
+Sitemap: https://learn.emailengine.app/sitemap.xml

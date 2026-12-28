@@ -1,7 +1,7 @@
 ---
 id: post-v-1-outbox-queueid-retry
 title: "Retry a failed message"
-description: "Puts a message whose delivery failed for good back into the queue with a fresh set of delivery attempts. Only a failed message whose content is still stored can be retried: the content of the most recent failures is kept for this, within the bounds set by the queueKeepFailedContent and queueKeepFailedContentSize settings (or EENGINE_QUEUE_KEEP_FAILED_CONTENT and EENGINE_QUEUE_KEEP_FAILED_CONTENT_SIZE, which win when set). A message that cannot be retried answers 409 with `code` NotFailed (the message is not in the failed state) or ContentGone (its content is no longer stored)."
+description: "Puts a message whose delivery failed for good back into the queue with a fresh set of delivery attempts."
 sidebar_label: "Retry a failed message"
 hide_title: true
 hide_table_of_contents: true

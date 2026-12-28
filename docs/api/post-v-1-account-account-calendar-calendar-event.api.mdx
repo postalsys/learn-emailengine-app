@@ -1,7 +1,7 @@
 ---
 id: post-v-1-account-account-calendar-calendar-event
 title: "Create an event"
-description: "Creates an event and returns it as stored. When the event has attendees they get an invitation, as `notify` says. An `Idempotency-Key` header makes a retried request return the event the first one created instead of creating another.<br/><br/>Microsoft 365 always emails the attendees of an event that has any, and refuses notify=none for such an event.<br/><br/>On CalDAV accounts whose server does not send meeting messages itself, EmailEngine emails the invitation, update, cancellation or reply through the account's own submit queue, so it is delivered like any other message the account sends."
+description: "Creates an event and returns it as stored. When the event has attendees they get an invitation, as notify says."
 sidebar_label: "Create an event"
 hide_title: true
 hide_table_of_contents: true

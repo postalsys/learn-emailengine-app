@@ -16,6 +16,19 @@
   }
 }
 
+.heroTitle {
+  /* The theme's fixed 3rem breaks "documentation" inside the word on a phone */
+  font-size: clamp(2rem, 8vw, 3rem);
+  text-wrap: balance;
+}
+
+.heroSubtitle {
+  max-width: 34em;
+  margin-left: auto;
+  margin-right: auto;
+  text-wrap: balance;
+}
+
 .buttons {
   display: flex;
   flex-wrap: wrap;

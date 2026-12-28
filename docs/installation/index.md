@@ -1,5 +1,5 @@
 ---
-title: Install EmailEngine - Setup Guide for All Platforms
+title: Installing EmailEngine
 sidebar_label: Overview
 description: Install EmailEngine on Linux, macOS, Windows, or Docker, with one-click cloud deployments for Render, DigitalOcean, Heroku, Easypanel, and Hostinger.
 sidebar_position: 1

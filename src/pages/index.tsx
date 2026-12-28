@@ -12,10 +12,10 @@ function HomepageHeader() {
   return (
     <header className={clsx('hero hero--primary', styles.heroBanner)}>
       <div className="container">
-        <Heading as="h1" className="hero__title">
-          {siteConfig.title}
+        <Heading as="h1" className={clsx('hero__title', styles.heroTitle)}>
+          EmailEngine documentation
         </Heading>
-        <p className="hero__subtitle">{siteConfig.tagline}</p>
+        <p className={clsx('hero__subtitle', styles.heroSubtitle)}>{siteConfig.tagline}</p>
         <div className={styles.buttons}>
           <Link
             className="button button--secondary button--lg"
@@ -44,9 +44,9 @@ function IntroSection() {
             className={styles.introLogo}
           />
           <p className={styles.introText}>
-            <strong>EmailEngine</strong> is a self-hosted email gateway that connects your application
-            to any email account through a REST API. Instead of implementing IMAP, SMTP, OAuth2
-            and provider-specific behavior, you make HTTP requests and receive webhooks.
+            <strong>EmailEngine</strong> is a self-hosted gateway between your application and the
+            mailboxes, calendars and contacts of its users. Instead of implementing IMAP, SMTP,
+            OAuth2 and each provider's API, you make HTTP requests and receive webhooks.
             EmailEngine keeps the connections open, syncs messages and authenticates with Gmail,
             Microsoft 365 or any IMAP server.
           </p>
@@ -176,11 +176,10 @@ function UseCaseSection() {
 }
 
 export default function Home(): ReactNode {
-  const {siteConfig} = useDocusaurusContext();
   return (
     <Layout
-      title="Self-hosted Email Gateway"
-      description="A REST API and webhooks for IMAP, SMTP, Gmail API and Microsoft Graph accounts, running on your own infrastructure">
+      title="Documentation"
+      description="Install and configure EmailEngine, connect Gmail, Microsoft 365 and IMAP accounts, and look up every endpoint, webhook, setting and MCP tool.">
       <HomepageHeader />
       <main>
         <IntroSection />

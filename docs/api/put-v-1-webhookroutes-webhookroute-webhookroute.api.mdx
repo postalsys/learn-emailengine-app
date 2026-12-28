@@ -1,7 +1,7 @@
 ---
 id: put-v-1-webhookroutes-webhookroute-webhookroute
 title: "Update webhook route"
-description: "Changes a webhook route. Send only the fields to change; `filter` or `content` replaces the route's whole selection. Filter and map scripts (`content`) are deprecated and stop running after 2027-07-01: the filter's `conditions` replace a filter script, its `fields` or `template` a map script. Scripts run with full server privileges, so only an unrestricted API token may set them. Every other token, MCP tokens included, uses the code-free `filter`, may target only https hosts listed in the `webhookRouteTargetHosts` setting, and can not change a route that runs scripts. When a restricted token changes the target URL without sending `customHeaders`, the stored headers are removed."
+description: "Changes a webhook route. Send only the fields to change; filter or content replaces the route's whole selection."
 sidebar_label: "Update webhook route"
 hide_title: true
 hide_table_of_contents: true

@@ -1,8 +1,8 @@
 ---
-title: EmailEngine - Self-Hosted Email API for Developers
+title: Documentation Overview
 sidebar_label: Overview
 sidebar_position: 0
-description: Build email, calendar, contact and task features into your app with EmailEngine's unified REST API. Self-hosted gateway for IMAP, SMTP, Gmail API, Microsoft Graph and CalDAV/CardDAV. Priced by plan, with a free Developer plan, not per mailbox.
+description: Where to start with EmailEngine, the self-hosted API for the email, calendars and contacts in Gmail, Microsoft 365 and IMAP accounts - installation, accounts, sending, webhooks, MCP and the API reference
 slug: /
 keywords:
   - email API
@@ -12,15 +12,13 @@ keywords:
   - email integration
   - email gateway
   - REST API email
-  - Gmail API alternative
-  - Nylas alternative
   - calendar API
   - contacts API
 ---
 
 import Price from '@site/src/components/Price';
 
-# Self-Hosted Email API for Developers
+# EmailEngine Documentation
 
 **EmailEngine** gives your application one REST API for sending, reading and tracking mail in Gmail, Microsoft 365, Outlook.com and any IMAP mailbox. It runs on your own infrastructure, so the mail and the credentials stay there. It is priced by plan rather than per mailbox: the Business plan<Price monthly /> has no limit on connected mailboxes, and the Developer plan is free for development and testing.
 

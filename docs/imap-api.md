@@ -1,5 +1,5 @@
 ---
-title: IMAP API - REST API Wrapper for IMAP Protocol
+title: IMAP API - REST Interface for IMAP Mailboxes
 sidebar_label: REST API Wrapper for IMAP Protocol
 description: Access any IMAP mailbox through a REST API. EmailEngine turns IMAP protocol operations into HTTP requests and pushes mailbox changes as webhooks.
 sidebar_position: 99

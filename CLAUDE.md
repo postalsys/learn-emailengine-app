@@ -13,7 +13,7 @@ This repository contains the **unified Docusaurus documentation site** for Email
 
 **✅ Production Ready** - All documentation has been unified and cleaned up. The site is ready for deployment.
 
-- **151 authored documentation files** covering all EmailEngine features
+- **152 authored documentation files** covering all EmailEngine features
 - **159 auto-generated API docs** from OpenAPI spec, plus an overview page
 - **~45,000 lines** of authored documentation
 - **Build status:** ✅ Passing (zero warnings after the 2026-12-28 review against v2.99.0)
@@ -149,7 +149,9 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    **Upgrading Docusaurus and the OpenAPI packages** (verified 2026-10-20 with Docusaurus 3.10.2, docusaurus-plugin-openapi-docs and docusaurus-theme-openapi-docs 5.2.0, React 19). The old rule against upgrading React and the OpenAPI theme is lifted, but an upgrade needs the following, and every one of them fails loudly or silently if missed:
    - `@docusaurus/faster` must be installed: since 3.10 the `future: { v4: true }` shortcut switches the Faster bundler on, and the build refuses to start without the package.
    - `markdown.mdx1Compat.headingIds: true` in `docusaurus.config.ts`: the v4 shortcut also switches the MDX 1 compatibility options off, and the explicit heading IDs (`## Title {#anchor}`) used across the docs then fail to compile.
-   - `patches/docusaurus-theme-openapi-docs+<version>.patch` (applied by the `postinstall` patch-package script) makes the theme prefill only REQUIRED parameters in the request panel and code samples. Theme 5.x prefills every parameter from its default or example, which put a fabricated `cursor`, defaults such as `quota=false` and an empty `x-ee-timeout:` header into every curl sample. When the theme version changes, re-create the patch (edit `node_modules/docusaurus-theme-openapi-docs/lib/theme/ApiItem/index.js`, then `npx patch-package docusaurus-theme-openapi-docs`) or patch-package fails the install.
+   - `patches/docusaurus-theme-openapi-docs+<version>.patch` (applied by the `postinstall` patch-package script) changes two things. When the theme version changes, re-create both by editing the files under `node_modules/docusaurus-theme-openapi-docs/lib/theme/` and running `npx patch-package docusaurus-theme-openapi-docs`, or patch-package fails the install:
+     - `ApiItem/index.js` prefills only REQUIRED parameters in the request panel and code samples. Theme 5.x prefills every parameter from its default or example, which put a fabricated `cursor`, defaults such as `quota=false` and an empty `x-ee-timeout:` header into every curl sample
+     - `ParamsDetails`, `RequestSchema` and `ResponseSchema` render on the server. The theme wraps them in `BrowserOnly`, so without the patch the HTML of an API page holds no parameter, body or response field, and most AI crawlers do not run JavaScript. Leave the `BrowserOnly` of `ApiItem` (the code sample panel) and `MethodEndpoint` alone: rendering those on the server throws "n is not iterable" while the page hydrates
    - Plugin 5.x writes each API page as an `.api.mdx` plus `ParamsDetails`, `RequestSchema` and `StatusCodes` JSON files; regenerate with `npx docusaurus clean-api-docs all && npx docusaurus gen-api-docs all` after a plugin upgrade and commit all of them.
    - Verify an upgrade by building, serving and comparing API pages against the live site with the same spec (`npm run update-swagger` first): every named schema property must still render, the response code, schema/example and code-sample language tabs must switch, and the browser console must stay clean.
 
@@ -168,7 +170,7 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    - Nothing is rendered during SSR, so the static build and the Algolia index stay free of a number that can go stale. That guarantee depends on the Algolia crawler not executing JavaScript, and its config lives in the Algolia dashboard rather than in this repo, so enabling `renderJavaScript` there would index a live price with no local signal
    - Find every page using it with `grep -rl '<Price' docs/`
    - The figure arrives from region.js already formatted; the plausibility band and the currency symbols live in `postalsys-web`, and a price failing the band means the key is simply absent. Never reintroduce a price range or a symbol map here
-   - Verify with `npm run verify-pricing` after deploying. It checks the live sites, not your working tree, so run it once the deploy has landed, and it needs a browser (`npx playwright install chromium`). It also covers the three emailengine.app pages that state a price, each of which carries its own verbatim copy of that site's inline currency script, and is the only check anywhere that would catch a syntax error in one of them
+   - Verify with `npm run verify-pricing` after deploying. It checks the live sites, not your working tree, so run it once the deploy has landed, and it needs a browser (`npx playwright install chromium`). It also covers the emailengine.app pages that state a price (home, `/pricing` and the two comparisons), each of which carries its own verbatim copy of that site's inline currency script, and is the only check anywhere that would catch a syntax error in one of them
 
 ## Quick Commands
 
@@ -212,7 +214,7 @@ docs/
 ├── index.md                 # Landing page
 ├── getting-started/         # 2 files - Introduction, quick start
 ├── installation/            # 6 files - Platform-specific install guides
-├── accounts/                # 20 files - Gmail, Outlook, OAuth2, service accounts, hosted auth
+├── accounts/                # 21 files - Gmail, Outlook, OAuth2, service accounts, hosted auth
 ├── sending/                 # 17 files - Basic sending, mail merge, threading, templates, SMTP server, gateways, deliverability/
 ├── receiving/               # 13 files - Messages, searching, attachments, web safe HTML, IDs, AI processing, IMAP proxy
 ├── calendars-contacts/      # 6 files  - Calendars and events, contacts, tasks, their webhooks, CalDAV/CardDAV accounts
@@ -239,7 +241,7 @@ static/
 
 1. **Blog Disabled** - All blog content has been elevated to unified documentation
 
-   - `docusaurus.config.ts` has `blog: false`
+   - `docusaurus.config.ts` has `blog: false`, so `/blog` is a 404. The blog is https://blog.emailengine.app/
    - Blog posts were merged into topic-based docs (e.g., OAuth2 setup, mail merge)
 
 2. **Auto-Generated Sidebars** - Structure comes from the file tree
@@ -314,6 +316,16 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
   - Docusaurus 3.10.2
   - OpenAPI plugin and theme
   - Build, start, serve scripts
+
+### Search Engines and AI Assistants
+
+- **Titles** get the suffix ` | EmailEngine Docs` (`title` in `docusaurus.config.ts`). Leave "EmailEngine" out of a page title unless the page is about the product itself. The words "email API" and "alternative" are for emailengine.app to rank for: comparison pages here have neutral titles and link to the page there
+- **Markdown copies.** `scripts/llms-txt-plugin.js` writes `<page>.md` beside every docs page, `llms.txt` (an index of those copies, API operations included) and `llms-full.txt`. Authored pages are their own source, with links made absolute; API operations are written from `sources/swagger.json` by `scripts/api-markdown.js`. `src/theme/DocItem/Metadata.tsx` names the copy in the head of the page. A new MDX component used in an authored page needs a rule in `plainMarkdown()`
+- **API descriptions.** `scripts/fix-api-frontmatter.js` shortens the front matter description of generated pages to plain text of at most 160 characters. It runs with `update-swagger`
+- **Breadcrumb data** comes from `src/theme/DocBreadcrumbs/StructuredData.tsx`, because the one of the theme links index pages with a trailing slash, which is a 404 here
+- **Sitemap** dates come from Git (`experimental_vcs: 'default-v1'`, see the comment in the config), so the deploy workflow checks out the full history
+- **IndexNow.** `scripts/indexnow.js` runs after a deploy and names the pages changed in the last two days to Bing. The key is the file `static/<key>.txt`
+- **Social card.** `static/img/social-card.png` is rendered from `scripts/social-card/card.html` with `node scripts/social-card/capture.js`
 
 ### Source Files
 

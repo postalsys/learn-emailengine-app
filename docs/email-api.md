@@ -1,5 +1,5 @@
 ---
-title: Email API - REST API for Email Integration
+title: Email API for Application Integration
 sidebar_label: REST API for Email Integration
 description: Add email functionality to your app with EmailEngine's REST API. Send emails, receive webhooks, manage mailboxes. Self-hosted, priced by plan rather than per mailbox.
 sidebar_position: 98

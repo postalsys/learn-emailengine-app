@@ -8,8 +8,9 @@ const imagesPlugin = require('./scripts/images-plugin.js');
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
 const config: Config = {
-  title: 'EmailEngine - Self-Hosted Email API',
-  tagline: 'Unified REST API for IMAP, SMTP, Gmail & Microsoft 365',
+  // Appended to every page title, so it is short: the page's own name has to fit in a search result
+  title: 'EmailEngine Docs',
+  tagline: 'Self-hosted API for the email, calendars and contacts in Gmail, Microsoft 365 and IMAP accounts',
   favicon: 'img/favicon.ico',
 
   // Plausible Analytics, loaded from a.emailengine.app rather than direct.
@@ -96,6 +97,9 @@ const config: Config = {
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
   future: {
     v4: true, // Improve compatibility with the upcoming Docusaurus v4
+    // The Git reader v4 defaults to looks files up by absolute path, while the sitemap plugin asks
+    // with a relative one, so with it no page gets a lastmod (Docusaurus 3.10.2)
+    experimental_vcs: 'default-v1',
   },
 
   // Set the production url of your site here
@@ -144,13 +148,14 @@ const config: Config = {
           // Sizes 2x screenshots correctly and links every image to its full-size file
           remarkPlugins: [imagesPlugin],
         },
-        blog: {
-          showReadingTime: true,
-          blogTitle: 'EmailEngine Blog',
-          blogDescription: 'Technical guides, tutorials, and updates about email API integration',
-          postsPerPage: 10,
-          blogSidebarTitle: 'Recent Posts',
-          blogSidebarCount: 5,
+        // The blog is https://blog.emailengine.app/
+        blog: false,
+        sitemap: {
+          // From git, so the deploy workflow checks out the full history
+          lastmod: 'date',
+          changefreq: null,
+          priority: null,
+          ignorePatterns: ['/search'],
         },
         theme: {
           customCss: './src/css/custom.css',
@@ -160,7 +165,7 @@ const config: Config = {
   ],
 
   plugins: [
-    // Writes build/llms.txt and build/llms-full.txt from the docs sidebar and page sources
+    // Writes a Markdown copy of every page (<page>.md), build/llms.txt and build/llms-full.txt
     './scripts/llms-txt-plugin.js',
     [
       'docusaurus-plugin-openapi-docs',
@@ -349,8 +354,8 @@ const config: Config = {
       {highlight: 'ruby', language: 'ruby', logoClass: 'ruby'},
       {highlight: 'powershell', language: 'powershell', logoClass: 'powershell'},
     ],
-    // Social card for sharing
-    image: 'img/logo.png',
+    // Social card for sharing, 1200x630. Rendered by scripts/social-card/capture.js
+    image: 'img/social-card.png',
     colorMode: {
       defaultMode: 'light',
       disableSwitch: true,

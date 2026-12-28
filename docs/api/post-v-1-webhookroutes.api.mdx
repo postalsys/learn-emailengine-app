@@ -1,7 +1,7 @@
 ---
 id: post-v-1-webhookroutes
 title: "Create webhook route"
-description: "Creates a custom webhook route: a target URL that receives the events its filter selects, beside the global webhook target. Filter and map scripts (`content`) are deprecated and stop running after 2027-07-01: the filter's `conditions` replace a filter script, its `fields` or `template` a map script. Scripts run with full server privileges, so only an unrestricted API token may set them. Every other token, MCP tokens included, uses the code-free `filter`, may target only https hosts listed in the `webhookRouteTargetHosts` setting, and can not change a route that runs scripts. A route created with an account-bound token is bound to that account."
+description: "Creates a custom webhook route: a target URL that receives the events its filter selects, beside the global webhook target."
 sidebar_label: "Create webhook route"
 hide_title: true
 hide_table_of_contents: true

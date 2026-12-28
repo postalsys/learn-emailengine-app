@@ -1,5 +1,5 @@
 ---
-title: What is EmailEngine? | Email API Introduction
+title: What is EmailEngine?
 sidebar_label: What is EmailEngine?
 description: EmailEngine is a self-hosted email API gateway. Learn how it provides unified REST API access to IMAP, SMTP, Gmail, and Microsoft 365 email accounts.
 sidebar_position: 0

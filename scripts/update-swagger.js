@@ -147,7 +147,7 @@ function regenerateDocs() {
     execSync('npm run docusaurus gen-api-docs all', { stdio: 'inherit' });
     const repaired = require('./fix-api-frontmatter').fixApiFrontMatter();
     if (repaired.length) {
-      console.log(`   Repaired front matter in ${repaired.length} page(s): ${repaired.join(', ')}`);
+      console.log(`   Fixed the front matter of ${repaired.length} page(s)`);
     }
     console.log('✅ API docs regenerated');
 
