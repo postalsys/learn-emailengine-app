@@ -86,11 +86,11 @@ const SETTLE_MS = 250;
 // to reuse the page in the failure scenarios.
 const PAGE_META = {
     '/docs': { authored: 'is priced by plan' },
-    '/docs/licensing': { authored: 'monthly or yearly subscription', sample: true, inTable: 1 },
-    '/docs/email-api': { authored: 'Business has no mailbox limit', inTable: 1 },
-    '/docs/getting-started/introduction': { authored: 'get a license key' },
-    '/docs/comparison/emailengine-vs-nylas': { authored: 'Business with no mailbox limit', sample: true, inTable: 2 },
-    '/docs/comparison/emailengine-vs-unipile': { authored: 'Business with no mailbox limit', inTable: 2 }
+    '/docs/licensing': { authored: 'Monthly or yearly subscription', sample: true, inTable: 1 },
+    '/docs/email-api': { authored: 'is priced by plan and not per mailbox' },
+    '/docs/getting-started/introduction': { authored: 'A license.' },
+    '/docs/comparison/emailengine-vs-nylas': { authored: 'Business has no mailbox limit', sample: true, inTable: 1 },
+    '/docs/comparison/emailengine-vs-unipile': { authored: 'Business has no mailbox limit', inTable: 1 }
 };
 
 // Third parties that have nothing to do with pricing. frame.js is matched
