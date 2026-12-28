@@ -23,4 +23,6 @@ module.exports = async ({ page, camera, api }) => {
     await camera.element('screenshots/ai-prompt-editor.png', '#prompt_settings', { settle: 1500 });
 
     await camera.content('screenshots/workers-page.png', { url: '/admin/internals', settle: 1500, maxHeight: 900 });
+    await camera.element('screenshots/admin-account-security.png', card('Sign-in methods'), { url: '/admin/account/security' });
+    await camera.element('screenshots/security-access-control.png', card('Access control'), { url: '/admin/config/security' });
 };

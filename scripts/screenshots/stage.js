@@ -196,11 +196,16 @@ async function startDav() {
     const port = Number(process.env.EE_DAV_PORT) || 5239;
     const users = path.join(dir, 'users');
     fs.writeFileSync(users, 'jane:demo\n');
+    // Python's HTTP server looks up the name of its own address when it starts, which takes over 30
+    // seconds on a Mac without reverse DNS for 127.0.0.1
+    const start = 'import socket; socket.getfqdn = lambda name="": name; from radicale.__main__ import run; run()';
+    const logFile = path.join(dir, 'log');
+    const log = fs.openSync(logFile, 'w');
     const child = spawn(
         python,
-        ['-m', 'radicale', '--server-hosts', `127.0.0.1:${port}`, '--auth-type', 'htpasswd', '--auth-htpasswd-filename', users,
+        ['-c', start, '--server-hosts', `127.0.0.1:${port}`, '--auth-type', 'htpasswd', '--auth-htpasswd-filename', users,
             '--auth-htpasswd-encryption', 'plain', '--storage-filesystem-folder', path.join(dir, 'data')],
-        { stdio: 'ignore' }
+        { stdio: ['ignore', log, log] }
     );
     const stop = () => {
         child.kill();
@@ -239,6 +244,7 @@ async function startDav() {
         await collection('Tasks', 'calendar', ['VTODO'], '#30a46c');
         await collection('Contacts', 'addressbook', []);
     } catch (err) {
+        console.error(fs.readFileSync(logFile, 'utf8'));
         stop();
         throw err;
     }
