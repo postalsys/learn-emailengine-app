@@ -9,7 +9,11 @@ module.exports = async context => {
     const { page, camera, api, mailboxes } = context;
     await camera.window('screenshots/dashboard.png', { url: '/admin' });
     await addFailingAccount(context);
-    await camera.open('/admin/accounts');
+    // the failing account is retried now and then, and is "Connecting" for that moment
+    await waitFor('the failed account in the list', async () => {
+        await camera.open('/admin/accounts');
+        return (await page.locator('main').innerText()).includes('Connection failed');
+    });
     await page.locator('.ee-bulk-select').nth(0).check();
     await page.locator('.ee-bulk-select').nth(2).check();
     // the footer would show behind the bar
@@ -19,8 +23,15 @@ module.exports = async context => {
 
     // Extra IMAP connections, for watching the Junk folder of a test mailbox
     await api('PUT', `/account/${ACCOUNTS.support.account}`, { subconnections: ['Junk'] });
-    await page.waitForTimeout(6000);
-    await camera.element('screenshots/account-subconnections.png', card('IMAP'), { url: `/admin/accounts/${ACCOUNTS.support.account}` });
+    await waitFor(
+        'the sub-connection to open',
+        async () => {
+            await camera.open(`/admin/accounts/${ACCOUNTS.support.account}`);
+            return /Subconnections[\s\S]*Junk\s+Connected/.test(await page.locator(card('IMAP')).innerText());
+        },
+        { interval: 2000 }
+    );
+    await camera.element('screenshots/account-subconnections.png', card('IMAP'));
 
     // The hosted form offers a button for each OAuth2 app, so two stub apps are registered for it
     const apps = [];

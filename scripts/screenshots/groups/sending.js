@@ -68,7 +68,7 @@ module.exports = async context => {
     await camera.element('screenshots/unsubscribe-page.png', 'main.ee-card', { url: pathname + search, margin: 40 });
 
     await camera.open('/admin/gateways/new');
-    for (const [field, value] of Object.entries({ name: 'Transactional relay', gateway: 'transactional', host: 'smtp.relay.example.com', port: '587', user: 'emailengine', pass: 'example-password' })) {
+    for (const [field, value] of Object.entries({ name: 'Transactional relay', gateway: 'transactional-relay', host: 'smtp.relay.example.com', port: '587', user: 'emailengine', pass: 'example-password' })) {
         await page.fill(`#${field}`, value);
     }
     await camera.content('screenshots/gateway-form.png');

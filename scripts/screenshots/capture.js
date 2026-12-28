@@ -29,11 +29,13 @@
  *   EE_HEADED     Set to 1 to watch the browser
  */
 
+const os = require('os');
+
 const { apiClient, login, openBrowser, sleep, startEmailEngine } = require('./lib');
 const stage = require('./stage');
 
 // first-run comes first: it needs the instance as it is before any of the demo data
-const GROUPS = ['accounts', 'oauth-apps', 'webhooks', 'configuration', 'mcp', 'calendars', 'sending'];
+const GROUPS = ['accounts', 'oauth-apps', 'webhooks', 'configuration', 'sending', 'calendars', 'mcp'];
 
 async function main() {
     const asked = process.argv.slice(2);
@@ -51,6 +53,9 @@ async function main() {
         cleanup.push(() => browser.close());
         const api = apiClient(instance.token);
         await login(page, instance.password);
+
+        // the license page names the machine the trial was started on
+        camera.replacements.push([os.hostname(), 'emailengine']);
 
         const context = { page, camera, api, sleep };
         if (wanted('first-run')) {
