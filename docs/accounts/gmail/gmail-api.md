@@ -224,4 +224,5 @@ For any other failure, read the account's state with [`GET /v1/account/{account}
 - [Gmail API Scopes Reference](./gmail-api-scopes) - what each mail level allows and how Google classifies it
 - [Gmail Pub/Sub Integration](./gmail-pubsub) - real-time change notifications
 - [Gmail over IMAP and SMTP](./gmail-imap) - the other Gmail connection
+- [Google's AI Rules and API Quotas](./google-ai-rules) - what changes for Gmail API accounts on 1 February and 1 April 2027
 - [Google Service Accounts](./google-service-accounts) - the Gmail API connection without per-user consent, for Workspace mailboxes

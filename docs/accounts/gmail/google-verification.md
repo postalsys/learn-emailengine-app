@@ -128,5 +128,6 @@ The assessment covers everything that handles the data: your own application, th
 - [Gmail API Scopes Reference](./gmail-api-scopes) - What each access level requests, and its classification
 - [Google Cloud Console Setup](./google-cloud-setup) - Where the audience, the scopes and the test users are set
 - [Google Service Accounts](./google-service-accounts) - Workspace mailboxes without user sign-in
+- [Google's AI Rules and API Quotas](./google-ai-rules) - The 2027 rules for tools driven by AI, and the Gmail API limits
 - [Compliance and Data Handling](/docs/deployment/compliance) - What EmailEngine stores and sends, for the questionnaire
 - [Security Best Practices](/docs/deployment/security) - Hardening an instance before an assessment

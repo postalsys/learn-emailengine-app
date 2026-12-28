@@ -446,3 +446,4 @@ The `POST /v1/chat/{account}` endpoint, the Document Store it drew its answers f
 - [Webhook routes](/docs/webhooks/webhook-routing#conditions) - The conditions the filter shares with webhook routes
 - [Webhooks overview](/docs/webhooks/overview) - Where the enriched payload arrives
 - [Compliance and data handling](/docs/deployment/compliance) - What leaves the instance when AI processing is on
+- [Google's AI Rules and API Quotas](/docs/accounts/gmail/google-ai-rules) - What Google requires from 1 February 2027 when AI reads the mail of Gmail API accounts

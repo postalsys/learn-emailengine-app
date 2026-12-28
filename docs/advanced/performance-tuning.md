@@ -186,7 +186,7 @@ These accounts hold no IMAP connection, but they still run on the account thread
 - **Gmail API** accounts learn about changes through [Cloud Pub/Sub](/docs/accounts/gmail/gmail-pubsub). When no notification arrives for an account within `EENGINE_GMAIL_FALLBACK_POLL_INTERVAL` (default 10 minutes), it checks for changes itself. Pub/Sub messages are pulled by every webhook worker, so `EENGINE_WORKERS_WEBHOOKS` also sets the number of pullers
 - **Microsoft Graph** accounts run a recovery pass every `EENGINE_OUTLOOK_FALLBACK_POLL_INTERVAL` (default `10m`) to catch messages whose change notification never arrived. A pass that finds nothing is one listing request, so 10,000 accounts on the default make about 17 Graph requests per second. See [Outlook and Microsoft 365](/docs/accounts/microsoft-365/outlook-365)
 
-A request the provider throttles is retried at most three times, honouring `Retry-After` up to 5 seconds per wait and 8 seconds in total; a provider that keeps throttling for longer makes the request fail.
+A request the provider throttles is retried at most three times, honouring `Retry-After` up to 5 seconds per wait and 8 seconds in total; a provider that keeps throttling for longer makes the request fail. [What EmailEngine Uses](/docs/accounts/gmail/google-ai-rules#what-emailengine-uses) lists how much of the Gmail API quota each operation takes.
 
 ## Reducing Per-Message Work
 

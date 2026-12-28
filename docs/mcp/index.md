@@ -103,6 +103,8 @@ Build a product feature on the REST API. Use MCP when the caller is a model that
 - **HTTPS for anything not on localhost.** MCP clients send a bearer token on every request, and hosted connectors will not accept a plain HTTP endpoint. Put EmailEngine behind [a TLS-terminating proxy](/docs/deployment/nginx-proxy).
 - **A Service URL** (**Configuration** > **General**) if you plan to use OAuth sign-in. The OAuth metadata has to publish a fixed public address, which a request-derived one cannot provide.
 
+Google has rules of its own for AI agents that work with Gmail API accounts, from 1 February 2027. See [Google's AI Rules and API Quotas](/docs/accounts/gmail/google-ai-rules).
+
 ## Enable the endpoint
 
 MCP is behind two switches, and both have to be on.
