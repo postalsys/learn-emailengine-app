@@ -55,9 +55,9 @@ A fresh installation needs nothing beyond a FIPS-enabled host. An instance that 
 Run the [encryption migration](/docs/deployment/encryption#rewriting-values-under-the-current-key-derivation) with the current secret while EmailEngine is stopped. It rewrites every value whose key was derived with scrypt, even though the secret does not change:
 
 ```bash
-export EENGINE_REDIS="redis://127.0.0.1:6379/8"
-export EENGINE_SECRET="current-secret"
-emailengine encrypt
+emailengine encrypt \
+  --dbs.redis="redis://127.0.0.1:6379/8" \
+  --service.secret="current-secret"
 ```
 
 Every rewritten record is reported, and a run that finds nothing to rewrite reports a zero in each count (`Updated 0/3 accounts`). Resolve any value the output [reports as not processed](/docs/deployment/encryption#check-the-output) before going on.

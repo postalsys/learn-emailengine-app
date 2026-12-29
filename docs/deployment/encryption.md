@@ -81,12 +81,12 @@ Only the prebuilt binaries read a `.env` file from the directory they are starte
 After you set the secret, new values are encrypted, and EmailEngine keeps reading the existing cleartext ones. Those stay in cleartext until they are saved again, which for a mailbox password may be never. Encrypt them with the `encrypt` command:
 
 1. Stop EmailEngine and [back up Redis](/docs/configuration/redis#backups)
-2. Run the command with the new secret in the environment, against the Redis database EmailEngine uses:
+2. Run the command with the new secret, against the Redis database EmailEngine uses:
 
    ```bash
-   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
-   export EENGINE_SECRET="your-generated-secret"
-   emailengine encrypt
+   emailengine encrypt \
+     --dbs.redis="redis://127.0.0.1:6379/8" \
+     --service.secret="your-generated-secret"
    ```
 
 3. Add the secret to the configuration of EmailEngine, and start it
@@ -96,10 +96,9 @@ Before v2.99.1 the command skipped the CalDAV and CardDAV passwords of [IMAP acc
 The command needs only a connection to Redis, so it can run on another machine. With Docker, start it from the image:
 
 ```bash
-docker run --rm \
-  -e EENGINE_REDIS="redis://redis-host:6379/8" \
-  -e EENGINE_SECRET="your-generated-secret" \
-  postalsys/emailengine:v2 node bin/emailengine.js encrypt
+docker run --rm postalsys/emailengine:v2 node bin/emailengine.js encrypt \
+  --dbs.redis="redis://redis-host:6379/8" \
+  --service.secret="your-generated-secret"
 ```
 
 For a source installation, run `node app/bin/emailengine.js encrypt`.
@@ -109,12 +108,13 @@ For a source installation, run `node app/bin/emailengine.js encrypt`.
 Change the secret when someone who should not know it might, or when a policy requires it.
 
 1. Stop EmailEngine and [back up Redis](/docs/configuration/redis#backups)
-2. Run `encrypt` with the new secret in the environment and the old one in `--decrypt`:
+2. Run `encrypt` with the new secret in `--service.secret` and the old one in `--decrypt`:
 
    ```bash
-   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
-   export EENGINE_SECRET="new-secret"
-   emailengine encrypt --decrypt="old-secret"
+   emailengine encrypt \
+     --dbs.redis="redis://127.0.0.1:6379/8" \
+     --service.secret="new-secret" \
+     --decrypt="old-secret"
    ```
 
    If some values were encrypted with another secret, for example after an unfinished change, repeat `--decrypt` for each old secret
@@ -126,7 +126,7 @@ Change the secret when someone who should not know it might, or when a policy re
 Before v2.99.1 the command skipped the CalDAV and CardDAV passwords of [IMAP accounts](/docs/calendars-contacts/caldav-carddav), so they stayed encrypted with the old secret. If you changed the secret on an earlier version while such accounts existed, upgrade and run the same command again with the old secret in `--decrypt`.
 
 :::warning[EENGINE_SECRET wins over --service.secret]
-The new secret can also be given with `--service.secret`, but `EENGINE_SECRET` takes precedence. If the variable still holds the old secret, in the shell or in a `.env` file, the command writes the values back with the old one.
+If `EENGINE_SECRET` still holds the old secret, in the shell, in a container or in a `.env` file, the command ignores `--service.secret` and writes the values back with the old one. Unset the variable first. `EENGINE_REDIS` takes precedence over `--dbs.redis` in the same way.
 :::
 
 ### Change the Secret in the Console
@@ -178,9 +178,9 @@ Run the command from the same EmailEngine version as the instance. Versions befo
 Since v2.82.0, EmailEngine derives the encryption key from the secret with PBKDF2. Earlier versions used scrypt. Existing values stay as they are, and EmailEngine reads both. To convert all of them at once, stop EmailEngine and run `encrypt` with the current secret and no `--decrypt`:
 
 ```bash
-export EENGINE_REDIS="redis://127.0.0.1:6379/8"
-export EENGINE_SECRET="current-secret"
-emailengine encrypt
+emailengine encrypt \
+  --dbs.redis="redis://127.0.0.1:6379/8" \
+  --service.secret="current-secret"
 ```
 
 This is needed before you move an instance to a host in [FIPS mode](/docs/deployment/fips-mode), where scrypt is not available.
@@ -194,12 +194,14 @@ An earlier version does not recognize the new format and would use the encrypted
 This writes every secret back in cleartext, for example to move data to a test instance.
 
 1. Stop EmailEngine
-2. Run `encrypt` with the old secret, and without a new one. `EENGINE_SECRET` must not be set, neither in the shell nor in a `.env` file:
+2. Run `encrypt` with the old secret, and an empty new one. `EENGINE_SECRET` must not be set, neither in the shell nor in a `.env` file:
 
    ```bash
    unset EENGINE_SECRET
-   export EENGINE_REDIS="redis://127.0.0.1:6379/8"
-   emailengine encrypt --decrypt="old-secret"
+   emailengine encrypt \
+     --dbs.redis="redis://127.0.0.1:6379/8" \
+     --service.secret="" \
+     --decrypt="old-secret"
    ```
 
 3. Remove the secret from the configuration of EmailEngine, and start it

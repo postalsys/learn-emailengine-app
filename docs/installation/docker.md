@@ -113,7 +113,7 @@ EENGINE_SECRET=your-generated-secret
 REDIS_PASSWORD=your-redis-password
 EENGINE_REDIS=redis://:your-redis-password@redis:6379/2
 
-EMAILENGINE_VERSION=v2.100.0
+EMAILENGINE_VERSION=v2.100.1
 EENGINE_WORKERS=8
 
 # The proxy in front of EmailEngine, here the gateway of the Compose network
@@ -176,7 +176,7 @@ Every release publishes the first four tags. The master branch publishes `edge`.
 
 | Tag | Points at | Use it when |
 |-----|-----------|-------------|
-| `v2.100.0` | One release | The version changes only when you change it. Recommended for production |
+| `v2.100.1` | One release | The version changes only when you change it. Recommended for production |
 | `v2.99` | The newest patch of that minor version | You want patch releases without minor upgrades |
 | `v2` | The newest v2 release | You want every release |
 | `latest` | The newest release, today the same as `v2` | Evaluation. It will move to the next major version |

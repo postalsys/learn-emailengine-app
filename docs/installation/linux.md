@@ -41,7 +41,7 @@ Replace `emailengine.example.com` with the hostname EmailEngine will be served o
 To install a specific version, add it as the second argument, with or without the leading `v`:
 
 ```bash
-sudo ./install.sh emailengine.example.com 2.100.0
+sudo ./install.sh emailengine.example.com 2.100.1
 ```
 
 The script finishes when `https://emailengine.example.com` answers, or after waiting 60 seconds for it. It saves the generated Redis password and `EENGINE_SECRET` in `/root/emailengine-credentials.txt`; copy them to a safe place.
@@ -73,7 +73,7 @@ To move to a specific version, or to repair an installation that does not start,
 
 ```bash
 wget https://go.emailengine.app -O install.sh
-sudo bash install.sh emailengine.example.com 2.100.0
+sudo bash install.sh emailengine.example.com 2.100.1
 ```
 
 :::danger[Do not reuse an old copy of install.sh]
@@ -140,7 +140,7 @@ rm emailengine emailengine.tar.gz
 emailengine --version
 ```
 
-For a specific version, download `https://go.emailengine.app/download/v2.100.0/emailengine.tar.gz` instead. [Verifying a Download](/docs/installation#verifying-a-download) shows how to check the archive.
+For a specific version, download `https://go.emailengine.app/download/v2.100.1/emailengine.tar.gz` instead. [Verifying a Download](/docs/installation#verifying-a-download) shows how to check the archive.
 
 ### Step 3: Start It Once
 

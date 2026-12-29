@@ -24,7 +24,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 
 | Aspect | Details |
 |--------|---------|
-| Reference version | EmailEngine 2.100.0 (the OpenAPI spec this page is checked against) |
+| Reference version | EmailEngine 2.100.1 (the OpenAPI spec this page is checked against) |
 | API Style | RESTful JSON |
 | Authentication | Bearer token (`Authorization: Bearer TOKEN`) |
 | Base URL | `https://emailengine.example.com/v1` (a fresh local install listens on `http://127.0.0.1:3000`) |

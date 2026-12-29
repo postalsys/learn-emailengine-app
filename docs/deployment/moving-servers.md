@@ -58,7 +58,7 @@ Access tokens    1
 Exported to /home/user/backup.eedata, encrypted with the passphrase
 ```
 
-It needs `EENGINE_REDIS` and `EENGINE_SECRET` of the old server. With Docker, write the file to `/tmp` in the container and [copy it out](/docs/configuration/console#files-in-a-container).
+It needs the Redis URL and the encryption secret of the old server. Give them with `--dbs.redis` and `--service.secret` where the environment does not have them. With Docker, write the file to `/tmp` in the container and [copy it out](/docs/configuration/console#files-in-a-container).
 
 ### 3. Stop the Old Server
 

@@ -120,7 +120,7 @@
   },
   "info": {
     "title": "EmailEngine API",
-    "version": "2.100.0",
+    "version": "2.100.1",
     "contact": {
       "name": "EmailEngine Support",
       "url": "https://emailengine.app/support",
@@ -15925,7 +15925,7 @@
           "version": {
             "type": "string",
             "description": "EmailEngine version number",
-            "example": "2.100.0"
+            "example": "2.100.1"
           },
           "license": {
             "type": "string",

@@ -16,7 +16,7 @@ This repository contains the **unified Docusaurus documentation site** for Email
 - **158 authored documentation files** covering all EmailEngine features
 - **159 auto-generated API docs** from OpenAPI spec, plus an overview page
 - **~45,000 lines** of authored documentation
-- **Build status:** ✅ Passing (zero warnings, checked 2026-12-29 against v2.100.0)
+- **Build status:** ✅ Passing (zero warnings, checked 2026-12-29 against v2.100.1)
 
 ## Editorial Model: MDN
 
@@ -269,10 +269,10 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 | File                          | Short URL (Latest)                             | Versioned URL Format                                            | Full GitHub URL                                                                       |
 | ----------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.100.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
-| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.100.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
-| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.100.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
-| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.100.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
+| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.100.1/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
+| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.100.1/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
+| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.100.1/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
+| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.100.1/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
 
 **Download URL Formats:**
 
@@ -284,7 +284,7 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 2. **Specific version (when version pinning is needed):**
    - Format: `https://go.emailengine.app/download/vX.X.X/<filename>`
-   - Example: `https://go.emailengine.app/download/v2.100.0/emailengine.exe`
+   - Example: `https://go.emailengine.app/download/v2.100.1/emailengine.exe`
    - Downloads a specific release version
 
 **Important Notes:**
@@ -336,7 +336,7 @@ The `sources/` directory contains original reference materials used to create th
 
 - **`sources/swagger.json`** - EmailEngine OpenAPI 3.0.0 specification (auto-updated on build)
 
-  - Published spec (2.100.0): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
+  - Published spec (2.100.1): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
   - Auto-downloaded from https://go.emailengine.app/swagger.json during build
   - Used to generate `docs/api/` content (one file per endpoint)
   - Documented for end users in `docs/api-reference/openapi-spec.md`
@@ -384,7 +384,7 @@ The EmailEngine application source code is located at `../emailengine` and can b
 ```
 ../emailengine/
 ├── server.js                 # Main server entry point (110KB - core application)
-├── package.json              # Application metadata (v2.100.0)
+├── package.json              # Application metadata (v2.100.1)
 ├── lib/                      # Core library modules
 │   ├── account.js           # Account management logic (106KB)
 │   ├── schemas.js           # API validation schemas (78KB)
@@ -488,7 +488,7 @@ When documenting EmailEngine features:
 
 ### Important Notes
 
-- The source code is actively developed - check version in `package.json` (currently v2.100.0)
+- The source code is actively developed - check version in `package.json` (currently v2.100.1)
 - OpenAPI spec is generated from this codebase - available at https://go.emailengine.app/swagger.json
 - Web UI templates in `views/` use Handlebars templating
 - Background workers use Bull queues (BullMQ) for job processing
@@ -782,5 +782,5 @@ This documentation was created by:
 
 **Last Updated:** December 29, 2026
 **Docusaurus Version:** 3.10.2
-**EmailEngine API Version:** 2.100.0
+**EmailEngine API Version:** 2.100.1
 **Status:** Production Ready

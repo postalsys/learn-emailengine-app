@@ -19,7 +19,7 @@ The command prints the password it stored, without a trailing newline:
 secretvalue
 ```
 
-On Linux, macOS and WSL, the [terminal console](/docs/configuration/console) (since v2.100.0) does the same with **Reset admin password**:
+The [terminal console](/docs/configuration/console) (since v2.100.0, on Windows since v2.100.1) does the same with **Reset admin password**:
 
 ![The Reset the Admin Password dialog, with fields for the new password and a list of what else the reset does](/img/screenshots/console/reset-password.png)
 

@@ -19,7 +19,7 @@ The console needs only the Redis URL, and the encryption secret for the actions 
 
 ## Open the Console
 
-The console runs on Linux, macOS and WSL, in an interactive terminal. On Windows itself it exits with an error; the [other commands](/docs/configuration/cli) work there.
+The console needs an interactive terminal. On Windows it runs since v2.100.1, in Windows Terminal and in the classic console window; v2.100.0 exits with an error there.
 
 | Installation | Command |
 |--------------|---------|
@@ -28,17 +28,24 @@ The console runs on Linux, macOS and WSL, in an interactive terminal. On Windows
 | Docker Compose | `docker compose exec emailengine node bin/emailengine.js console` |
 | Docker | `docker exec -it <container> node bin/emailengine.js console` |
 | Kubernetes | `kubectl exec -it -n emailengine deployment/emailengine -- node bin/emailengine.js console` |
+| Windows | `.\emailengine.exe console` in the [directory of the executable](/docs/installation/windows#step-2-download-emailengine) |
 | Source | `node bin/emailengine.js console` in the application directory |
 
-Start it with the same `EENGINE_REDIS` and `EENGINE_SECRET` as the server. In a container, both are set already. With the installer, they are in `/etc/emailengine.env`, which the command in the table loads.
+It needs the Redis URL and the encryption secret of the server. In a container, both are set already. With the installer, they are in `/etc/emailengine.env`, which the command in the table loads. On Windows, the console reads them from the `.env` file in the directory it is started in. Otherwise, give them as options:
+
+```bash
+emailengine console --dbs.redis="redis://127.0.0.1:6379/8" --service.secret="your-secret"
+```
 
 The top right corner shows the address of the Redis database, in purple if it is on another machine, and whether EmailEngine is running on it. To work on another database, start the console with its address:
 
 ```bash
-EENGINE_REDIS="redis://10.0.0.5:6379/8" emailengine console
+emailengine console --dbs.redis="redis://10.0.0.5:6379/8"
 ```
 
-**No EmailEngine Data Found** means that no EmailEngine has used this database so far. Unless the server is new, the address or the database number at its end is wrong, or the server uses an `EENGINE_REDIS_PREFIX` that the console was started without.
+The variables `EENGINE_REDIS`, `REDIS_URL` and `EENGINE_SECRET` take precedence over these options. Unset them first where they are set. Since v2.100.1, the console says so next to the commands it suggests.
+
+**No EmailEngine Data Found** (**no data** in the corner in v2.100.0) means that no EmailEngine has used this database so far. Unless the server is new, the address or the database number at its end is wrong, or the server uses an `EENGINE_REDIS_PREFIX` that the console was started without.
 
 If the secret is missing or is not the one the server uses, the console asks for it when an action needs it, and keeps it until you close the console.
 
@@ -71,7 +78,7 @@ An action that cannot be undone asks you to type a word first:
 | **Turn off two-factor** | Lets the admin sign in with the password alone. The password and the passkeys stay | Can keep running | `password --disable-2fa` |
 | **End all sessions** | Signs everybody out of the admin interface, single sign-on sessions included. Access tokens keep working | Can keep running | `password --end-sessions` |
 | **Change the secret** | Encrypts all stored credentials with a new secret, or for the first time. See [Secret Encryption](/docs/deployment/encryption#change-the-secret-in-the-console) | Stop it first | [`encrypt`](/docs/configuration/cli#encrypt-command) |
-| **Remove the secret** | Stores all credentials in cleartext, so that EmailEngine can run without `EENGINE_SECRET` | Stop it first | `encrypt --decrypt` |
+| **Remove the secret** | Stores all credentials in cleartext, so that EmailEngine can run without a secret | Stop it first | `encrypt --decrypt` |
 | **Export** | Writes accounts, settings and credentials to a file, or only the records you choose. See [Moving to Another Server](/docs/deployment/moving-servers) | Can keep running | [`export --file`](/docs/configuration/cli#export-file) |
 | **Import an export** | Compares an export file with this server, and adds what you choose | Restart it afterwards | [`import`](/docs/configuration/cli#import) |
 | **Start paused accounts** | Lists the [paused accounts](/docs/accounts/managing-accounts#pausing-accounts), and starts one or all of them | Can keep running | [`accounts start`](/docs/configuration/cli#accounts) |
