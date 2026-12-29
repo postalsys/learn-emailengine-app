@@ -377,7 +377,7 @@ Returns `{ threadId, total, messages }`, oldest first, with each message in the 
 
 #### Short message entries
 
-The three listing tools return each message with only `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, the first five `to` addresses, and the `id`, `filename` and `contentType` of each attachment. It is the REST `compact=true` form, described on the [Messages API](/docs/api-reference/messages-api#compact-entries) page. Before v2.92.0 the tools returned the full listing entry. `get_message` returns everything else.
+The three listing tools return each message with only `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels`, `hasAttachments` and `preview`, and the first five `to` and `cc` addresses. It is the REST `compact=true` form, described on the [Messages API](/docs/api-reference/messages-api#compact-entries) page, without `flags` and with fewer recipients. `get_message` returns everything else, the attachments included. Before v2.100.0 an entry listed the attachments and had no `cc`, and before v2.92.0 the tools returned the full listing entry.
 
 #### `get_message`
 
@@ -803,6 +803,7 @@ Modern-revision clients can also subscribe to an account resource and be notifie
 | v2.93.0 | `get_message_invitations`, `respond_to_invitation` and the calendar, contacts and tasks tools |
 | v2.97.0 | Message bodies are Markdown instead of HTML, and `newContentOnly` leaves out quoted history and signatures. The webhook route test can send a sample of a real event |
 | v2.99.0 | `get_instance_health`, `list_queued_webhooks`, `test_webhook_target`, `set_webhook_target`, `check_webhook_route` and `check_ai_filter` |
+| v2.100.0 | The [short form](#short-message-entries) says `hasAttachments` instead of listing the attachments, and has the first `cc` addresses. Listing a Gmail API account costs about a third of the quota it did |
 
 ## See Also
 

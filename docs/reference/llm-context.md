@@ -48,7 +48,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 | **Resume account** | `PUT /v1/account/{account}/resume` | No body. Lifts the switch-off after repeated authentication failures and reconnects; `409` `NotSwitchedOff` when there is none (since 2.85.0) |
 | **Send email** | `POST /v1/account/{account}/submit` | `to`, `subject`, `text`/`html` |
 | **Send stored draft** | `POST /v1/account/{account}/message/{message}/submit` | optional delivery options |
-| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize`, `compact` (short entries, since 2.92.0) |
+| **List messages** | `GET /v1/account/{account}/messages` | `path`, `page`, `pageSize` (Gmail API accounts return at most 50 per page, 200 with `compact`), `compact` (short entries, since 2.92.0; `hasAttachments` instead of the attachment list since 2.100.0, a third of the Gmail API quota) |
 | **Get message** | `GET /v1/account/{account}/message/{message}` | `textType` (`plain`, `html`, `*`, and since 2.97.0 `markdown`: one Markdown rendering in `text.markdown`), `webSafeHtml` (sanitized HTML; turns on `preProcessHtml` and `embedAttachedImages` unless `embedAttachedImages=false`), `newContentOnly` (drops quoted history and signatures from the rendered body, since 2.97.0) |
 | **Get message text** | `GET /v1/account/{account}/text/{text}` | `textType`, `maxBytes`, `webSafeHtml` (returns a single sanitized HTML rendering), `newContentOnly` |
 | **Search messages** | `POST /v1/account/{account}/search` | `path` query parameter (required), `search` object in the body, `compact` query parameter (since 2.92.0) |

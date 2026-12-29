@@ -29,6 +29,8 @@ The **full** indexer stores the UID, flags, modification sequence and date of ev
 
 The **fast** indexer stores only the UID that the next new message in a folder will get. Every message with that UID or a higher one is new. Notifications about deleted and changed messages are ignored, because there is nothing stored to compare them with.
 
+From v2.67.1 to v2.99.1 the fast indexer sent `messageNew` twice for a message that arrived while EmailEngine was connected: on arrival, and again with the next message in the folder or after a reconnect. The second event has the same `id`, and `seemsLikeNew` is `false`. This is fixed in v2.100.0.
+
 ## Setting the Indexer
 
 ### Global Default

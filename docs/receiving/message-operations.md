@@ -102,11 +102,11 @@ The entry from the example above becomes:
   "from": { "name": "John Doe", "address": "john@example.com" },
   "labels": ["\\Inbox"],
   "to": [{ "name": "Jane Smith", "address": "jane@company.com" }],
-  "attachments": [{ "id": "AAAAAgAAAeEBAAAAAQAAAeE", "filename": "agenda.pdf", "contentType": "application/pdf" }]
+  "hasAttachments": true
 }
 ```
 
-The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, each only when the full entry has it, plus the first five `to` addresses and the `id`, `filename` and `contentType` of each attachment. Everything else, such as `flags`, `cc`, `size`, `uid`, `messageId`, `inReplyTo` and the `text` ids, is left out. The [search](/docs/receiving/searching) and [conversation](/docs/sending/threading/searching-threads) endpoints take the same parameter.
+The kept fields are `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `to`, `cc`, `flags`, `unseen`, `flagged`, `answered`, `draft`, `labels`, `hasAttachments` and `preview`, each only when the full entry has it. Everything else, such as the attachment list, `size`, `uid`, `messageId`, `inReplyTo` and the `text` ids, is left out. [Compact entries](/docs/api-reference/messages-api#compact-entries) says what `hasAttachments` counts, and what changed in v2.100.0. The [search](/docs/receiving/searching) and [conversation](/docs/sending/threading/searching-threads) endpoints take the same parameter.
 
 ### Pagination
 

@@ -106,6 +106,8 @@ The cost of each method is Google's. The number of requests is what EmailEngine 
 | Read a message | `messages.get` in full | 60 |
 | Download an attachment | `messages.attachments.get` | 20 |
 | List messages | `messages.list`, then `messages.get` in full for each message | 5, and 60 for each message |
+| List messages with [`compact=true`](/docs/api-reference/messages-api#compact-entries), since v2.100.0 | `messages.list` twice, then `messages.get` without the body for each message | 10, and 20 for each message |
+| Read a [conversation](/docs/sending/threading/searching-threads#get-a-whole-conversation) | `threads.get` in full | 120, however long it is |
 | Send a message | `messages.send`, then `messages.get` for the final Message-ID | 120 |
 | Change the flags or labels of a message | `messages.modify` | 5 |
 | Move a message to trash | `messages.trash` | 20 |
@@ -113,11 +115,14 @@ The cost of each method is Google's. The number of requests is what EmailEngine 
 
 These are the usual minimums. Attachments added to webhooks, for example, cost an extra request each. A [send-only account](./gmail-api-scopes#send-only-accounts) cannot read the sent message back, so sending costs it 100 units.
 
-Listing is what reaches the limit of a mailbox first. A page of 20 messages costs about 1,205 units, so a mailbox can list 4 such pages in a minute. To use less:
+Listing is what reaches the limit of a mailbox first. A page of 20 messages costs 1,205 units in full and 410 with `compact=true`, so a mailbox can list 4 full or 14 compact pages of that size in a minute. To use less:
 
+- List with `compact=true`. Such an entry says whether a message has attachments, but does not list them.
 - React to [webhooks](/docs/webhooks/overview) instead of listing folders on a schedule.
 - Keep `pageSize` small, and store what you have already read.
 - Spread out jobs that go through a whole mailbox.
+
+Since v2.100.0 a page of a Gmail API account holds at most 50 messages, or 200 with `compact=true`, whatever `pageSize` asks for, so one page cannot use up the minute. Continue with `nextPageCursor`. The [MCP listing tools](/docs/mcp/tools#short-message-entries) and the message browser of the admin interface use compact listings.
 
 ### When a Limit Is Reached
 

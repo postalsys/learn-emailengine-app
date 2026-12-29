@@ -116,6 +116,7 @@ A listing entry and the message details share one shape; the details add the hea
 | `relatedMessageId` | string | The `Message-ID` of the message that bounced. Set together with `isBounce` |
 | `otp` | object | The one-time passcode of an `OTP-Token` header: `code`, `origin` and `authenticated`. Present when the message carries exactly one valid header. Message details only. Experimental, see [One-Time Passcodes](#one-time-passcodes). Since 2.87.0 |
 | `attachments` | array | Attachment metadata |
+| `hasAttachments` | boolean | Whether files are attached. In listings, searches and conversations only, see [Compact entries](#compact-entries). Since v2.100.0 |
 
 Releases before 2.81.2 attached a `bounces` array to messages an IMAP account had sent, listing the bounces EmailEngine had matched to them. The array and the store behind it were removed in 2.81.2; a bounce is reported once, as a [`messageBounce`](/docs/webhooks/messagebounce) webhook, and the bounce message itself carries `isBounce`. [Message IDs Explained](/docs/receiving/ids-explained) covers how `id`, `uid`, `emailId` and `messageId` relate.
 
@@ -215,18 +216,22 @@ Both answer the same shape, newest first:
 }
 ```
 
-Paging takes `pageSize` (default 20, maximum 1000) and either `cursor`, from `nextPageCursor` or `prevPageCursor`, or a zero-based `page`. `cursor` works on every account type and is the only way to page a Gmail API account, which rejects a `page` above 0 with 400 (`InvalidInput`); when both are sent the cursor wins. `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for MS Graph accounts. On MS Graph, `useOutlookSearch=true` runs the query through Graph's `$search` instead of `$filter`, which reaches more fields but returns at most 1,000 results, in relevance order, with no total.
+Paging takes `pageSize` (default 20, maximum 1000; since v2.100.0 a Gmail API account returns at most 50 entries per page, or 200 with `compact=true`, because Google [limits what a mailbox can read in a minute](/docs/accounts/gmail/google-ai-rules#the-quotas)) and either `cursor`, from `nextPageCursor` or `prevPageCursor`, or a zero-based `page`. `cursor` works on every account type and is the only way to page a Gmail API account, which rejects a `page` above 0 with 400 (`InvalidInput`); when both are sent the cursor wins. `total` and `pages` are exact for IMAP accounts, approximate for Gmail API accounts, and can be missing for MS Graph accounts. On MS Graph, `useOutlookSearch=true` runs the query through Graph's `$search` instead of `$filter`, which reaches more fields but returns at most 1,000 results, in relevance order, with no total.
 
 ### Compact entries
 
-Since v2.92.0 the listing and the search endpoint take a `compact` query parameter (boolean, default `false`). With `compact=true` each entry of `messages` is cut down to the fields a reader needs to pick a message: `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `unseen`, `flagged`, `answered`, `draft`, `labels` and `preview`, plus `to` limited to its first five addresses and `attachments` limited to the `id`, `filename` and `contentType` of each. A field the full entry does not carry is not added. The paging fields (`total`, `page`, `pages`, the cursors) are unchanged, and so is the shape on every account type, because the short form is cut from the listing EmailEngine has already built.
+Since v2.92.0 the listing and the search endpoint take a `compact` query parameter (boolean, default `false`). With `compact=true` each entry of `messages` is cut down to the fields a reader needs to pick a message: `id`, `emailId`, `threadId`, `path`, `date`, `subject`, `from`, `to`, `cc`, `flags`, `unseen`, `flagged`, `answered`, `draft`, `labels`, `hasAttachments` and `preview`. A field the full entry does not carry is not added. The paging fields (`total`, `page`, `pages`, the cursors) are unchanged, and the shape is the same on every account type.
+
+`hasAttachments` says whether the message has files attached; the message details list them. Images shown inside the text do not count, except that a compact listing of a Gmail API account can count one. It is left out when Gmail did not answer. Full entries carry it as well, next to `attachments`.
+
+Since v2.100.0 the short form also costs less to produce. For Gmail API accounts it takes [about a third of the quota](/docs/accounts/gmail/google-ai-rules#what-emailengine-uses) of the full listing, and for MS Graph accounts EmailEngine no longer downloads the message bodies. Before v2.100.0 a compact entry had `attachments`, with the `id`, `filename` and `contentType` of each, instead of `hasAttachments`; it had no `cc` or `flags`, and at most five `to` addresses.
 
 ```bash
 curl "https://emailengine.example.com/v1/account/example/messages?path=INBOX&pageSize=20&compact=true" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-The MCP tools `list_messages`, `search_messages` and `get_thread` always ask for the short form. Use `GET /v1/account/{account}/message/{message}` for everything an entry leaves out.
+The MCP tools `list_messages`, `search_messages` and `get_thread` always ask for the short form, with fewer recipients and without `flags`. Use `GET /v1/account/{account}/message/{message}` for everything an entry leaves out.
 
 ### Conversations
 
