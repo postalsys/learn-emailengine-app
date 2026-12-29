@@ -180,7 +180,7 @@ curl "https://emailengine.example.com/v1/stats" \
 
 ```json
 {
-  "version": "2.99.0",
+  "version": "2.100.0",
   "license": "LICENSE_EMAILENGINE",
   "accounts": 15,
   "node": "24.24.0",
@@ -394,7 +394,7 @@ Since v2.79.1 the gauges are read from BullMQ's own counters. A queue whose coun
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `license_days_remaining` | Gauge | none | Days until the license expires. `-1` for a lifetime license or a subscription license without a fixed expiry, `0` when no license is active |
-| `emailengine_config` | Gauge | `version`, `config` | Always `1` for the `version` series (`version="v2.99.0"`). The `config` series carry the values of `uvThreadpoolSize`, `workersImap`, `workersWebhooks` and `workersSubmission` |
+| `emailengine_config` | Gauge | `version`, `config` | Always `1` for the `version` series (`version="v2.100.0"`). The `config` series carry the values of `uvThreadpoolSize`, `workersImap`, `workersWebhooks` and `workersSubmission` |
 
 #### Redis Metrics
 

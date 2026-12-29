@@ -19,6 +19,10 @@ The command prints the password it stored, without a trailing newline:
 secretvalue
 ```
 
+On Linux, macOS and WSL, the [terminal console](/docs/configuration/console) (since v2.100.0) does the same with **Reset admin password**:
+
+![The Reset the Admin Password dialog, with fields for the new password and a list of what else the reset does](/img/screenshots/console/reset-password.png)
+
 The password is hashed with PBKDF2-SHA256 (600,000 iterations) before it is written; the plaintext is never stored.
 
 ## Options
@@ -27,6 +31,8 @@ The password is hashed with PBKDF2-SHA256 (600,000 iterations) before it is writ
 |--------|--------|
 | `-p`, `--password` | The password to set. Must be at least 8 characters, otherwise the command exits with `Password must be at least 8 characters` |
 | `--hash`, `-r` | Print the PBKDF2 hash, base64url-encoded, instead of the plaintext password. This is the value [`EENGINE_PREPARED_PASSWORD`](/docs/configuration/environment-variables#prepared-configuration) expects. The password is still written to Redis, so point the command at a scratch database if you only want the hash |
+| `--disable-2fa` | [Turn off two-factor authentication](#recovering-from-a-lost-second-factor) and keep the password. Since v2.100.0 |
+| `--end-sessions` | End every admin session and keep the password, the second factor and the passkeys. Since v2.100.0 |
 | `--dbs.redis` | The Redis URL of the instance to update. Required unless the environment already provides it |
 
 Omit `-p` and a random password (32 hexadecimal characters) is generated and printed. That is the usual choice when you only need to regain access and will change the password again from the interface.
@@ -45,13 +51,21 @@ The `emailengine` binary only needs to reach the Redis server, so you can run th
 
 ## Recovering From a Lost Second Factor
 
-Resetting the password is also the way back in when the second factor is gone, because the reset clears it:
+If you still know the password, turn off only the second factor (since v2.100.0). The passkeys and the open sessions stay:
+
+```bash
+emailengine password --disable-2fa --dbs.redis="redis://127.0.0.1:6379/8"
+```
+
+Resetting the password clears the second factor as well:
 
 - Two-factor authentication is turned off
 - Every registered passkey for the account is deleted
 - Every admin session is ended, so anyone signed in has to sign in again
 
 All three happen unconditionally, even when you already know the password. If you only want to rotate the password and keep 2FA, change it from the admin interface instead.
+
+If somebody else might be signed in, `emailengine password --end-sessions` signs everybody out and changes nothing else. Whoever knows the password can sign in again, so reset it if it might be known.
 
 The account name is left as it was, defaulting to `admin` if none was set.
 

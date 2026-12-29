@@ -24,7 +24,7 @@ Since 2.93.0 it also serves the calendars, contacts and tasks of those accounts 
 
 | Aspect | Details |
 |--------|---------|
-| Reference version | EmailEngine 2.99.0 (the OpenAPI spec this page is checked against) |
+| Reference version | EmailEngine 2.100.0 (the OpenAPI spec this page is checked against) |
 | API Style | RESTful JSON |
 | Authentication | Bearer token (`Authorization: Bearer TOKEN`) |
 | Base URL | `https://emailengine.example.com/v1` (a fresh local install listens on `http://127.0.0.1:3000`) |
@@ -871,7 +871,7 @@ The `type` field in an account response is derived, not stored. A Microsoft 365 
 | `disconnected` | Connection lost | Will auto-reconnect |
 | `authenticationError` | Credentials rejected | Update credentials or re-authorize |
 | `connectError` | Network/server error | Check connectivity |
-| `paused` | Syncing paused through the API | Resume syncing |
+| `paused` | Paused by the operator on the server, for example after an import (since 2.100.0), or a flush is running | The operator runs `emailengine accounts start`; there is no API request for it |
 | `unset` | Not syncing: no IMAP or OAuth2 configuration is set, or syncing was switched off, by the operator (`imap.disabled`) or automatically after repeated authentication failures (`authFailureDisabledAt` is set) | Finish setup, or supply working credentials to lift an automatic switch-off |
 
 ## Account Object
@@ -966,6 +966,7 @@ Since 2.79.4 both re-authorization through the hosted form and `PUT /v1/account/
 | `AuthenticationFails` | 503, the account's credentials are rejected |
 | `ConnectionError` | 503, the mail server cannot be reached |
 | `NotSyncing` | 503, syncing is switched off for the account (state `unset`) |
+| `AccountPaused` | 503, the operator paused the account on the server; submissions are refused too (since 2.100.0) |
 | `IMAPUnavailable` | 503, the account's IMAP connection is not up right now |
 | `Timeout` | 504, a worker thread did not answer in time |
 

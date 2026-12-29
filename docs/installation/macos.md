@@ -37,7 +37,7 @@ emailengine --version
 
 The package installs one file, `/usr/local/bin/emailengine`, and asks for an administrator password because that directory belongs to root. It creates no configuration and no launch agent.
 
-For a specific version, download `https://go.emailengine.app/download/v2.99.0/emailengine-arm.pkg`. Under a version number, the Apple Silicon package is named `emailengine-arm.pkg`.
+For a specific version, download `https://go.emailengine.app/download/v2.100.0/emailengine-arm.pkg`. Under a version number, the Apple Silicon package is named `emailengine-arm.pkg`.
 
 The package is signed and notarized, so macOS opens it without a warning. To check that yourself:
 

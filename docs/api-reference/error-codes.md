@@ -279,7 +279,8 @@ The account is not in a state that can serve the request. The body carries the a
 | `AuthenticationFails` | `authenticationError` | The credentials are rejected. Update them or re-authorize |
 | `ConnectionError` | `connectError` | The mail server cannot be reached. Check the host, port and network |
 | `NotSyncing` | `unset` | Syncing is switched off, by the operator or by the [authentication-failure safety net](/docs/configuration/environment-variables#max-imap-auth-failure-time). Check `authFailureDisabledAt` on the account |
-| `NoAvailable` | other | The account is disconnected or paused |
+| `AccountPaused` | `paused` | The account was [paused on the server](/docs/accounts/managing-accounts#pausing-accounts), for example by an import (since v2.100.0). New submissions are refused with it as well. No `state` field |
+| `NoAvailable` | other | The account is disconnected, or a flush is running |
 | `IMAPUnavailable` | any | The account's IMAP connection is not up right now. Retry shortly |
 | `WorkerNotAvailable` | any | No worker thread holds the account (`No active handler for requested account`), or the one that did terminated mid-request. No `state` field. Retry |
 
@@ -361,7 +362,8 @@ Every `code` the API itself puts in an error body, by status:
 | `AuthenticationFails` | 503 | The account's credentials are rejected |
 | `ConnectionError` | 503 | The mail server cannot be reached |
 | `NotSyncing` | 503 | Syncing is switched off for the account |
-| `NoAvailable` | 503 | The account is disconnected or paused |
+| `AccountPaused` | 503 | The operator paused the account on the server (since v2.100.0) |
+| `NoAvailable` | 503 | The account is disconnected, or a flush is running |
 | `IMAPUnavailable` | 503 | The IMAP connection is not available at the moment |
 | `WorkerNotAvailable` | 503 | No worker thread holds the account, or it terminated mid-request |
 | `Timeout` | 504 | A worker thread did not answer within `EENGINE_TIMEOUT` |

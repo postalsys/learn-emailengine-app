@@ -1,12 +1,12 @@
 ---
 title: Command Line Interface (CLI)
-description: Reference of the emailengine command - tokens, licenses, passwords, account export, encryption, and the arguments that start the server
+description: Reference of the emailengine command - tokens, licenses, passwords, export and import, paused accounts, database checks, encryption, and the arguments that start the server
 sidebar_position: 10
 ---
 
 # EmailEngine CLI
 
-The `emailengine` command starts the server and runs the administration commands on this page: tokens, licenses, the admin password, account export and encryption.
+The `emailengine` command starts the server and runs the administration commands on this page. Most of them are also actions in the [terminal console](/docs/configuration/console), which explains each one before it starts.
 
 ## Commands
 
@@ -15,8 +15,12 @@ The `emailengine` command starts the server and runs the administration commands
 | `emailengine` | [Starts the server](#all-server-arguments) |
 | `emailengine tokens issue`, `export`, `import` | [Creates and moves access tokens](#token-management) |
 | `emailengine license`, `license export`, `license import` | [Prints the license terms, moves the license key](#license-management) |
-| `emailengine password` | [Sets the admin password](#password-management) |
-| `emailengine export` | [Prints an account with its credentials](#account-export) |
+| `emailengine password` | [Sets the admin password, disables two-factor authentication, or ends the admin sessions](#password-management) |
+| `emailengine console` | [Opens a control panel in the terminal](/docs/configuration/console) (since v2.100.0) |
+| `emailengine export` | [Prints an account with its credentials](#account-export), or [writes an instance to a file](#export-file) |
+| `emailengine import` | [Imports an export file](#import) (since v2.100.0) |
+| `emailengine accounts paused`, `pause`, `start` | [Pauses accounts and starts them again](#accounts) (since v2.100.0) |
+| `emailengine doctor` | [Checks the database and repairs it](#doctor) (since v2.100.0) |
 | `emailengine encrypt` | [Encrypts, decrypts or re-encrypts the stored secrets](#encrypt-command) |
 | `emailengine scan` | [Counts Redis keys by pattern](#redis-keyspace-scan) |
 | `emailengine check-bounce` | [Analyzes a bounce email](#bounce-email-analysis) |
@@ -41,12 +45,12 @@ Where to find the command:
 | Option | Environment variable | Needed by |
 |--------|----------------------|-----------|
 | `--dbs.redis` | `EENGINE_REDIS` | Every command except `help`, `version` and `check-bounce`. Use the database number of the instance too; the default is `redis://127.0.0.1:6379/8` |
-| `--service.secret` | `EENGINE_SECRET` | `export` and `encrypt`, when the instance encrypts its credentials. Tokens are stored as hashes, and licenses and passwords do not involve the secret |
+| `--service.secret` | `EENGINE_SECRET` | `export`, `import`, `doctor` and `encrypt`, when the instance encrypts its credentials. Tokens are stored as hashes, and licenses and passwords do not involve the secret |
 
 The [Redis page](/docs/configuration/redis#connection-string-format) describes the URL format. Only `redis://` and `rediss://` (TLS) URLs to a single server work, not Redis Sentinel or Redis Cluster.
 
 :::note[Give files as absolute paths]
-Since v2.84.2, npm, source and Docker installs run in the application directory, wherever the command was started. A relative path, such as the one given to `check-bounce` or `--config`, is resolved against that directory, and so is a [`.env` file](/docs/configuration/environment-variables#env-file). The prebuilt binaries use the directory they are started in.
+Since v2.84.2, npm, source and Docker installs run in the application directory, wherever the command was started. A relative path, such as the one given to `check-bounce` or `--config`, is resolved against that directory, and so is a [`.env` file](/docs/configuration/environment-variables#env-file). The prebuilt binaries use the directory they are started in. Only the `--file` of `export` and `import` is always relative to the directory you are in.
 :::
 
 ## Token Management
@@ -265,6 +269,8 @@ emailengine password [options]
 | ------------- | ----- | ------------------------------------------- |
 | `--password`  | `-p`  | Password to set (auto-generated if omitted) |
 | `--hash`      | `-r`  | Print the password hash instead of the password |
+| `--disable-2fa` |     | Turn off two-factor authentication and keep the password. Since v2.100.0 |
+| `--end-sessions` |    | End every admin session, single sign-on included, and keep the password. Since v2.100.0 |
 | `--dbs.redis` |       | Redis connection                            |
 
 **Examples:**
@@ -283,6 +289,11 @@ emailengine password \
 emailengine password \
   -p "MySecurePassword123" \
   -r \
+  --dbs.redis="redis://127.0.0.1:6379/8"
+
+# Keep the password, and only turn off two-factor authentication
+emailengine password \
+  --disable-2fa \
   --dbs.redis="redis://127.0.0.1:6379/8"
 ```
 
@@ -304,6 +315,8 @@ JHBia2RmMi1zaGEyNTYkaT02MDAwMDAkMEwwRUVtSkZPNC8vSmtDWlZDTTRTUSRiNCt3QURwWVhOL0ZD
 - Auto-generated passwords are 32 hex characters
 - The hash is a PBKDF2-SHA256 string, base64url-encoded, and is what `EENGINE_PREPARED_PASSWORD` accepts
 - Resetting the password also disables TOTP two-factor authentication, removes every registered passkey, and ends every admin session
+- `--disable-2fa` and `--end-sessions` cannot be combined with `--password`, because a new password does both
+- `--end-sessions` needs an admin password to be set. Without one, there is nothing that can end the sessions of a single sign-on
 - `-r` changes only what is printed. The command still sets the password in the Redis database it connects to, so to produce a hash for another instance, point `--dbs.redis` at a database you mean to change
 
 See [Reset Password](/docs/configuration/reset-password) for details.
@@ -338,6 +351,160 @@ emailengine export \
 :::danger[The export is decrypted]
 Passing `--service.secret` is what lets the command read the stored values, and what it writes is the decrypted result: the IMAP password or the OAuth2 refresh token in cleartext. Redirect it to a file only where that file is protected the way a credential store would be, and delete it when the migration is done.
 :::
+
+## Export to a File {#export-file}
+
+With `--file`, the command exports the instance, or a part of it, for [`import`](#import) on another server (since v2.100.0). [Moving to Another Server](/docs/deployment/moving-servers) goes through the steps.
+
+```bash
+emailengine export --file backup.eedata
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--file` | The file to write. Only its owner can read it |
+| `--account`, `-a` | Export this account and what belongs to it: its OAuth2 application, templates, webhook routes and access tokens. Repeatable |
+| `--all` | Export every account, as without `--account` |
+| `--include` | The kinds to export, separated by commas: `accounts`, `oauth2`, `settings`, `gateways`, `webhooks`, `templates`, `tokens`, `admin`, `license`. The default is all except `admin`, which is the admin password, and `license` |
+| `--only` | Export exactly this record, as `KIND:ID`, for example `accounts:user123`. Repeatable. Cannot be combined with `--all`, `--account` or `--include` |
+| `--passphrase` | Passphrase that encrypts the file. `-` reads it from standard input |
+| `--plain` | Write readable JSON, with every credential in cleartext, instead of an encrypted file |
+| `--force` | Replace an existing file |
+
+Without `--passphrase`, the command uses the `EENGINE_EXPORT_PASSPHRASE` environment variable, or the file named in `EENGINE_EXPORT_PASSPHRASE_FILE`, and otherwise asks for it. A passphrase in an argument is visible in the process list and the shell history.
+
+`--only` names the records that the chosen ones need and that are not in the file:
+
+```text
+Warning: accounts:alex-kim needs oauth2:AAABosJ-XgQAAAAB (Gmail for customers), which is not in the file
+The other server must have this under the same ID. To include it, add:
+  --only oauth2:AAABosJ-XgQAAAAB
+```
+
+EmailEngine can keep running meanwhile. A record whose credentials cannot be decrypted with the secret is left out and reported, and the command exits with status 1.
+
+## Import {#import}
+
+Compare an export file with an instance, and import it (since v2.100.0):
+
+```bash
+# Show what would change
+emailengine import --file backup.eedata
+
+# Import the new records
+emailengine import --file backup.eedata --yes
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--file`, `-f` | The export file |
+| `--passphrase` | Passphrase of the file, with the same alternatives as for [`export`](#export-file) |
+| `--yes` | Import. Without it, nothing is written |
+| `--replace` | Also replace records that exist with other values: one of them as `KIND:ID` (repeatable), or `all`. `all` does not include the Service URL; name it as `settings:serviceUrl` |
+| `--allow-unencrypted` | Store the credentials in cleartext if this instance has no encryption secret and the one they come from had |
+| `--json` | Print the comparison or the result as JSON |
+
+The secret has to be the one of the instance you import to. The file does not depend on the secret of the instance it came from. Imported accounts, replaced ones included, are [paused](#accounts) until you start them. Restart EmailEngine if it was running during the import.
+
+The exit status is 1 if a record could not be imported.
+
+## Paused Accounts {#accounts}
+
+A paused account stays registered, but EmailEngine does not connect it, also after a restart (since v2.100.0). Accounts arrive paused with an [import](#import). [Pausing Accounts](/docs/accounts/managing-accounts#pausing-accounts) describes what still works for a paused account.
+
+```bash
+# List the paused accounts
+emailengine accounts paused
+
+# Pause two accounts
+emailengine accounts pause --account user123 --account user456
+
+# Start one account, or all paused ones
+emailengine accounts start --account user123
+emailengine accounts start --all
+```
+
+`paused` prints the account ID, the time, and the reason (`import` or `operator`), separated by tabs, or JSON with `--json`:
+
+```text
+sales-inbox	2026-12-29T15:50:03.080Z	import
+```
+
+If EmailEngine is running, `pause` and `start` apply at once, otherwise at the next start. The exit status is 1 if one of the accounts does not exist or is not paused.
+
+## Database Checks {#doctor}
+
+Check the database for problems, and repair those that have a safe repair (since v2.100.0). EmailEngine can keep running.
+
+```bash
+emailengine doctor
+```
+
+**Output:** a line for each check, then the details of what was found:
+
+```text
+ok   account-records        Every listed account has a record
+FIX  account-index          1 account record missing from the account list
+FIX  account-leftovers      3 keys left from deleted accounts
+ok   credentials            Stored credentials can be read
+ok   old-encryption         Credentials are stored in the current encryption format
+ok   cleartext-credentials  Credentials are encrypted
+ok   account-apps           Accounts refer to existing OAuth2 apps
+ok   oauth2-index           The account lists of the OAuth2 apps are right
+ok   webhook-routes         Webhook routes can be read
+ok   webhook-index          The lists of webhook routes are right
+ok   access-tokens          Access tokens belong to existing accounts
+ok   token-index            The lists of access tokens are right
+ok   redis                  Redis is configured for EmailEngine
+ok   paused-accounts        1 account paused
+
+account-leftovers:
+  Delete iaq:former-customer
+  Delete iah:former-customer
+  Delete ial:former-customer
+  Nothing reads these keys any more, they only take up memory.
+  To see what a repair would change: emailengine doctor --repair account-leftovers
+```
+
+`FIX` has a repair, `WARNING` and `ERROR` need a decision by you. The exit status is 1 only if there is an `ERROR`.
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--check` | Run only these checks, separated by commas |
+| `--repair` | List what the repair of this check would change |
+| `--yes` | With `--repair`, make the changes |
+| `--json` | Print the result as JSON |
+
+```bash
+# See the changes, then make them
+emailengine doctor --repair account-leftovers
+emailengine doctor --repair account-leftovers --yes
+```
+
+**Checks:**
+
+| Check | Finds | Repair |
+|-------|-------|--------|
+| `account-records` | Accounts in the account list without a complete record | Removes those without any record from the list |
+| `account-index` | Complete accounts that are missing from the list, so they never connect | Adds them, and they start syncing |
+| `account-leftovers` | Keys left from deleted accounts, which only take up memory | Deletes them |
+| `credentials` | Credentials that the encryption secret does not decrypt. Usually the secret was [changed](/docs/deployment/encryption#changing-encryption-secret) without re-encrypting them | None |
+| `old-encryption` | Credentials in the format from before v2.82.0, which does not work in [FIPS mode](/docs/deployment/fips-mode) | Rewrites them |
+| `cleartext-credentials` | Credentials that are not encrypted | None. Run [`encrypt`](#encrypt-command) |
+| `account-apps` | Accounts whose OAuth2 application, or the account they sign in through, does not exist | None |
+| `oauth2-index` | Wrong entries in the account lists of the OAuth2 applications, through which Gmail notifications find their account | Rebuilds the lists |
+| `webhook-routes` | Webhook routes that cannot be read, or that belong to an account that does not exist | None |
+| `webhook-index` | Wrong entries in the lists of webhook routes | Rebuilds the lists |
+| `access-tokens` | Access tokens that cannot be read, or that belong to an account that does not exist | None |
+| `token-index` | Wrong entries in the lists of access tokens | Rebuilds the lists |
+| `redis` | Redis settings that can lose data, see [Redis Configuration](/docs/configuration/redis#required-redis-configuration) | None |
+| `paused-accounts` | [Paused accounts](#accounts), as information | None |
 
 ## Encryption Management {#encrypt-command}
 
@@ -635,7 +802,7 @@ An argument wins over the file, and an environment variable wins over both. [Con
 
 ### Back Up a License, Tokens and Accounts
 
-A copy of the Redis database is the complete [backup](/docs/configuration/redis#backups) of an instance. To save or move single items instead, export them one by one. The CLI has no command that lists tokens or accounts, so the script needs the token values and account IDs as input. Account IDs can come from `GET /v1/accounts`.
+A copy of the Redis database is the complete [backup](/docs/configuration/redis#backups) of an instance. To save or move single items instead, export them one by one. Since v2.100.0, [`export --file`](#export-file) writes all of them to one encrypted file. This script works on earlier versions too. The CLI has no command that lists tokens or accounts, so it needs the token values and account IDs as input. Account IDs can come from `GET /v1/accounts`.
 
 ```bash
 #!/bin/bash
@@ -697,8 +864,8 @@ curl -fsS -X DELETE \
 
 ## See Also
 
+- [Terminal Console](/docs/configuration/console) - The administration commands as a control panel
 - [Environment Variables](/docs/configuration/environment-variables) - The same settings as environment variables, plus those with no CLI equivalent
 - [Configuration Overview](/docs/configuration) - How config files, environment variables, and CLI arguments combine
 - [Prepared Settings](/docs/configuration/prepared-settings) - Provisioning license, token, and password without manual setup
-- [Reset Password](/docs/configuration/reset-password) - The `password` command in detail
 - [Access Tokens](/docs/api-reference/access-tokens) - What `tokens issue` produces and how scopes work

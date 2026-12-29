@@ -136,7 +136,9 @@ The connection dropped and EmailEngine is about to retry. An account that return
 
 ### paused {#state-paused}
 
-A [flush](/docs/accounts/managing-accounts#flushing-accounts) is running. The account reconnects a few seconds after it finishes. If it stays `paused`, request a [reconnect](/docs/accounts/managing-accounts#reconnecting-accounts).
+Either a [flush](/docs/accounts/managing-accounts#flushing-accounts) is running, and the account reconnects a few seconds after it finishes, or the account was [paused](/docs/accounts/managing-accounts#pausing-accounts) on the server (since v2.100.0), for example because it came with an [import](/docs/deployment/moving-servers).
+
+`emailengine accounts paused` lists the second kind, and `emailengine accounts start --account user123` starts one. If the account is not in that list and stays `paused`, request a [reconnect](/docs/accounts/managing-accounts#reconnecting-accounts).
 
 ### Not Connected: Over the Account Limit
 

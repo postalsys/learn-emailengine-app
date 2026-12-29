@@ -28,7 +28,7 @@ A new instance has no admin password. Until one is set, anyone who can reach the
 
 Changing the password ends every other admin session and deletes every registered [passkey](#passkey-authentication-webauthn). If you have lost the password, the authenticator, or the passkey, see [Reset Password](/docs/configuration/reset-password).
 
-A sign-in lasts up to 30 days. **Sign out everywhere** on the **Account Security** page ends all sessions at once, single sign-on sessions included.
+A sign-in lasts up to 30 days. **Sign out everywhere** on the **Account Security** page ends all sessions at once, single sign-on sessions included. On the server, [`emailengine password --end-sessions`](/docs/configuration/cli#password-management) does the same (since v2.100.0).
 
 ### Login Rate Limits
 
@@ -48,7 +48,7 @@ With two-factor authentication on, a login with the password also asks for a six
 2. Scan the QR code with an authenticator app, such as Google Authenticator or Authy
 3. Enter the code the app shows and your current password
 
-This ends every other admin session. **Disable 2FA** on the same page turns it off again and asks for the current password.
+This ends every other admin session. **Disable 2FA** on the same page turns it off again and asks for the current password. If the authenticator is lost, [turn it off on the server](/docs/configuration/reset-password#recovering-from-a-lost-second-factor).
 
 The codes follow RFC 6238 (SHA-1, six digits, 30-second period). EmailEngine accepts the current code and the ones right before and after it, each only once. It counts attempts per user:
 

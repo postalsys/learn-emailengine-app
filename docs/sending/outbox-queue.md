@@ -252,6 +252,8 @@ curl -XPUT "https://emailengine.example.com/v1/settings/queue/submit" \
 
 Send `{"paused": false}` to resume.
 
+To hold the mail of one account only, [pause the account](/docs/accounts/managing-accounts#pausing-accounts) on the server (since v2.100.0). Its queued messages stay `delayed` and keep their delivery attempts, but new submissions for it are refused.
+
 ## Configuration
 
 ### Delivery Attempts

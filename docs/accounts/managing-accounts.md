@@ -21,10 +21,10 @@ The `state` field of the [account object](/docs/api/get-v-1-account-account) say
 | `disconnected` | The connection dropped. EmailEngine retries with backoff | Wait for the retry |
 | `authenticationError` | The credentials were rejected. EmailEngine keeps retrying for three days, then [switches the account off](#accounts-switched-off-after-authentication-failures) | Update the credentials or re-authorize |
 | `connectError` | The server could not be reached, the TLS handshake failed, or the server could not serve the login. Retried with backoff | Check the network and the server |
-| `paused` | A [flush](#flushing-accounts) is clearing the index of the account. It lasts a few seconds | Wait |
+| `paused` | The account was [paused](#pausing-accounts) on the server, for example by an import, or a [flush](#flushing-accounts) is clearing its index, which lasts a few seconds | Start it, or wait for the flush |
 | `unset` | The account is not syncing: it has no IMAP or OAuth2 configuration, or syncing is switched off, by the operator or by EmailEngine after repeated authentication failures | Nothing for a send-only account, otherwise [turn syncing on](#disabling-and-enabling-accounts) |
 
-Requests that read or change the mailbox are accepted while the account is `connecting`, `syncing` or `connected`. In every other state they fail with HTTP 503 and a code that names the reason, for example `NotYetConnected`, `AuthenticationFails`, `ConnectionError` or `NotSyncing`. Sending does not depend on the IMAP connection: a submitted message goes to the [outbox](/docs/sending/outbox-queue) and is delivered over SMTP even when syncing is switched off.
+Requests that read or change the mailbox are accepted while the account is `connecting`, `syncing` or `connected`. In every other state they fail with HTTP 503 and a code that names the reason, for example `NotYetConnected`, `AuthenticationFails`, `ConnectionError`, `NotSyncing` or `AccountPaused`. Sending does not depend on the IMAP connection: a submitted message goes to the [outbox](/docs/sending/outbox-queue) and is delivered over SMTP even when syncing is switched off. Only a [paused](#pausing-accounts) account does not send.
 
 An account in `unset` was switched off by the operator when `imap.disabled` is `true` and `authFailureDisabledAt` is `null`, and by EmailEngine when `authFailureDisabledAt` holds a timestamp.
 
@@ -630,6 +630,32 @@ The reconnect is requested, not completed, so watch the account state for the re
 | v2.85.0 | Added `PUT /v1/account/{account}/resume` |
 
 v2.79.3 recorded no time for the OAuth2 accounts it switched off. A later version sets their `authFailureDisabledAt` to the time of its own first start.
+
+## Pausing Accounts
+
+A paused account stays registered, but nothing connects, syncs or sends for it, whatever its type, also after a restart (since v2.100.0). This is for the operator of the server, and there is no API request for it. Accounts that come with an [import](/docs/deployment/moving-servers) arrive paused, so that two servers do not use them at the same time.
+
+```bash
+emailengine accounts pause --account user123
+emailengine accounts paused
+emailengine accounts start --account user123
+```
+
+If EmailEngine is running, this applies at once. The [terminal console](/docs/configuration/console) lists the paused accounts and starts them.
+
+While an account is paused:
+
+- Its state is `paused`
+- Requests for its mailbox, new submissions and requests for its OAuth2 token fail with HTTP 503 and the code `AccountPaused`
+- Messages that are already in the [outbox](/docs/sending/outbox-queue) wait. EmailEngine looks at them again every minute, which does not use up their delivery attempts
+- Its sessions on the [IMAP proxy](/docs/receiving/imap-proxy-server) are closed, and new ones are refused
+- An account that signs in through it, such as a shared mailbox, cannot use its credentials
+
+After the start, EmailEngine syncs the changes it missed and sends their webhooks.
+
+:::note[The Pause button does something else]
+The **Pause** [bulk action](#filters-and-bulk-actions-in-the-admin-interface) of the admin interface [disables syncing](#disable-account). Such an account is `unset`, not `paused`, and can still send. `emailengine accounts start` does not start it.
+:::
 
 ## Flushing Accounts
 

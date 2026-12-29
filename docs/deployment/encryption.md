@@ -129,6 +129,14 @@ Before v2.99.1 the command skipped the CalDAV and CardDAV passwords of [IMAP acc
 The new secret can also be given with `--service.secret`, but `EENGINE_SECRET` takes precedence. If the variable still holds the old secret, in the shell or in a `.env` file, the command writes the values back with the old one.
 :::
 
+### Change the Secret in the Console
+
+The [terminal console](/docs/configuration/console) (since v2.100.0) does steps 2 and 3 with **Change the secret**, also on an instance that has no secret yet. Stop EmailEngine and back up Redis first.
+
+![The Change the Encryption Secret dialog: fields for the current and the new secret, a button that generates one, the number of records of each kind, and a warning that the server is still running](/img/screenshots/console/change-secret.png)
+
+It first checks that the current secret opens every stored value, and changes nothing if it does not. If the change is interrupted, run it again with the same two secrets to finish it.
+
 ### Check the Output
 
 The command prints a line for each record it rewrote, and a count for each store:
@@ -160,6 +168,8 @@ smtpServerPassword: Failed to process setting value
 ```
 
 Run the command again with the missing secret in `--decrypt`. If you start EmailEngine without doing so, it treats these values as missing: the account cannot sign in until its credentials are entered again.
+
+Since v2.100.0, [`emailengine doctor --check credentials`](/docs/configuration/cli#doctor) lists every value that the current secret does not open.
 
 Run the command from the same EmailEngine version as the instance. Versions before v2.77.0 left some of the values, such as gateway passwords and TLS keys, under the old secret without reporting it.
 
@@ -194,6 +204,8 @@ This writes every secret back in cleartext, for example to move data to a test i
 
 3. Remove the secret from the configuration of EmailEngine, and start it
 
+In the [console](/docs/configuration/console), this is **Remove the secret**.
+
 ## What Gets Encrypted
 
 | Stored in | Encrypted values |
@@ -207,7 +219,7 @@ This writes every secret back in cleartext, for example to move data to a test i
 
 The URLs and headers are encrypted since v2.82.0, and `scriptEnv` since v2.84.2. A value stored by an earlier version stays in cleartext until it is saved again or `encrypt` rewrites it.
 
-[Export files](/docs/receiving/exporting), which are stored on disk, are encrypted with the same secret.
+[Message export files](/docs/receiving/exporting), which are stored on disk, are encrypted with the same secret.
 
 **Not encrypted** are account IDs, email addresses, server names, folder names, message flags, all other settings, the messages in the sending and webhook queues, and stored account logs. Access tokens are not stored at all, only their SHA-256 hashes. [Compliance and Data Handling](/docs/deployment/compliance#what-emailengine-stores) lists everything EmailEngine stores.
 

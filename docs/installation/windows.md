@@ -51,7 +51,7 @@ curl.exe -L -o emailengine.exe https://go.emailengine.app/emailengine.exe
 .\emailengine.exe --version
 ```
 
-For a specific version, download `https://go.emailengine.app/download/v2.99.0/emailengine.exe`. The executable is signed by Postal Systems OÜ; `Get-AuthenticodeSignature .\emailengine.exe` shows the signature.
+For a specific version, download `https://go.emailengine.app/download/v2.100.0/emailengine.exe`. The executable is signed by Postal Systems OÜ; `Get-AuthenticodeSignature .\emailengine.exe` shows the signature.
 
 ### Step 3: Configure EmailEngine
 

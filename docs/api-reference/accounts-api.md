@@ -132,7 +132,7 @@ Each entry of `GET /v1/accounts` carries a subset: `account`, `name`, `email`, `
 | `disconnected` | The connection dropped and EmailEngine is retrying with backoff |
 | `connectError` | The server could not be reached, the TLS handshake failed, a login failed for a reason other than a refused credential, or the change subscription of an MS Graph account could not be created. Retried with backoff |
 | `authenticationError` | The credentials were rejected. Requires re-authentication before syncing resumes |
-| `paused` | Syncing was paused through the API. No connection is maintained |
+| `paused` | The account was [paused on the server](/docs/accounts/managing-accounts#pausing-accounts) (since v2.100.0), or a flush is running. No connection is maintained |
 
 `connected` and `syncing` are both healthy. Treat `connecting`, `syncing`, and `disconnected` as transient and let EmailEngine recover on its own. Only `authenticationError` always needs a human or an OAuth2 re-authorization; a `connectError` that persists usually points at the network or the server rather than at the account. `authenticationError` is the state worth alerting on, together with `unset` while `authFailureDisabledAt` is set. `GET /v1/accounts?state=authenticationError` lists the accounts in one state, and the [state stream](#streaming-account-state-changes) reports transitions as they happen.
 

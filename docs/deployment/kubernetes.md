@@ -105,7 +105,7 @@ spec:
     spec:
       containers:
       - name: emailengine
-        image: postalsys/emailengine:v2.99.0
+        image: postalsys/emailengine:v2.100.0
         ports:
         - containerPort: 3000
           name: http
@@ -297,7 +297,7 @@ Change the image tag:
 
 ```bash
 kubectl set image deployment/emailengine -n emailengine \
-  emailengine=postalsys/emailengine:v2.99.0
+  emailengine=postalsys/emailengine:v2.100.0
 ```
 
 Use a full version. A tag such as `v2` stays the same when a new version comes out, so nothing would be rolled out. The API is unavailable while the pod is replaced.

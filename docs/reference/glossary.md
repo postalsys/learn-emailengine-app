@@ -103,7 +103,7 @@ A unique identifier for an account in EmailEngine. Required when registering an 
 
 ### Account State
 
-The `state` value an account reports: `init`, `unset`, `connecting`, `syncing`, `connected`, `disconnected`, `connectError`, `authenticationError` or `paused`. `connected` is the healthy steady state. `unset` means the account is not syncing, either because no IMAP or OAuth2 configuration is set or because syncing was switched off. See [Account States](/docs/api-reference/accounts-api#account-states).
+The `state` value an account reports: `init`, `unset`, `connecting`, `syncing`, `connected`, `disconnected`, `connectError`, `authenticationError` or `paused`. `connected` is the healthy steady state. `unset` means the account is not syncing, either because no IMAP or OAuth2 configuration is set or because syncing was switched off. `paused` means the operator [paused the account](/docs/accounts/managing-accounts#pausing-accounts) on the server, or a flush is running. See [Account States](/docs/api-reference/accounts-api#account-states).
 
 ### Authentication Failure Safety Net
 
@@ -180,6 +180,14 @@ The public URL where EmailEngine is accessible. Required for OAuth2 callbacks an
 ### Prepared Settings
 
 Configuration values that can be set via environment variables before EmailEngine starts, useful for automated deployments.
+
+### Export File
+
+A file with the accounts, settings and credentials of an instance, or some of them, encrypted with a passphrase. `emailengine export --file` or the [terminal console](/docs/configuration/console) writes it, and another instance imports it. See [Moving to Another Server](/docs/deployment/moving-servers). Not to be confused with a [message export](/docs/receiving/exporting).
+
+### Terminal Console
+
+The control panel that `emailengine console` opens in the terminal, for a lost sign-in, the encryption secret, a move to another server and database checks. See [Terminal Console](/docs/configuration/console).
 
 ## Queue Terms
 

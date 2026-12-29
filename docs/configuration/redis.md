@@ -375,6 +375,8 @@ cp /var/lib/redis/dump.rdb "$BACKUP_DIR/dump-$DATE.rdb"
 find "$BACKUP_DIR" -name "dump-*.rdb" -mtime +7 -delete
 ```
 
+A restored backup needs the same `EENGINE_SECRET`. To move accounts and settings to an instance with another secret, use an [export file](/docs/deployment/moving-servers) (since v2.100.0).
+
 ## Performance Tuning
 
 ### Write Pattern

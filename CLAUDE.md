@@ -13,10 +13,10 @@ This repository contains the **unified Docusaurus documentation site** for Email
 
 **✅ Production Ready** - All documentation has been unified and cleaned up. The site is ready for deployment.
 
-- **155 authored documentation files** covering all EmailEngine features
+- **158 authored documentation files** covering all EmailEngine features
 - **159 auto-generated API docs** from OpenAPI spec, plus an overview page
 - **~45,000 lines** of authored documentation
-- **Build status:** ✅ Passing (zero warnings after the 2026-12-28 review against v2.99.0)
+- **Build status:** ✅ Passing (zero warnings, checked 2026-12-29 against v2.100.0)
 
 ## Editorial Model: MDN
 
@@ -125,7 +125,8 @@ MDN's own guidance is the tiebreaker for anything not covered here: https://deve
    ```
 
    - `capture.js` boots a throwaway instance from the EmailEngine checkout (`EE_REPO`, default `../emailengine`), licenses it with a trial, stages the demo data, takes the shots and stops it. It flushes its Redis database, and refuses one that holds data it did not write. The options are in its header
-   - `groups/*.js` hold the shots, one file per area: `first-run` (unlicensed instance, first OAuth2 app), `accounts` (dashboard, account pages, hosted form, message browser, export), `oauth-apps` (provider forms and app pages), `webhooks` (settings, routes, AI filter), `configuration`, `mcp`, `calendars` (needs Python with `radicale`, `EE_PYTHON`), `sending` (templates, queues, suppression lists, gateways, access tokens)
+   - `groups/*.js` hold the shots, one file per area: `first-run` (unlicensed instance, first OAuth2 app), `accounts` (dashboard, account pages, hosted form, message browser, export), `oauth-apps` (provider forms and app pages), `webhooks` (settings, routes, AI filter), `configuration`, `mcp`, `calendars` (needs Python with `radicale`, `EE_PYTHON`), `sending` (templates, queues, suppression lists, gateways, access tokens), `console` (the terminal console, needs Python 3)
+   - `terminal.js` photographs a terminal program: it runs in a pseudo-terminal, with xterm.js in the browser as the terminal and a font from npm
    - `stage.js` holds the demo data: Ethereal mailboxes shown under example.com addresses, sample mail, a webhook receiver, a CalDAV server. `lib.js` holds the instance and the camera
    - postalsys.com limits how many trials one machine can start, so the license is kept in `~/.cache/learn-emailengine-screenshots/license.txt` and reused. Never loop over fresh trials
 
@@ -220,11 +221,11 @@ docs/
 ├── calendars-contacts/      # 6 files  - Calendars and events, contacts, tasks, their webhooks, CalDAV/CardDAV accounts
 ├── webhooks/                # 27 files - Overview, routing, per-event payload docs
 ├── mcp/                     # 8 files  - MCP endpoint for AI agents: overview, connecting, tools, access control, agent mailboxes, protocol
-├── configuration/           # 11 files - Environment variables, settings reference, CLI, Redis, prepared settings
+├── configuration/           # 12 files - Environment variables, settings reference, CLI, terminal console, Redis, prepared settings
 ├── api-reference/           # 8 files - Overview, tokens, accounts, messages, sending, webhooks, OpenAPI, error codes
 ├── integrations/            # 4 files - PHP, CRM, low-code
 ├── advanced/                # 4 files  - Operations: performance, logging, monitoring, queues (sidebar label "Operations")
-├── deployment/              # 14 files - Hosting comparison, Kubernetes, SystemD, Render, Caddy, Nginx, Cloudflare Tunnel, TLS, security, admin auth, encryption, compliance, FIPS
+├── deployment/              # 15 files - Hosting comparison, moving servers, Kubernetes, SystemD, Render, Caddy, Nginx, Cloudflare Tunnel, TLS, security, admin auth, encryption, compliance, FIPS
 ├── reference/               # 5 files - Webhook events, glossary, quick reference, llm-context.md, agent skill
 ├── troubleshooting/         # 1 file  - Common problems and fixes
 ├── licensing/               # 1 file  - License and privacy
@@ -268,10 +269,10 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 | File                          | Short URL (Latest)                             | Versioned URL Format                                            | Full GitHub URL                                                                       |
 | ----------------------------- | ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.99.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
-| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.99.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
-| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.99.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
-| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.99.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
+| **macOS PKG (Apple Silicon)** | https://go.emailengine.app/emailengine.pkg     | https://go.emailengine.app/download/v2.100.0/emailengine-arm.pkg | https://github.com/postalsys/emailengine/releases/latest/download/emailengine-arm.pkg |
+| **Linux Binary (tar.gz)**     | https://go.emailengine.app/emailengine.tar.gz  | https://go.emailengine.app/download/v2.100.0/emailengine.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.tar.gz  |
+| **Source Distribution**       | https://go.emailengine.app/source-dist.tar.gz  | https://go.emailengine.app/download/v2.100.0/source-dist.tar.gz  | https://github.com/postalsys/emailengine/releases/latest/download/source-dist.tar.gz  |
+| **Windows Executable**        | https://go.emailengine.app/emailengine.exe     | https://go.emailengine.app/download/v2.100.0/emailengine.exe     | https://github.com/postalsys/emailengine/releases/latest/download/emailengine.exe     |
 
 **Download URL Formats:**
 
@@ -283,7 +284,7 @@ EmailEngine provides shortened download URLs that redirect to the latest GitHub 
 
 2. **Specific version (when version pinning is needed):**
    - Format: `https://go.emailengine.app/download/vX.X.X/<filename>`
-   - Example: `https://go.emailengine.app/download/v2.99.0/emailengine.exe`
+   - Example: `https://go.emailengine.app/download/v2.100.0/emailengine.exe`
    - Downloads a specific release version
 
 **Important Notes:**
@@ -335,7 +336,7 @@ The `sources/` directory contains original reference materials used to create th
 
 - **`sources/swagger.json`** - EmailEngine OpenAPI 3.0.0 specification (auto-updated on build)
 
-  - Published spec (2.99.1): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
+  - Published spec (2.100.0): 111 paths, 159 operations, all under `/v1`. The Document Store endpoints left the spec in 2.82.0, so `update-swagger` no longer strips anything; its tag filter stays as a guard
   - Auto-downloaded from https://go.emailengine.app/swagger.json during build
   - Used to generate `docs/api/` content (one file per endpoint)
   - Documented for end users in `docs/api-reference/openapi-spec.md`
@@ -383,7 +384,7 @@ The EmailEngine application source code is located at `../emailengine` and can b
 ```
 ../emailengine/
 ├── server.js                 # Main server entry point (110KB - core application)
-├── package.json              # Application metadata (v2.99.0)
+├── package.json              # Application metadata (v2.100.0)
 ├── lib/                      # Core library modules
 │   ├── account.js           # Account management logic (106KB)
 │   ├── schemas.js           # API validation schemas (78KB)
@@ -487,7 +488,7 @@ When documenting EmailEngine features:
 
 ### Important Notes
 
-- The source code is actively developed - check version in `package.json` (currently v2.99.0)
+- The source code is actively developed - check version in `package.json` (currently v2.100.0)
 - OpenAPI spec is generated from this codebase - available at https://go.emailengine.app/swagger.json
 - Web UI templates in `views/` use Handlebars templating
 - Background workers use Bull queues (BullMQ) for job processing
@@ -779,7 +780,7 @@ This documentation was created by:
 
 ---
 
-**Last Updated:** December 28, 2026
+**Last Updated:** December 29, 2026
 **Docusaurus Version:** 3.10.2
-**EmailEngine API Version:** 2.99.0
+**EmailEngine API Version:** 2.100.0
 **Status:** Production Ready

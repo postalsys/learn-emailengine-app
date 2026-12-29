@@ -410,6 +410,7 @@ journalctl -u emailengine | grep -i "refresh\|invalid_grant"
 3. **Encryption secret changed:**
    - Tokens encrypted with the previous `EENGINE_SECRET` cannot be decrypted with the new one
    - Restore the previous secret, or re-encrypt the data with `emailengine encrypt` as described in [Secret encryption](/docs/deployment/encryption#changing-encryption-secret), before re-authorizing every account
+   - Since v2.100.0, `emailengine doctor --check credentials` lists the values that the secret does not decrypt
 
 ## Webhook Delivery Issues
 
@@ -743,6 +744,7 @@ When you ask for [support](/docs/support), include:
   journalctl -u emailengine --since "1 hour ago" -o cat > emailengine.log
   ```
 
+- **Database checks:** the output of [`emailengine doctor`](/docs/configuration/cli#doctor) (since v2.100.0). It contains account IDs, so remove those you do not want to share
 - **Configuration:** the environment variables or the configuration file
 
 Remove `EENGINE_SECRET`, passwords, access tokens and the license key before you send anything. Logs written with `EENGINE_LOG_RAW=true` contain message content, and before v2.84.2 also OAuth2 secrets.

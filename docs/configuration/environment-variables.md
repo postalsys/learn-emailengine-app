@@ -884,6 +884,8 @@ Pre-configured settings for automated deployments.
 | `EENGINE_PREPARED_PASSWORD` | `--preparedPassword` | `preparedPassword` | Admin password hash (from `emailengine password --hash`). Written at startup when it differs from the stored hash |
 | `EENGINE_PREPARED_LICENSE` | `--preparedLicense` | `preparedLicense` | License key |
 
+`EENGINE_EXPORT_PASSPHRASE` (since v2.100.0) is not a setting of the server. It is the passphrase of the file that [`emailengine export --file`](/docs/configuration/cli#export-file) writes and [`emailengine import`](/docs/configuration/cli#import) reads.
+
 **Prepared settings:**
 ```bash
 EENGINE_SETTINGS='{

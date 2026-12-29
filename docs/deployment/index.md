@@ -119,6 +119,10 @@ EmailEngine keeps its state in Redis, so a replacement instance continues where 
 
 When the primary host fails, make sure its EmailEngine is really down, then start the service on the standby and point the proxy at it. An orchestrator that never runs two copies at once, such as a Kubernetes Deployment with the `Recreate` strategy, does the same without a standby host.
 
+## Moving to Another Server
+
+Export the accounts and settings to an encrypted file and import it on the new server, or move the Redis database. [Moving to Another Server](/docs/deployment/moving-servers) compares the two and has the steps.
+
 ## Updating EmailEngine
 
 Every update stops the old version before the new one starts, so the API is unavailable for the length of a restart. EmailEngine syncs the changes it missed when it is back, and sends webhooks for the mail that arrived in the meantime.

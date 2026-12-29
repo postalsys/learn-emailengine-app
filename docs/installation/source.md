@@ -39,7 +39,7 @@ curl -L https://go.emailengine.app/source-dist.tar.gz | \
   sudo tar xz -C /opt/emailengine/app --no-same-owner
 ```
 
-For a specific version, use `https://go.emailengine.app/download/v2.99.0/source-dist.tar.gz`. The archive has no top-level directory of its own, and its `node_modules` already holds the production dependencies, so `npm install` is not needed.
+For a specific version, use `https://go.emailengine.app/download/v2.100.0/source-dist.tar.gz`. The archive has no top-level directory of its own, and its `node_modules` already holds the production dependencies, so `npm install` is not needed.
 
 ### Step 3: Write the Configuration
 

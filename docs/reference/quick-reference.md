@@ -246,7 +246,7 @@ See [Error Codes](/docs/api-reference/error-codes) for the `code` values.
 | `disconnected` | Connection dropped | Retried automatically with backoff |
 | `connectError` | Network or TLS failure | Check server availability |
 | `authenticationError` | Credentials rejected | Update credentials or re-authenticate |
-| `paused` | Syncing paused through the API; no connection is maintained | Resume when needed |
+| `paused` | Paused on the server (since v2.100.0), or a flush is running; no connection is maintained | `emailengine accounts start`, or wait for the flush |
 
 ### Webhook Delivery Status
 
