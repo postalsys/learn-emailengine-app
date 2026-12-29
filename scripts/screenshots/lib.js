@@ -27,6 +27,9 @@ const PUBLIC_URL = 'https://emailengine.example.com';
 const VIEWPORT = { width: 1200, height: 750 };
 const SCALE = 2;
 
+// The encryption secret of the instance, which a command that runs beside it needs as well
+const SECRET = 'documentation screenshots';
+
 // The key that marks a Redis database as this tool's own, so no other database is ever flushed
 const DB_MARKER = 'learn-emailengine:screenshots';
 
@@ -91,7 +94,7 @@ async function startEmailEngine() {
         env: {
             ...process.env,
             NODE_ENV: '',
-            EENGINE_SECRET: 'documentation screenshots',
+            EENGINE_SECRET: SECRET,
             EENGINE_PREPARED_PASSWORD: Buffer.from(passwordHash, 'utf8').toString('base64url'),
             EENGINE_PREPARED_TOKEN: preparedToken,
             EENGINE_WORKERS: '2'
@@ -221,13 +224,17 @@ class Camera {
     }
 
     async save(file, clip) {
+        const png = await this.page.screenshot({ clip: { x: Math.floor(clip.x), y: Math.floor(clip.y), width: Math.ceil(clip.width), height: Math.ceil(clip.height) } });
+        await this.write(file, png, clip);
+        await this.page.setViewportSize(VIEWPORT);
+    }
+
+    async write(file, png, clip) {
         const target = path.join(OUT_ROOT, file);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        const png = await this.page.screenshot({ clip: { x: Math.floor(clip.x), y: Math.floor(clip.y), width: Math.ceil(clip.width), height: Math.ceil(clip.height) } });
         // A palette cuts the size to about a third with no visible change. The 144 dpi mark tells the
         // site to show the image at half its pixel size (scripts/retina-images.js)
         await sharp(png).png({ palette: true, quality: 95, effort: 10 }).withMetadata({ density: 144 }).toFile(target);
-        await this.page.setViewportSize(VIEWPORT);
         this.saved.push(file);
         console.log(`Saved ${file} (${Math.round(clip.width)}x${Math.round(clip.height)}, ${Math.round(fs.statSync(target).size / 1024)} KB)`);
     }
@@ -340,6 +347,8 @@ module.exports = {
     LICENSE_CACHE,
     OUT_ROOT,
     PUBLIC_URL,
+    REDIS_URL,
+    SECRET,
     VIEWPORT,
     eeRequire,
     sleep,

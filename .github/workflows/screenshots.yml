@@ -88,6 +88,8 @@ jobs:
         env:
           GROUPS_TO_CAPTURE: ${{ inputs.groups }}
           EE_OUT_DIR: ${{ runner.temp }}/screenshots
+          # the default database of EmailEngine, because the console shows the address
+          EE_REDIS_URL: redis://127.0.0.1:6379/8
         run: |
           export EE_PYTHON="$RUNNER_TEMP/radicale/bin/python"
           # unquoted on purpose: one argument per group

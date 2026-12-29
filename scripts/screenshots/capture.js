@@ -15,9 +15,9 @@
  * The published images come from a Mac, whose fonts render better, through the "Capture screenshots"
  * workflow (.github/workflows/screenshots.yml). A local run is for working on this script.
  *
- * Needs: an EmailEngine checkout with its dependencies and Playwright's Chromium installed, Python
- * with the radicale module for the calendars group, and network access (test mailboxes from
- * https://ethereal.email, and the trial license).
+ * Needs: an EmailEngine checkout with its dependencies and Playwright's Chromium installed, Python 3
+ * for the console group, a Python with the radicale module for the calendars group, and network
+ * access (test mailboxes from https://ethereal.email, and the trial license).
  *
  * Environment variables, all optional:
  *   EE_REPO       EmailEngine checkout (default ../emailengine)
@@ -34,8 +34,9 @@ const os = require('os');
 const { apiClient, login, openBrowser, sleep, startEmailEngine } = require('./lib');
 const stage = require('./stage');
 
-// first-run comes first: it needs the instance as it is before any of the demo data
-const GROUPS = ['accounts', 'oauth-apps', 'webhooks', 'configuration', 'sending', 'calendars', 'mcp'];
+// first-run comes first: it needs the instance as it is before any of the demo data. console comes
+// last: it moves accounts away and imports them again
+const GROUPS = ['accounts', 'oauth-apps', 'webhooks', 'configuration', 'sending', 'calendars', 'mcp', 'console'];
 
 async function main() {
     const asked = process.argv.slice(2);
