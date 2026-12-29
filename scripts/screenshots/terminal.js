@@ -47,6 +47,8 @@ async function openTerminal({ cols, rows, font, size }) {
         allowProposedApi: true,
         // draws lines and blocks itself, without gaps between the cells
         customGlyphs: true,
+        // on a Mac, Option types special characters otherwise
+        macOptionIsMeta: true,
         cursorBlink: false,
         scrollback: 0
     });
