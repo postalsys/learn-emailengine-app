@@ -41,7 +41,7 @@ Replace `emailengine.example.com` with the hostname EmailEngine will be served o
 To install a specific version, add it as the second argument, with or without the leading `v`:
 
 ```bash
-sudo ./install.sh emailengine.example.com 2.100.1
+sudo ./install.sh emailengine.example.com 2.101.0
 ```
 
 The script finishes when `https://emailengine.example.com` answers, or after waiting 60 seconds for it. It sets a random admin password before the first start and prints it. The password is also saved in `/root/emailengine-credentials.txt`, together with the generated Redis password and `EENGINE_SECRET`; copy them to a safe place.
@@ -75,7 +75,7 @@ To move to a specific version, or to repair an installation that does not start,
 
 ```bash
 wget https://go.emailengine.app -O install.sh
-sudo bash install.sh emailengine.example.com 2.100.1
+sudo bash install.sh emailengine.example.com 2.101.0
 ```
 
 :::danger[Do not reuse an old copy of install.sh]
