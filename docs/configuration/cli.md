@@ -16,14 +16,15 @@ The `emailengine` command starts the server and runs the administration commands
 | `emailengine tokens issue`, `export`, `import` | [Creates and moves access tokens](#token-management) |
 | `emailengine license`, `license export`, `license import` | [Prints the license terms, moves the license key](#license-management) |
 | `emailengine password` | [Sets the admin password, disables two-factor authentication, or ends the admin sessions](#password-management) |
+| `emailengine setup` | [Sets up a new server before its first start](#setup) (since v2.101.0) |
 | `emailengine console` | [Opens a control panel in the terminal](/docs/configuration/console) (since v2.100.0) |
 | `emailengine export` | [Prints an account with its credentials](#account-export), or [writes an instance to a file](#export-file) |
 | `emailengine import` | [Imports an export file](#import) (since v2.100.0) |
 | `emailengine accounts paused`, `pause`, `start` | [Pauses accounts and starts them again](#accounts) (since v2.100.0) |
 | `emailengine doctor` | [Checks the database and repairs it](#doctor) (since v2.100.0) |
 | `emailengine encrypt` | [Encrypts, decrypts or re-encrypts the stored secrets](#encrypt-command) |
+| `emailengine memory` | [Shows what fills Redis, and clears some of it](#memory) (since v2.101.0) |
 | `emailengine scan` | [Counts Redis keys by pattern](#redis-keyspace-scan) |
-| `emailengine check-bounce` | [Analyzes a bounce email](#bounce-email-analysis) |
 | `emailengine help [command]` | Shows the options of a command, or everything. Also `--help` and `-h` |
 | `emailengine version` | Prints the version. Also `--version` and `-v` |
 
@@ -44,13 +45,13 @@ Where to find the command:
 
 | Option | Environment variable | Needed by |
 |--------|----------------------|-----------|
-| `--dbs.redis` | `EENGINE_REDIS` | Every command except `help`, `version` and `check-bounce`. Use the database number of the instance too; the default is `redis://127.0.0.1:6379/8` |
+| `--dbs.redis` | `EENGINE_REDIS` | Every command except `help` and `version`. Use the database number of the instance too; the default is `redis://127.0.0.1:6379/8` |
 | `--service.secret` | `EENGINE_SECRET` | `export`, `import`, `doctor` and `encrypt`, when the instance encrypts its credentials. Tokens are stored as hashes, and licenses and passwords do not involve the secret |
 
 The [Redis page](/docs/configuration/redis#connection-string-format) describes the URL format. Only `redis://` and `rediss://` (TLS) URLs to a single server work, not Redis Sentinel or Redis Cluster.
 
 :::note[Give files as absolute paths]
-Since v2.84.2, npm, source and Docker installs run in the application directory, wherever the command was started. A relative path, such as the one given to `check-bounce` or `--config`, is resolved against that directory, and so is a [`.env` file](/docs/configuration/environment-variables#env-file). The prebuilt binaries use the directory they are started in. Only the `--file` of `export` and `import` is always relative to the directory you are in.
+Since v2.84.2, npm, source and Docker installs run in the application directory, wherever the command was started. A relative path, such as the one given to `--config`, is resolved against that directory, and so is a [`.env` file](/docs/configuration/environment-variables#env-file). The prebuilt binaries use the directory they are started in. Only the `--file` of `export` and `import` is always relative to the directory you are in.
 :::
 
 ## Token Management
@@ -254,6 +255,32 @@ A key that fails verification is reported as `Failed to import license informati
 A Developer plan or Starter key works on one server at a time. Before importing one on a different server, release it with **Release from this server** on the [License keys](https://postalsys.com/licenses) page; otherwise the new server is answered `LicenseBoundElsewhere` and pauses. A server restored with its own Redis database keeps its server ID and needs no release. See [One server per key](/docs/licensing#one-server-per-key).
 
 See [Prepared License](/docs/configuration/prepared-settings/license) for automated setup.
+
+## Set Up a New Server {#setup}
+
+*Since v2.101.0*
+
+Writes the first settings of an instance before its first start. Without options it opens the [setup in the console](/docs/configuration/console#set-up-a-new-server), which asks for them.
+
+```bash
+emailengine setup --service-url https://emailengine.example.com --random-password --trial
+```
+
+**Options:**
+
+| Option | Description |
+|--------|-------------|
+| `--service-url` | The [Service URL](/docs/configuration/settings#service-url) |
+| `--random-password` | Sets a random admin password and prints it. To set one of your own, use [`password`](#password-management) |
+| `--license` | License key to register |
+| `--trial` | Requests a 14-day trial license from `postalsys.com`. The 14 days start at once |
+| `--webhooks` | Address that receives all webhook events |
+| `--locale` | Language, for example `en` |
+| `--timezone` | Time zone, for example `Europe/Tallinn` |
+| `--token` | Creates an access token with the `api` scope and prints it |
+| `--json` | Prints JSON |
+
+The command exits with status 1 and changes nothing if a value is empty or not valid, if the configuration of the server sets it itself, or if EmailEngine has been started on this database before.
 
 ## Password Management
 
@@ -598,69 +625,31 @@ KEY,COUNT
 "bull:submit:*",42
 ```
 
-## Bounce Email Analysis
+## Memory Use {#memory}
 
-Analyze an EML file to detect bounce information:
+*Since v2.101.0*
+
+Shows how much of Redis each kind of record takes. The sizes are estimates from samples.
 
 ```bash
-emailengine check-bounce [options]
+emailengine memory
 ```
 
 **Options:**
 
-| Option   | Short | Description                |
-| -------- | ----- | -------------------------- |
-| `--file` | `-f`  | Path to EML file to analyze |
+| Option | Description |
+|--------|-------------|
+| `--clear` | What to clear, by the name in the first column. Without `--yes`, the command only says what would go |
+| `--yes` | Clear it |
+| `--json` | Print JSON |
 
-**Examples:**
+These can be cleared: `account-logs`, `queue-finished`, `failed-webhooks`, `failed-messages`, `failed-exports` and `leftovers`. Failed entries can no longer be retried after that. EmailEngine can keep running.
 
 ```bash
-# Analyze a bounce email
-emailengine check-bounce /path/to/bounce.eml
-
-# Using the --file option
-emailengine check-bounce --file /path/to/bounce.eml
-emailengine check-bounce -f /path/to/bounce.eml
+# See what would go, then clear it
+emailengine memory --clear failed-webhooks
+emailengine memory --clear failed-webhooks --yes
 ```
-
-**Output:** a JSON object with the fields the bounce detector could extract:
-
-- `recipient` - The email address that bounced
-- `action` - The delivery action from the report, for example `failed` or `delayed`
-- `response.message` - The error message from the remote server
-- `response.status` - Enhanced status code, for example `5.1.1`
-- `response.source` - Where the diagnostic code came from
-- `response.category` - Classifier label, for example `user_unknown` or `mailbox_full`
-- `response.recommendedAction` - One of `remove`, `retry`, `retry_different_ip`, `fix_configuration`, `review`, `remove_content`
-- `response.blocklist` and `response.retryAfter` - Set when the classifier recognized a blocklist listing or a retry hint
-- `mta` - The mail server that reported the failure
-- `queueId` - Queue ID from the sending MTA, when present
-- `messageId` - Message-ID of the original message
-- `messageHeaders` - The headers of the original message, when the report includes them
-
-Fields that could not be determined are left out. A file that is not a bounce produces `{}`.
-
-**Example output:**
-
-```json
-{
-  "recipient": "user@example.com",
-  "action": "failed",
-  "response": {
-    "message": "550 5.1.1 User unknown",
-    "status": "5.1.1",
-    "source": "smtp",
-    "category": "user_unknown",
-    "recommendedAction": "remove"
-  },
-  "mta": "mx.example.com",
-  "messageId": "<original@example.com>"
-}
-```
-
-:::tip
-This command uses the same bounce detection and classification as EmailEngine's automatic bounce handling, so its output matches what a [`messageBounce`](/docs/webhooks/messagebounce) webhook would carry for the same message.
-:::
 
 ## Starting the Server {#all-server-arguments}
 

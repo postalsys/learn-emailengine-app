@@ -131,7 +131,7 @@ If `EENGINE_SECRET` still holds the old secret, in the shell, in a container or 
 
 ### Change the Secret in the Console
 
-The [terminal console](/docs/configuration/console) (since v2.100.0) does steps 2 and 3 with **Change the secret**, also on an instance that has no secret yet. Stop EmailEngine and back up Redis first.
+The [terminal console](/docs/configuration/console) (since v2.100.0) does steps 2 and 3 with **Change encryption secret** (**Change the secret** before v2.101.0), also on an instance that has no secret yet. Stop EmailEngine and back up Redis first.
 
 ![The Change the Encryption Secret dialog: fields for the current and the new secret, a button that generates one, the number of records of each kind, and a warning that the server is still running](/img/screenshots/console/change-secret.png)
 

@@ -56,6 +56,23 @@ async function stageProblems() {
     }
 }
 
+/** The setup of a new server, on a key prefix nobody has used */
+async function setupShot(camera, env, file) {
+    const terminal = await Terminal.open(camera, [process.execPath, COMMAND, 'setup'], {
+        cwd: EE_REPO,
+        env: { ...env, EENGINE_REDIS_PREFIX: 'new-server', EENGINE_SETTINGS: '{}' }
+    });
+    try {
+        await terminal.waitFor('Generate one');
+        await terminal.press('Alt+g', 'Enter');
+        await terminal.waitFor('Time zone');
+        await terminal.type('https://emailengine.example.com');
+        await terminal.save(file, { frame: 'Set Up This Server' });
+    } finally {
+        await terminal.close();
+    }
+}
+
 module.exports = async ({ camera, api }) => {
     const template = await stageRecords(api);
 
@@ -66,27 +83,40 @@ module.exports = async ({ camera, api }) => {
     // The actions are a list. Home goes to the first one
     const select = async (label, title = label) => {
         await terminal.press('Home');
-        for (let i = 0; i < 12 && !(await terminal.lines()).some(line => new RegExp(`[═─] ${title} [═─]`).test(line)); i++) {
+        for (let i = 0; i < 20 && !(await terminal.lines()).some(line => new RegExp(`[═─] ${title} [═─]`).test(line)); i++) {
             await terminal.press('ArrowDown');
         }
     };
     try {
-        await terminal.waitFor('What it does');
-        await terminal.waitFor('the secret opens');
+        await terminal.waitFor('This server');
+        await terminal.waitFor('the secret fits');
         await terminal.save(shot('home'));
 
+        await select('Reset admin password');
         await terminal.press('Enter');
         await terminal.waitFor('Reset the Admin Password');
         await terminal.save(shot('reset-password'), { frame: 'Reset the Admin Password' });
         await terminal.press('Escape');
 
-        await select('Change the secret');
+        await select('Review access');
+        await terminal.press('Enter');
+        await terminal.waitFor('Gives access');
+        await terminal.save(shot('access'));
+        await terminal.press('Escape');
+
+        await select('Memory use');
+        await terminal.press('Enter');
+        await terminal.waitFor('Can be cleared');
+        await terminal.save(shot('memory'));
+        await terminal.press('Escape');
+
+        await select('Change encryption secret');
         await terminal.press('Enter');
         await terminal.waitFor('Change the Encryption Secret');
         await terminal.save(shot('change-secret'), { frame: 'Change the Encryption Secret' });
         await terminal.press('Escape');
 
-        await select('Export');
+        await select('Export to a file');
         await terminal.press('Enter');
         await terminal.waitFor('Choose...');
         await terminal.press('Alt+c');
@@ -102,7 +132,7 @@ module.exports = async ({ camera, api }) => {
         await api('DELETE', `/templates/template/${template}`);
         await api('PUT', `/account/${ACCOUNTS.main.account}`, { name: 'Jane D.' });
         await api('POST', '/settings', { serviceUrl: 'https://new.example.com' });
-        await select('Import an export');
+        await select('Import from a file');
         await terminal.press('Enter');
         await terminal.waitFor('Open an Export File');
         await terminal.type(EXPORT_FILE);
@@ -120,18 +150,20 @@ module.exports = async ({ camera, api }) => {
         await terminal.waitFor('are paused');
         await terminal.press('Escape');
 
-        await select('Start paused accounts');
-        await terminal.waitFor('Before you start them');
+        await select('Pause and start');
+        await terminal.press('Enter');
+        await terminal.waitFor('Is the old server stopped?');
         await terminal.save(shot('paused'));
+        await terminal.press('Escape');
 
         await stageProblems();
         await select('Check and repair');
         await terminal.press('Enter');
-        await terminal.waitFor('What was checked');
+        await terminal.waitFor('What was found');
         await terminal.save(shot('doctor'));
         await terminal.press('Escape');
 
-        await select('Browse');
+        await select('Browse records');
         await terminal.press('Enter');
         await terminal.waitFor('Browse Only');
         // an OAuth2 app, which has a client secret to hide
@@ -144,6 +176,7 @@ module.exports = async ({ camera, api }) => {
         await terminal.press('Escape');
     } finally {
         await terminal.close();
+        await setupShot(camera, env, shot('setup'));
         fs.rmSync(home, { recursive: true, force: true });
     }
 };

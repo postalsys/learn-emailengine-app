@@ -99,7 +99,7 @@ Add --replace all to take over every record that differs (the service URL except
 
 The records under **Check these** can use the server or run code on it, such as access tokens for the whole instance and webhook routes with scripts. Make sure you know them, above all in a file from somebody else.
 
-In the console, **Import an export** shows the same comparison, and **Space** chooses for each difference whether to keep or replace it:
+In the console, **Import from a file** (**Import an export** before v2.101.0) shows the same comparison, and **Space** chooses for each difference whether to keep or replace it:
 
 ![The import window: the number of new, equal and different records of each kind, the records that differ, and a comparison of the selected one](/img/screenshots/console/import.png)
 
@@ -121,9 +121,9 @@ Imported accounts are [paused](/docs/accounts/managing-accounts#pausing-accounts
 emailengine accounts start --all
 ```
 
-In the console, this is **Start paused accounts**:
+In the console, open **Pause and start** (**Start paused accounts** before v2.101.0), choose all with **Ctrl+A**, and press **F9**:
 
-![The console with Start paused accounts selected: two accounts are paused, and a warning to stop the server they came from first](/img/screenshots/console/paused.png)
+![The Pause and Start Accounts window with the paused accounts, and a question whether the old server is stopped](/img/screenshots/console/paused.png)
 
 ### 7. Finish
 
