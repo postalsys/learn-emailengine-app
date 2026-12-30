@@ -44,9 +44,11 @@ To install a specific version, add it as the second argument, with or without th
 sudo ./install.sh emailengine.example.com 2.100.1
 ```
 
-The script finishes when `https://emailengine.example.com` answers, or after waiting 60 seconds for it. It saves the generated Redis password and `EENGINE_SECRET` in `/root/emailengine-credentials.txt`; copy them to a safe place.
+The script finishes when `https://emailengine.example.com` answers, or after waiting 60 seconds for it. It sets a random admin password before the first start and prints it. The password is also saved in `/root/emailengine-credentials.txt`, together with the generated Redis password and `EENGINE_SECRET`; copy them to a safe place.
 
-Then open `https://emailengine.example.com` and set the admin password, start the trial or register a license, and set the Service URL; see [After Installation](/docs/installation#after-installation). Until a password is set, anyone who opens the address gets the admin interface.
+Then sign in at `https://emailengine.example.com/admin` as `admin`, start the trial or register a license, and set the Service URL; see [After Installation](/docs/installation#after-installation).
+
+Copies of the script downloaded before 31 December 2026 do not set a password. After an installation with one of them, anyone who opens the address gets the admin interface until you [set a password](/docs/configuration/reset-password).
 
 ### What It Installs
 
